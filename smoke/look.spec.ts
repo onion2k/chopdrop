@@ -49,9 +49,14 @@ import { windYaw } from '../src/wind';
  */
 const TOLERANCE = { maxDiffPixels: 0, threshold: 0.02 };
 
-/** The corner that counts the milliseconds a frame takes is different every run, and says nothing about the look. */
+/**
+ * Two corners put away: the one that counts the milliseconds a frame takes is different every run, and the line that
+ * names the keys says nothing about the look. It was in nearly fifty pictures taken at a desk, and a word changed in it
+ * moved them all.
+ */
 async function hideStats(page: Page) {
-  await page.locator('#stats').evaluate((el: HTMLElement) => (el.hidden = true));
+  for (const corner of ['#stats', '#help'])
+    await page.locator(corner).evaluate((el: HTMLElement) => (el.hidden = true));
 }
 
 /**
