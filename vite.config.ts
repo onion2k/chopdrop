@@ -15,7 +15,12 @@ export default defineConfig({
   server: {
     port: 5202,
     strictPort: true,
-    watch: { ignored: packages.map((p) => `!**/node_modules/${p}/**`) },
+    // a worktree under .claude is another session's checkout of all of this: its tsconfig written or its page changed
+    // reloaded this one's page, in the middle of whatever was being flown. It is named from here, since a server run in
+    // a worktree has .claude/worktrees in the path of every file of its own
+    watch: {
+      ignored: [`${import.meta.dirname}/.claude/worktrees/**`, ...packages.map((p) => `!**/node_modules/${p}/**`)],
+    },
     fs: { allow: ['.', ...packages.map(at)] },
   },
   optimizeDeps: { exclude: packages },

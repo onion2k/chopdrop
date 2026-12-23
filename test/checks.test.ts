@@ -6,7 +6,10 @@
  * has dropped.
  */
 import { ESLint } from 'eslint';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createFilter } from 'vite';
+import config from '../vite.config';
 
 describe('the checks', () => {
   it('give a test thirty seconds, so one that is only slow on a busy machine does not fail', ({ task }) => {
@@ -20,5 +23,15 @@ describe('the checks', () => {
       expect(await lint.isPathIgnored(`.claude/worktrees/another/${file}`), file).toBe(true);
     // the game itself is still linted: a config that ignored everything would have passed the lines above
     expect(await lint.isPathIgnored('src/game.ts')).toBe(false);
+  });
+
+  it("watch this checkout, and not another session's worktree under it, which reloaded the page in the middle of a test", () => {
+    const ignored = config.server?.watch?.ignored as string[];
+    const unwatched = createFilter(ignored.filter((pattern) => !pattern.startsWith('!')));
+    for (const file of ['tsconfig.json', 'index.html', 'src/game.ts'])
+      expect(unwatched(resolve('.claude/worktrees/another', file)), file).toBe(true);
+    // the game itself is still watched, and is in a worktree of its own: only the ones under this checkout are left out
+    expect(unwatched(resolve('src/game.ts'))).toBe(false);
+    expect(unwatched('/elsewhere/.claude/worktrees/one/src/game.ts')).toBe(false);
   });
 });
