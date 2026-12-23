@@ -55,6 +55,35 @@ const treetops = (() => {
 })();
 const fireZ = (p: (typeof FIRES)[number]) => p.patches[0].z;
 
+describe('the light on the column', () => {
+  const at = (light?: { air: [number, number, number]; dark: number }) => {
+    const c = new Column(FIRES);
+    return puffsOf(c, c.step(100, ALL, undefined, light));
+  };
+
+  it('is the whole of it by day, and by night what the air has, red at the foot over the fire', () => {
+    const day = at();
+    expect(at({ air: [1, 1, 1], dark: 0 })).toEqual(day);
+    const night = at({ air: [0.1, 0.12, 0.16], dark: 1 });
+    const low = Math.min(...day.map((p) => p.z));
+    let [foot, top] = [0, 0];
+    night.forEach((p, k) => {
+      const climbed = (p.z - low) / COLUMN.rise;
+      if (climbed < 0.1) {
+        foot++;
+        expect(p.colour[0]).toBeGreaterThan(2 * p.colour[2]);
+      }
+      if (climbed > 0.8) {
+        top++;
+        p.colour.forEach((v, c) => expect(v).toBeLessThan(0.25 * day[k].colour[c] + 0.02));
+      }
+      expect(p.alpha).toBe(day[k].alpha);
+    });
+    expect(foot).toBeGreaterThan(0);
+    expect(top).toBeGreaterThan(0);
+  });
+});
+
 describe('the column', () => {
   it('holds every burning fire’s puffs within the renderer’s sprites, and the sprite stride said once', () => {
     expect(SPRITE_STRIDE).toBe(8);

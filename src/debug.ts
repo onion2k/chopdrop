@@ -170,6 +170,13 @@ export interface GameState {
   bucket: { out: boolean; hung: boolean; full: boolean; line: number };
   /** The bucket's button as the HUD last drew it: grey in, an orange ring out, and with water in it blue when it is full. */
   badge: 'in' | 'out' | 'full';
+  /**
+   * The light as it was last drawn: the hour, 0 to 24, how dark it is (0 by day, 1 at night), and how many lights were
+   * handed to the renderer, the helicopter's beam, the lamps, the fires' and the flares', none by day.
+   */
+  light: { hour: number; dark: number; lights: number };
+  /** How the picture is drawn: which rung of the quality ladder it is on, 0 the whole of it, and how many pixels across and down. */
+  picture: { rung: number; width: number; height: number };
 }
 
 /** A landing pad: where, the height of its top, its radius and which way its H faces. */
@@ -229,9 +236,9 @@ export function levelRows(game: Game): LevelRow[] {
 
 export interface GameApi {
   readonly version: 1;
-  /** Booted, and the frame loop running. */
+  /** Booted, the frame loop running, and everything it is drawn with compiled, which a first visit has a second after the loop. */
   readonly ready: boolean;
-  /** How long the boot took, from the page's start to ready, in milliseconds; 0 until it has. */
+  /** How long the boot took, from the page's start to the frame loop running, in milliseconds; 0 until it is. */
   readonly bootMs: number;
 
   pause(): void;
@@ -249,6 +256,8 @@ export interface GameApi {
   stepDrawn(frames?: number): void;
   /** Chance from a seed from now on. */
   seed(n: number): void;
+  /** The light put at an hour, 0 to 24, from which it goes on with the game's time. It is the page's alone, and nothing in the game knows of it. */
+  hour(at: number): void;
 
   state(): GameState;
   /**
@@ -367,6 +376,11 @@ export interface DebugHost {
   home(): void;
   /** The helicopter put at the start of the level named `id`, as the panel's "fly" does it. */
   play(id: string): void;
+  /** The light put at an hour, and as it was last drawn. */
+  setHour(hour: number): void;
+  light(): GameState['light'];
+  /** The rung of the quality ladder the picture is on, and its size. */
+  picture(): GameState['picture'];
   /** What is on the screen. */
   screen(): GameState['screen'];
   /** The toast's words while it is shown, a level's or a structure's, or null. */
@@ -431,6 +445,10 @@ export function createApi(host: DebugHost): GameApi {
         host.draw(1 / 60, true);
       }
     },
+    hour(at) {
+      if (!(at >= 0 && at <= 24)) throw new Error(`an hour is from 0 to 24, and not ${at}`);
+      host.setHour(at);
+    },
     seed(n) {
       game.random = seeded(n);
     },
@@ -492,6 +510,8 @@ export function createApi(host: DebugHost): GameApi {
         burnt: host.burnt(),
         bucket: { out: game.bucket.out, ...host.bucket() },
         badge: host.badge(),
+        light: host.light(),
+        picture: host.picture(),
       };
     },
     content: () => ({

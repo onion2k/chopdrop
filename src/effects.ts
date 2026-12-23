@@ -61,7 +61,20 @@ interface Look {
   /** Nought adds light, as a flame does; above it hides what is behind, as smoke does. */
   alpha: number;
   gravity: number;
+  /** The light on it by night from what it comes from, over what the air has: smoke is lit red by its own fire. */
+  hot?: Rgb;
 }
+
+/**
+ * The light on what is thrown up: what the air has of the day's light, a share in each colour, all of it at noon and little at
+ * night, and how dark it is, which brings out the fire's own light on its smoke. The renderer lights no particle and
+ * no sprite, so without it smoke at midnight was as pale as at noon, and shone. `day.ts` has both.
+ */
+export interface OnSmoke {
+  air: Readonly<Rgb>;
+  dark: number;
+}
+export const DAYLIGHT: Readonly<OnSmoke> = { air: [1, 1, 1], dark: 0 };
 
 /** The longest a particle of a stream lives, in seconds. */
 export function longest(look: Pick<Look, 'life' | 'lifeSpread'>): number {
@@ -122,6 +135,7 @@ export const SMOKE = {
   growth: 1.6,
   colour: [0.16, 0.15, 0.14] as Rgb,
   fade: [0.66, 0.67, 0.7] as Rgb,
+  hot: [0.2, 0.052, 0.01] as Rgb,
   alpha: 0.6,
   gravity: -1.1,
   rise: 3,
@@ -143,6 +157,7 @@ export const FLARE = {
   growth: 1.6,
   colour: [0.85, 0.36, 0.1] as Rgb,
   fade: [0.98, 0.82, 0.68] as Rgb,
+  hot: [0.5, 0.19, 0.05] as Rgb,
   alpha: 0.85,
   gravity: -0.6,
   out: [1.2, 0.6, 0.3],
@@ -307,6 +322,8 @@ export class Effects {
   flaring = 0;
 
   private used = 0;
+  /** The light on what is born this step. */
+  private light: Readonly<OnSmoke> = DAYLIGHT;
   private readonly fades: Rgb[];
   /** Where each fire's patches start in the accumulators, and the accumulators and whether each source has been born yet. */
   private readonly first: Uint32Array;
@@ -405,7 +422,8 @@ export class Effects {
    * (one or nought each, in the order of the people), and the camera at `camera`. Writes this frame's bursts into
    * `records` and says how many. A step of no time emits nothing and keeps every accumulator, every pour and the last
    * `counts` as they were. The smoke and the flare are born moving with `wind`, the wind in metres a second,
-   * so that they begin at the speed its drag settles them to and do not have to be carried up to it; none is none.
+   * so that they begin at the speed its drag settles them to and do not have to be carried up to it; none is none. All
+   * but the flames, which are light themselves, is in the `light` there is.
    */
   step(
     dt: number,
@@ -414,8 +432,10 @@ export class Effects {
     camera: readonly [number, number, number],
     air?: Readonly<Air>,
     wind: Readonly<Wind> = NO_WIND,
+    light: Readonly<OnSmoke> = DAYLIGHT,
   ): number {
     this.used = 0;
+    this.light = light;
     this.flaring = 0;
     for (let k = 0; k < this.people.length; k++) if (waiting[k]) this.flaring++;
     // a frame of no time, as the paused page draws sixty a second, emits nothing and leaves `counts` as the last frame
@@ -475,17 +495,15 @@ export class Effects {
     r.lifeSpread = look.lifeSpread;
     r.size = look.size;
     r.growth = look.growth;
-    r.colour[0] = look.colour[0];
-    r.colour[1] = look.colour[1];
-    r.colour[2] = look.colour[2];
+    // what adds light is light, and what hides what is behind it is lit as that is
+    const air = look.alpha > 0 ? this.light.air : DAYLIGHT.air;
+    for (let c = 0; c < 3; c++) r.colour[c] = look.colour[c] * air[c] + (look.hot ? look.hot[c] * this.light.dark : 0);
     r.alpha = look.alpha;
     r.gravity = look.gravity;
     r.floor = floor;
     if (look.fade) {
       const f = this.fades[this.used];
-      f[0] = look.fade[0];
-      f[1] = look.fade[1];
-      f[2] = look.fade[2];
+      for (let c = 0; c < 3; c++) f[c] = look.fade[c] * air[c];
       r.fade = f;
     } else r.fade = undefined;
     this.used++;

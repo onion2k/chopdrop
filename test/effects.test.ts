@@ -659,6 +659,67 @@ describe('making nothing', () => {
   });
 });
 
+describe('the light on it', () => {
+  const NIGHT = { air: [0.1, 0.12, 0.16] as [number, number, number], dark: 1 };
+  const DAY = { air: [1, 1, 1] as [number, number, number], dark: 0 };
+  /** Everything a second of a fire, a flare, a pour and a rotor over water emits, each with its colours, copied. */
+  const all = (light?: typeof NIGHT) => {
+    const effects = new Effects(FIRES, PEOPLE);
+    effects.pouring(true, 0, 0, 30, 0);
+    const [p] = PEOPLE;
+    const out: { colour: number[]; fade?: number[]; look: string }[] = [];
+    for (const camera of [middle(WEST), [p.x, p.y, p.z] as [number, number, number]])
+      for (let f = 0; f < 60; f++) {
+        const n = effects.step(
+          1 / 60,
+          [view(WEST, 10)],
+          PEOPLE.map(() => 1),
+          camera,
+          { x: 0, y: 0, z: 1, level: 0 },
+          undefined,
+          light,
+        );
+        for (const r of effects.records.slice(0, n)) {
+          const look =
+            r.size === FLAMES.core.size || r.size === FLAMES.licks.size
+              ? 'flame'
+              : r.size === SMOKE.size
+                ? 'smoke'
+                : r.size === FLARE.size
+                  ? 'flare'
+                  : 'water';
+          out.push({ colour: [...r.colour], fade: r.fade && [...r.fade], look });
+        }
+      }
+    return out;
+  };
+
+  it('is the whole of it by day, and what it was before there was a night', () => {
+    expect(all(DAY)).toEqual(all());
+  });
+
+  it('dims the smoke and the water with the air by night, and leaves the flames and the flare their own light', () => {
+    const [day, night] = [all(DAY), all(NIGHT)];
+    expect(night).toHaveLength(day.length);
+    for (const look of ['flame', 'smoke', 'flare', 'water'])
+      expect(
+        day.some((r) => r.look === look),
+        look,
+      ).toBe(true);
+    day.forEach((d, k) => {
+      const n = night[k];
+      if (d.look === 'flame') expect(n.colour).toEqual(d.colour);
+      if (d.look === 'water') n.colour.forEach((v, c) => expect(v).toBeCloseTo(d.colour[c] * NIGHT.air[c], 6));
+      if (d.look === 'smoke') {
+        // red at the foot, where the fire lights it, and gone dark by the time it is old
+        expect(n.colour[0]).toBeGreaterThan(2 * n.colour[2]);
+        n.fade!.forEach((v, c) => expect(v).toBeCloseTo(d.fade![c] * NIGHT.air[c], 6));
+      }
+      if (d.look === 'flare') expect(n.colour[0]).toBeGreaterThan(0.6 * d.colour[0]);
+    });
+  });
+});
+
 describe('the wash', () => {
   const effects = new Effects(FIRES, PEOPLE);
   const heli = (rotorSpeed: number, thrust = 1) => ({ x: 10, y: -20, z: 40, rotorSpeed, thrust });

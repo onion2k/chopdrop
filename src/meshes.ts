@@ -72,6 +72,37 @@ export function box(w: number, d: number, h: number, centred = false): Mesh {
   return b.build();
 }
 
+/** A flat disc at z = 0, facing up, `radius` round, of `sides` sides. */
+export function disc(radius: number, sides: number): Mesh {
+  const b = new MeshBuilder();
+  const at = (k: number): [number, number, number] => {
+    const a = (2 * Math.PI * k) / sides;
+    return [Math.cos(a) * radius, Math.sin(a) * radius, 0];
+  };
+  // two sides to a face of four corners, the middle one of them
+  for (let k = 0; k < sides; k += 2) face(b, [0, 0, 0], at(k), at(k + 1), at(k + 2));
+  return b.build();
+}
+
+/** A ball `radius` round about the origin, of `sides` sides and `bands` bands from top to bottom, shaded round and not by its faces. */
+export function ball(radius: number, sides: number, bands: number): Mesh {
+  const b = new MeshBuilder();
+  for (let band = 0; band <= bands; band++) {
+    const down = (Math.PI * band) / bands;
+    for (let k = 0; k < sides; k++) {
+      const a = (2 * Math.PI * k) / sides;
+      const [x, y, z] = [Math.sin(down) * Math.cos(a), Math.sin(down) * Math.sin(a), Math.cos(down)];
+      b.vertex(x * radius, y * radius, z * radius, x, y, z, k / sides, band / bands);
+    }
+  }
+  for (let band = 0; band < bands; band++)
+    for (let k = 0; k < sides; k++) {
+      const [a, c] = [band * sides + k, band * sides + ((k + 1) % sides)];
+      b.quad(a, a + sides, c + sides, c);
+    }
+  return b.build();
+}
+
 /** A flat unit square at z = 0, facing up, centred: stretched to size where it is placed. */
 export function square(): Mesh {
   const b = new MeshBuilder();

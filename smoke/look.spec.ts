@@ -54,6 +54,13 @@ import { windYaw } from '../src/wind';
 const TOLERANCE = { maxDiffPixels: 0, threshold: 0.02 };
 
 /**
+ * The page's words are drawn by the processor here and not by the GPU, where Chromium now and then leaves letters out: twice in
+ * some two hundred pictures "Land on a crate or fly a start" was missing eleven of them, and stayed so for as long as
+ * the page was looked at. The island is drawn by the GPU as ever.
+ */
+test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--disable-gpu-rasterization'] } });
+
+/**
  * Two corners put away: the one that counts the milliseconds a frame takes is different every run, and the line that
  * names the keys says nothing about the look. It was in nearly fifty pictures taken at a desk, and a word changed in it
  * moved them all; it has two of its own (`help.png` and `help-pad.png`).
@@ -1447,6 +1454,178 @@ test.describe('a fire on a phone, upright', () => {
     await expect(page.locator('#hud .goal')).toHaveText('Fly over the flames to drop · 10 burning');
     await expect(page.locator('#hud .bucket')).toHaveAttribute('data-state', 'full');
     await expect(page).toHaveScreenshot('fire-phone.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+});
+
+/** The hour `hour`, and the scene drawn again in its light. */
+async function atHour(page: Page, hour: number) {
+  await page.evaluate((h) => {
+    const g = window.game!;
+    g.hour(h);
+    g.step(1);
+  }, hour);
+}
+
+test.describe('the light, round the clock', () => {
+  /** The island from high over its south, flown north: the land, the sea, the sky and the smoke of all three fires. */
+  for (const [name, hour] of [
+    ['dawn', 5],
+    ['noon', 13],
+    ['sunset', 20.9],
+    ['dusk', 21.9],
+    ['night', 1],
+  ] as const)
+    test(`the island at ${name}`, async ({ page }) => {
+      const problems = watch(page);
+      await start(page, { seed: 11, paused: true });
+      await page.evaluate((h) => {
+        const g = window.game!;
+        g.hour(h);
+        g.teleport(-300, -560, 150, 1.1);
+        g.chase();
+        g.fly(1, 0, 0);
+        g.step(120);
+        g.release();
+      }, hour);
+      await hideStats(page);
+      await expect(page).toHaveScreenshot(`light-${name}.png`, TOLERANCE);
+      expect(problems).toEqual([]);
+    });
+
+  test('home by night, the pad lit and the beam on it', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { home } = g.content();
+      g.hour(23.5);
+      g.teleport(home.x - 14, home.y - 6, 9, 0.4);
+      g.chase();
+      g.step(90);
+    });
+    await hideStats(page);
+    await expect(page).toHaveScreenshot('night-pad.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a course of rings by night, the next of them the brightest', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await openingAhead(page, 'ring-trial', 1, 45);
+    await atHour(page, 23.5);
+    await hideStats(page);
+    await expect(page).toHaveScreenshot('night-rings.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a pair of towers by night, their lamps lit', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    const { opening } = COLLECTIBLES.find((c) => c.id === 'shoulder-towers')!;
+    await page.evaluate((o) => {
+      const g = window.game!;
+      g.hour(23.5);
+      g.teleport(o.x - Math.cos(o.yaw) * 60, o.y - Math.sin(o.yaw) * 60, 30, o.yaw);
+      g.chase();
+      g.step(60);
+    }, opening);
+    await hideStats(page);
+    await expect(page).toHaveScreenshot('night-towers.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a fire by night, lighting the wood and its own smoke', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(
+      ([x, y]) => {
+        const g = window.game!;
+        g.hour(23.5);
+        g.teleport(x - 75, y - 20, 30, 0.26);
+        g.chase();
+        g.step(1);
+      },
+      [FIRES[0].x, FIRES[0].y] as const,
+    );
+    await settle(page, 200);
+    await hideStats(page);
+    await expect(page).toHaveScreenshot('night-fire.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('somebody waiting by night, seen by their flare', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const w = g.content().rescues.find((r) => r.id === 'boat-rescue')!;
+      g.hour(23.5);
+      g.teleport(w.x - 70, w.y - 20, 24, 0.28);
+      g.chase();
+      g.step(1);
+    });
+    await settle(page, 200);
+    await hideStats(page);
+    await expect(page).toHaveScreenshot('night-flare.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a package in its clearing by night, seen by what little light it gives out', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => window.game!.hour(0.5));
+    await lookAtPackage(page, INLAND, 45, 0.85);
+    await hideStats(page);
+    await expect(page.locator('#view')).toHaveScreenshot('night-package.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a low sun over the valley, the mountain’s shadow lying right across it', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => {
+      const g = window.game!;
+      g.hour(20.2);
+      // high enough to see where the shadows end, which was once a straight line over the river
+      g.teleport(40, 148, 90, 0.9);
+      g.chase();
+      g.step(120);
+    });
+    await hideStats(page);
+    await expect(page.locator('#view')).toHaveScreenshot('light-low-sun.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('the cheapest picture there is, by day and by night: the last rung of the ladder', async ({ page }) => {
+    const problems = watch(page);
+    await page.goto('/?seed=11&paused=1&rung=3');
+    await expect.poll(() => page.evaluate(() => window.game?.ready ?? false), { timeout: 60_000 }).toBe(true);
+    await standardView(page);
+    await hideStats(page);
+    await expect(page).toHaveScreenshot('rung-least.png', TOLERANCE);
+    await atHour(page, 23.5);
+    await expect(page).toHaveScreenshot('rung-least-night.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the night on a phone, upright', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('home by night, the words and the controls over it', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { home } = g.content();
+      g.hour(23.5);
+      g.teleport(home.x - 14, home.y - 6, 9, 0.4);
+      g.chase();
+      g.step(90);
+    });
+    await hideStats(page);
+    await expect(page).toHaveScreenshot('night-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
 });

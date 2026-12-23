@@ -10,6 +10,9 @@ import { PATCH, treesOnPatches } from '../src/fire';
 import { Mission, RING, RINGS, type Level, type Ring } from '../src/mission';
 import { HELICOPTER } from '../src/helicopter';
 import { SEA, SURFACE, TREE_STRIDE } from '../src/island';
+import { lightAt, makeLight } from '../src/day';
+import { groundMap, quarterOf } from '../src/ground-map';
+import { lampsOn, lit } from '../src/lamps';
 import {
   helicopterBody,
   helicopterDark,
@@ -22,7 +25,7 @@ import {
   treeSize,
   trunkRadius,
 } from '../src/meshes';
-import { Scene, type HelicopterPose } from '../src/scene';
+import { Scene, type HelicopterPose, firstGround } from '../src/scene';
 import { openWaterOf } from '../src/water';
 import { DT, islandSway, thickestWood } from './helpers';
 
@@ -61,6 +64,12 @@ const TAIL = [
   'bucket line',
   'bucket',
   'bucket water',
+  'lamps',
+  'red lamps',
+  'stars',
+  'sun',
+  'moon',
+  'moon seas',
 ];
 
 describe('dynamic', () => {
@@ -250,9 +259,11 @@ describe('shadowBox', () => {
 /* ------------------------------------------------------------------ the island */
 
 const island = theIsland();
+const ground = groundMap(island);
+const { bulbs } = lampsOn(island.pads, STRUCTURES);
 const scene = new Scene();
-const groups = scene.static(island, STRUCTURES);
-const movers = scene.dynamic(island);
+const groups = scene.static(island, ground, STRUCTURES);
+const movers = scene.dynamic(island, undefined, bulbs);
 const group = (name: string) => {
   const k = scene.names.indexOf(name);
   if (k >= 0) return groups[k];
@@ -264,7 +275,7 @@ const triangles = (name: string) => group(name).mesh.indices.length / 3;
 const count = (name: string) => group(name).count ?? group(name).matrices.length / 16;
 const { terrain, surface, sea, seaLevel } = island;
 const n = terrain.cols - 1;
-const KINDS = Object.entries(SURFACE).filter(([, kind]) => kind !== SURFACE.none);
+const LAND = ['land south-west', 'land south-east', 'land north-west', 'land north-east'];
 
 describe('static', () => {
   it('gives every group a name, and every mesh whole triangles over vertices which have normals', () => {
@@ -285,36 +296,49 @@ describe('static', () => {
 
   it('draws it again as the same groups, and names them afresh and not twice over', () => {
     const again = new Scene();
-    expect(again.static(island, STRUCTURES)).toHaveLength(groups.length);
+    expect(again.static(island, ground, STRUCTURES)).toHaveLength(groups.length);
     expect(again.names).toEqual(scene.names);
-    again.static(island, STRUCTURES);
+    again.static(island, ground, STRUCTURES);
     expect(again.names).toEqual(scene.names);
   });
 
   it('builds the whole island in well under a second', () => {
     const t = performance.now();
-    new Scene().static(island, STRUCTURES);
+    new Scene().static(island, ground, STRUCTURES);
     expect(performance.now() - t).toBeLessThan(1000);
   });
 });
 
 describe('the land', () => {
-  it('has a group for every kind of surface the island has, and none for what is not drawn', () => {
-    const present = new Set<number>();
-    for (const kind of surface) present.add(kind);
-    for (const [name, kind] of KINDS) expect(scene.names.includes(name), name).toBe(present.has(kind));
-    expect(scene.names).not.toContain('none');
+  it('is four groups, a quarter of the island each, every one wearing its own picture of the ground', () => {
+    expect(scene.names.slice(0, 4)).toEqual(LAND);
+    LAND.forEach((name, quarter) => {
+      const g = group(name);
+      expect(g.albedo).toEqual(ground.layers[quarter].albedo);
+      const [layer, repeat, albedo, shade] = g.texture!;
+      expect(layer).toBe(quarter + 1);
+      expect(repeat).toBeCloseTo(1 / ground.span, 9);
+      expect(albedo).toBe(1);
+      expect(shade).toBeGreaterThan(0);
+      // each triangle in the quarter whose picture it wears, by its middle
+      const { positions: p, indices } = g.mesh;
+      let strayed = 0;
+      for (let t = 0; t < indices.length; t += 3) {
+        const mid = [0, 1].map((k) => [0, 1, 2].reduce((s, c) => s + p[3 * indices[t + c] + k], 0) / 3);
+        if (quarterOf(island.bounds, mid[0], mid[1]) !== quarter) strayed++;
+      }
+      expect(strayed).toBe(0);
+    });
   });
 
-  it('draws the triangles the heightfield splits its squares into, each of the surface it was given', () => {
+  it('draws the triangles the heightfield splits its squares into, and only those that have a surface', () => {
     const { cols, cell, originX, originY, heights } = terrain;
     // checked by counting what is wrong and not by an assertion each, since there are hundreds of thousands
     let offGrid = 0,
       wrongHeight = 0,
       wrongSplit = 0,
       wrongSurface = 0;
-    for (const [name, kind] of KINDS) {
-      if (!scene.names.includes(name)) continue;
+    for (const name of LAND) {
       const { positions, indices } = group(name).mesh;
       const cornerOf = (v: number) => {
         const i = Math.round((positions[3 * v] - originX) / cell),
@@ -333,7 +357,7 @@ describe('the land', () => {
         if (!lower && !upper) wrongSplit++;
         const j = Math.floor(p / cols);
         const sq = j * n + (p - j * cols);
-        if (surface[2 * sq + (lower ? 0 : 1)] !== kind) wrongSurface++;
+        if (surface[2 * sq + (lower ? 0 : 1)] === SURFACE.none) wrongSurface++;
       }
     }
     expect({ offGrid, wrongHeight, wrongSplit, wrongSurface }).toEqual({
@@ -347,9 +371,7 @@ describe('the land', () => {
   it('leaves out only what the sea is drawn over, and counts the rest against the surface', () => {
     const drawn = new Set<number>();
     let triangleCount = 0;
-    for (const [name] of KINDS) {
-      if (scene.names.includes(name)) triangleCount += triangles(name);
-    }
+    for (const name of LAND) triangleCount += triangles(name);
     // every triangle with a surface is either in a group, or has its three corners at the sea or under it in a square the sea covers
     const { cols, heights } = terrain;
     let left = 0;
@@ -377,8 +399,7 @@ describe('the land', () => {
 
   it("shades it with the land's own normals, unit and facing up", () => {
     let bad = 0;
-    for (const [name] of KINDS) {
-      if (!scene.names.includes(name)) continue;
+    for (const name of LAND) {
       const { normals } = group(name).mesh;
       for (let v = 0; v < normals.length; v += 3) {
         if (Math.abs(Math.hypot(normals[v], normals[v + 1], normals[v + 2]) - 1) > 1e-4 || normals[v + 2] <= 0) bad++;
@@ -388,16 +409,14 @@ describe('the land', () => {
   });
 
   it('shares its vertices within a group, so a group is a vertex or so a triangle and not three', () => {
-    for (const [name] of KINDS) {
-      if (!scene.names.includes(name)) continue;
+    for (const name of LAND) {
       const { positions, indices } = group(name).mesh;
       expect(positions.length / 3).toBeLessThan(indices.length * 0.8);
     }
   });
 
-  it('is matte, so a toon look gives it no glint', () => {
-    for (const [name] of KINDS)
-      if (scene.names.includes(name)) expect(group(name).roughness).toBeGreaterThanOrEqual(0.9);
+  it('is matte, since nothing on it shines but the water', () => {
+    for (const name of LAND) expect(group(name).roughness).toBe(1);
   });
 });
 
@@ -441,11 +460,11 @@ describe('the water', () => {
     expect(triangles('deep')).toBeLessThan(deep / 10);
   });
 
-  it('fills each lake to its level over its squares, glossy', () => {
+  it('fills each lake to its level over its squares, with a sheen', () => {
     expect(island.lakes.length).toBeGreaterThan(0);
     expect(zs('lakes').sort((a, b) => a - b)).toEqual(island.lakes.map((l) => l.level).sort((a, b) => a - b));
     expect(triangles('lakes')).toBe(island.lakes.reduce((sum, l) => sum + l.squares.length * 2, 0));
-    expect(group('lakes').roughness).toBeLessThan(0.5);
+    expect(group('lakes').roughness).toBeLessThan(group('deep').roughness!);
   });
 
   it('lays each river as a ribbon on its surface, wider than the water by a little so its edges tuck under the banks', () => {
@@ -467,7 +486,7 @@ describe('the water', () => {
         expect(across).toBeCloseTo(2 * p[4 * k + 3] * 1.15, 3);
       }
     }
-    expect(group('rivers').roughness).toBeLessThan(0.5);
+    expect(group('rivers').roughness).toBeLessThan(group('deep').roughness!);
   });
 });
 
@@ -666,7 +685,7 @@ describe('the structures', () => {
     const [r, g, b] = group(name).albedo!;
     return r > 4 * g && r > 4 * b;
   };
-  const white = (name: string) => Math.min(...group(name).albedo!) > 0.6;
+  const white = (name: string) => Math.min(...group(name).albedo!) > 0.45;
   const grey = (name: string) => {
     const rgb = group(name).albedo!;
     return Math.max(...rgb) - Math.min(...rgb) < 0.05 && Math.max(...rgb) > 0.1 && Math.max(...rgb) < 0.5;
@@ -715,7 +734,7 @@ describe('the structures', () => {
 
   it('draws none where there are none', () => {
     const bare = new Scene();
-    bare.static(island);
+    bare.static(island, ground);
     for (const name of NAMES) expect(bare.names).not.toContain(name);
   });
 });
@@ -740,7 +759,7 @@ describe('the trees in the downwash', () => {
     rotorSpeed: HELICOPTER.rotorFull,
     thrust: 1,
   };
-  const treePools = () => freshMovers.map((_, k) => k).filter((k) => k >= 6);
+  const treePools = () => freshMovers.map((_, k) => k).filter((k) => / (trunks|crowns)$/.test(fresh.movers[k]));
   /** Whether every tree but those in `except` stands exactly as the scene first placed it. */
   const standing = (except: Set<number>) => {
     for (const k of treePools()) {
@@ -1153,9 +1172,9 @@ describe('the collected look', () => {
     expect(pool().length).toBe(slots * 16);
   });
 
-  it('is gold, a little brighter than a surface can be, so the glow takes it', () => {
+  it('is gold, and gives out a little gold light of its own, so that it is seen by night', () => {
     const [r, g, b] = groups[at].albedo!;
-    const linear = (c: number) => (c / 255) ** 2.2 * 1.2;
+    const linear = (c: number) => (c / 255) ** 2.2;
     expect([r, g, b].map((v) => +v.toFixed(5))).toEqual(
       [linear(0xf0), linear(0xb4), linear(0x29)].map((v) => +v.toFixed(5)),
     );
@@ -1712,7 +1731,7 @@ describe('the fires on the ground', () => {
     expect(again.movers.filter((m) => m === 'burning ground')).toHaveLength(1);
   });
 
-  it('glows under a burning patch: orange ground 7 across and a quarter thick on the ground there, its colour raised so that it blooms', () => {
+  it('glows under a burning patch: orange ground 7 across and a quarter thick on the ground there, giving out more light than falls on it so that it blooms', () => {
     burningAll();
     patches.forEach((p, k) => {
       const b = boxOf(poolOf('burning ground'), k);
@@ -1721,7 +1740,9 @@ describe('the fires on the ground', () => {
       expect(noSize(poolOf('burnt ground'), k)).toBe(true);
     });
     const orange = linear(0xd8461f);
-    groups[at('burning ground')].albedo!.forEach((c, k) => expect(c).toBeCloseTo(orange[k] * 1.5, 5));
+    const hot = groups[at('burning ground')];
+    hot.albedo!.forEach((c, k) => expect(c).toBeCloseTo(orange[k], 5));
+    expect(hot.patterns![3]).toBeGreaterThan(1);
   });
 
   it('leaves burnt ground under a patch that is out: dark, 7.5 across and a hair thick, just over the ground', () => {
@@ -2141,5 +2162,118 @@ describe('the burnt trees', () => {
     expect(bare.burntDrawn).toEqual({ trees: 0, pool: 0 });
     bare.write(hover);
     expect(new Scene().burntDrawn).toEqual({ trees: 0, pool: 0 });
+  });
+});
+
+describe('what gives out light', () => {
+  /** The light a group gives out of its own at a placement: how much of its colour. */
+  const glowOf = (name: string) => {
+    const { patterns } = group(name);
+    return patterns ? patterns[3] : 0;
+  };
+
+  it('is what a player must find, by itself, so that it is seen by night: not the trees, nor the land', () => {
+    for (const name of ['rings', 'ring next', 'beacon', 'collected', 'flags light', 'burning ground', 'packages'])
+      expect(glowOf(name), name).toBeGreaterThan(0.1);
+    for (const name of ['body', 'crate', 'burnt ground', ...LAND, 'pine crowns']) expect(glowOf(name), name).toBe(0);
+    // the ring wanted is far the brightest of them, and by day more than the light that falls on the others
+    expect(glowOf('ring next')).toBeGreaterThan(4 * glowOf('rings'));
+  });
+
+  it('says so of every placement there is, each in the group’s own colour', () => {
+    const g = group('rings');
+    const n = g.matrices.length / 16;
+    expect(g.patterns).toHaveLength(n * 8);
+    for (let k = 0; k < n; k++) {
+      expect(g.patterns![8 * k]).toBe(10);
+      [4, 5, 6].forEach((c, i) => expect(g.patterns![8 * k + c]).toBeCloseTo(g.albedo![i], 6));
+    }
+  });
+});
+
+describe('the lamps and the sky', () => {
+  const night = (hour: number) => ({ light: lightAt(hour, makeLight()), eye: [5, 6, 70] as [number, number, number] });
+  const made = () => {
+    const s = new Scene();
+    s.dynamic(island, undefined, bulbs);
+    return s;
+  };
+  const pool = (s: Scene, name: string) => s.pools[s.movers.indexOf(name)];
+  const moved = (s: Scene, name: string) => s.changed[s.movers.indexOf(name)] === 1;
+  const drawnOf = (m: Float32Array) =>
+    Array.from({ length: m.length / 16 }, (_, k) => k).filter((k) => Math.hypot(m[16 * k], m[16 * k + 1]) > 0);
+
+  it('draws a bulb for every lamp by night, where it stands and its size, and none by day', () => {
+    const s = made();
+    s.write(pose(), undefined, undefined, undefined, undefined, undefined, night(13));
+    expect(drawnOf(pool(s, 'lamps'))).toHaveLength(0);
+    expect(drawnOf(pool(s, 'red lamps'))).toHaveLength(0);
+    s.write(pose(), undefined, undefined, undefined, undefined, undefined, night(0.5));
+    for (const [name, red] of [
+      ['lamps', false],
+      ['red lamps', true],
+    ] as const) {
+      const of = bulbs.filter((b) => b.red === red);
+      const m = pool(s, name);
+      expect(drawnOf(m)).toHaveLength(of.length);
+      of.forEach((b, k) => {
+        // as big as it is, or as big as a point of light is from where the eye is
+        const far = Math.hypot(b.x - 5, b.y - 6, b.z - 70);
+        expect(m[16 * k]).toBeCloseTo(Math.max(b.size, far * 0.0018), 4);
+        expect(m[16 * k + 12]).toBeCloseTo(b.x, 3);
+        expect(m[16 * k + 14]).toBeCloseTo(b.z, 3);
+      });
+    }
+  });
+
+  it('writes the bulbs while any is on, and once as the last goes off, and not by day', () => {
+    const s = made();
+    const at = (hour: number) => {
+      s.write(pose(), undefined, undefined, undefined, undefined, undefined, night(hour));
+      return moved(s, 'lamps');
+    };
+    expect(at(0.5)).toBe(true);
+    expect(at(0.5)).toBe(true);
+    expect(at(12)).toBe(true);
+    expect(at(12)).toBe(false);
+    expect(at(12.1)).toBe(false);
+    const dusk = Array.from({ length: 200 }, (_, k) => 20 + k * 0.02).find((h) => {
+      const { dark } = lightAt(h, makeLight());
+      return bulbs.some((b) => lit(b.on, dark) > 0 && lit(b.on, dark) < 1);
+    })!;
+    expect(at(dusk)).toBe(true);
+    expect(at(dusk + 0.02)).toBe(true);
+  });
+
+  it('puts the sun, the moon and the stars round the eye, none of them in the sun’s own shadow', () => {
+    const s = made();
+    s.write(pose(), undefined, undefined, undefined, undefined, undefined, night(13));
+    expect(moved(s, 'sun')).toBe(true);
+    const sun = pool(s, 'sun');
+    expect(Math.hypot(sun[12] - 5, sun[13] - 6, sun[14] - 70)).toBeCloseTo(7000, 0);
+    s.write(pose(), undefined, undefined, undefined, undefined, undefined, night(0.5));
+    expect(drawnOf(pool(s, 'stars')).length).toBeGreaterThan(100);
+    expect(drawnOf(pool(s, 'moon'))).toHaveLength(1);
+    for (const name of ['stars', 'sun', 'moon', 'moon seas']) expect(group(name).shadow, name).toBe(false);
+    expect(group('body').shadow).toBeUndefined();
+  });
+
+  it('is written not at all without the light, and draws no lamp where it is given none', () => {
+    const s = new Scene();
+    s.dynamic(island);
+    expect(s.movers).not.toContain('lamps');
+    s.write(pose(), undefined, undefined, undefined, undefined, undefined, {});
+    expect(moved(s, 'sun')).toBe(false);
+    s.write(pose(), undefined, undefined, undefined, undefined, undefined, night(0.5));
+    expect(moved(s, 'sun') || moved(s, 'moon')).toBe(true);
+  });
+});
+
+describe('what the renderer is handed before there is an island', () => {
+  it('is one thing with a ground texture on it, as the land has, and it covers nothing', () => {
+    const speck = firstGround();
+    expect(speck.texture).toBeDefined();
+    expect(speck.patterns).toBeUndefined();
+    expect([...speck.matrices].every((v) => v === 0)).toBe(true);
   });
 });

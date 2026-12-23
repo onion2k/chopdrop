@@ -13,8 +13,10 @@
  * drop's spray are particles, which `effects.ts` emits; what is drawn here of
  * a fire is the ground under it, and of the water the bucket.
  */
-import { MATERIAL_STRIDE, type GameGroup } from 'artshape-render/game/renderer';
+import { FLOW_GLOW, packFlow } from 'artshape-render/game/flow';
+import { MATERIAL_STRIDE, PATTERN_STRIDE, type GameGroup } from 'artshape-render/game/renderer';
 import type { Box } from 'artshape-render/game/shadows';
+import { packTexture } from 'artshape-render/game/texture';
 import type { Mesh } from 'artshape-render/mesh/types';
 import {
   COLLECTIBLES,
@@ -28,19 +30,26 @@ import {
   type PackagePlace,
 } from './arena';
 import { BUCKET, type BucketPose } from './bucket';
+import type { Light } from './day';
 import { PATCH, treesOnPatches, type PatchTrees } from './fire';
+import type { GroundMap } from './ground-map';
 import { HELICOPTER } from './helicopter';
+import { Heavens, SEAS } from './heavens';
 import { SEA, SURFACE, TREE_STRIDE, type Island, type Pad, type River } from './island';
 import type { Sway } from './sway';
+import { lit, type Bulb } from './lamps';
 import { lean, place, placeFrame, placePart } from './matrix';
 import { RING, RINGS, type Board, type Level, type Ring, type Winch } from './mission';
 import type { Block } from './solids';
 import {
   beacon,
   box,
+  ball,
+  disc,
   charredPole,
   crate,
   ring,
+  square,
   helicopterBody,
   helicopterDark,
   helicopterGlass,
@@ -71,6 +80,12 @@ type Rgb = [number, number, number];
 interface Paint {
   albedo: Rgb;
   roughness: number;
+  /**
+   * How much light of its own it gives out, in its own colour, over what falls on it: nothing for most things. What a
+   * player must find has a little, a fifth or so of what the sun gives it, which is next to nothing at noon and all there
+   * is of it at midnight; a lamp has as much as a lamp does.
+   */
+  glow?: number;
 }
 
 /**
@@ -86,36 +101,28 @@ const GLASS_PAINT: Paint = { albedo: seen(0x3b6a8c), roughness: 0.15 };
 const DARK_PAINT: Paint = { albedo: seen(0x2a2c33), roughness: 0.6 };
 
 /**
- * What the ground is made of, by surface. They are matte, since a toon look gives a glint to anything under a
- * roughness of 0.8, and grass, sand and stone are not shiny. The greens are a family: the meadow the lightest and the
- * forest floor the darkest, so a hillside reads in patches before a tree is seen.
+ * The land is drawn as the four quarters its colour is painted in (`ground-map.ts`), each a group with one layer of the
+ * ground's texture on it. Matte all over: nothing on it shines but the water. The texture's grain lights and shades it by
+ * `shade`.
  */
-const TERRAIN_PAINT: Record<number, { name: string; paint: Paint }> = {
-  [SURFACE.sand]: { name: 'sand', paint: { albedo: seen(0xecd08c), roughness: 0.95 } },
-  [SURFACE.grass]: { name: 'grass', paint: { albedo: seen(0x5db83a), roughness: 0.95 } },
-  [SURFACE.meadow]: { name: 'meadow', paint: { albedo: seen(0x95d14f), roughness: 0.95 } },
-  [SURFACE.forest]: { name: 'forest', paint: { albedo: seen(0x3a8f33), roughness: 0.95 } },
-  [SURFACE.gully]: { name: 'gully', paint: { albedo: seen(0x4a9a36), roughness: 0.95 } },
-  [SURFACE.rock]: { name: 'rock', paint: { albedo: seen(0x8d837b), roughness: 0.95 } },
-  [SURFACE.snow]: { name: 'snow', paint: { albedo: seen(0xf4f8ff), roughness: 0.9 } },
-  [SURFACE.dirt]: { name: 'dirt', paint: { albedo: seen(0xa9784a), roughness: 0.95 } },
-};
+const LAND = { names: ['south-west', 'south-east', 'north-west', 'north-east'], roughness: 1, shade: 0.5 } as const;
 
 /**
- * The water. The sea is two blues and the deeper one runs on beyond the grid to the horizon; the lakes and rivers
- * are a fresher blue. The shallows, the lakes and the rivers are glossy, so the sun glances off them, but the open
- * sea is matte: a glossy sea reflects the sky at a graze, and the nearer the horizon the more, so far out, where
+ * The water. Its colours are what is seen looking down into it: green over sand in the shallows, and blue-black where
+ * it is deep, since most of what is blue on it is the sky's. The lakes and the rivers take a broad sheen from the sun, but the
+ * sea is matte, shallows and all: with a gloss on them a low sun burnt them out white, up to a hard edge where the deep begins. And
+ * out at sea: a glossy sea reflects the sky at a graze, and the nearer the horizon the more, so far out, where
  * the haze has not quite taken it, it was paler than the sky above it, and the sea's cut edge at the far plane
  * showed as a hard line across the sky. A matte sea fades into the haze by the same arithmetic as the sky does.
  */
-const SHALLOW_PAINT: Paint = { albedo: seen(0x3fd0d4), roughness: 0.2 };
-const DEEP_PAINT: Paint = { albedo: seen(0x1f67c9), roughness: 0.9 };
-const LAKE_PAINT: Paint = { albedo: seen(0x2a8ae0), roughness: 0.2 };
-const RIVER_PAINT: Paint = { albedo: seen(0x36a0f0), roughness: 0.2 };
+const SHALLOW_PAINT: Paint = { albedo: seen(0x27606a), roughness: 0.9 };
+const DEEP_PAINT: Paint = { albedo: seen(0x1d4763), roughness: 0.9 };
+const LAKE_PAINT: Paint = { albedo: seen(0x234650), roughness: 0.7 };
+const RIVER_PAINT: Paint = { albedo: seen(0x2b525a), roughness: 0.7 };
 
 /** The pads: grey concrete with white paint on it. */
-const SLAB_PAINT: Paint = { albedo: seen(0x8d9199), roughness: 0.85 };
-const MARKING_PAINT: Paint = { albedo: seen(0xf5f3e8), roughness: 0.8 };
+const SLAB_PAINT: Paint = { albedo: seen(0x65686b), roughness: 0.85 };
+const MARKING_PAINT: Paint = { albedo: seen(0xcfcdc4), roughness: 0.8 };
 
 /**
  * A kind of tree's colours: its trunk, which every tree of the kind shares, and the middle of its foliage, which
@@ -123,30 +130,30 @@ const MARKING_PAINT: Paint = { albedo: seen(0xf5f3e8), roughness: 0.8 };
  */
 const TREE_PAINT: Record<(typeof TREE_KINDS)[number], { trunk: Paint; crown: Paint }> = {
   broadleaf: {
-    trunk: { albedo: seen(0x6e4a2c), roughness: 0.9 },
-    crown: { albedo: seen(0x4cac33), roughness: 0.85 },
+    trunk: { albedo: seen(0x5a4a3a), roughness: 0.9 },
+    crown: { albedo: seen(0x506530), roughness: 1 },
   },
   pine: {
-    trunk: { albedo: seen(0x5b3d24), roughness: 0.9 },
-    crown: { albedo: seen(0x1f6b45), roughness: 0.85 },
+    trunk: { albedo: seen(0x54443a), roughness: 0.9 },
+    crown: { albedo: seen(0x2f472b), roughness: 1 },
   },
   poplar: {
-    trunk: { albedo: seen(0x7a5a3a), roughness: 0.9 },
-    crown: { albedo: seen(0x8bbf2e), roughness: 0.85 },
+    trunk: { albedo: seen(0x6a5c4a), roughness: 0.9 },
+    crown: { albedo: seen(0x66783a), roughness: 1 },
   },
   palm: {
-    trunk: { albedo: seen(0xb08a5a), roughness: 0.9 },
-    crown: { albedo: seen(0x3fb24b), roughness: 0.85 },
+    trunk: { albedo: seen(0x80705a), roughness: 0.9 },
+    crown: { albedo: seen(0x587536), roughness: 1 },
   },
   bush: {
-    trunk: { albedo: seen(0x634428), roughness: 0.9 },
-    crown: { albedo: seen(0x5ba73a), roughness: 0.85 },
+    trunk: { albedo: seen(0x55483a), roughness: 0.9 },
+    crown: { albedo: seen(0x5a6c36), roughness: 1 },
   },
 };
 
 /** How far a tree's `shade`, at its most (one), moves its foliage: lighter or darker by the first, and toward yellow or toward blue by the second. */
-const SHADE_LIGHTNESS = 0.22;
-const SHADE_WARMTH = 0.14;
+const SHADE_LIGHTNESS = 0.34;
+const SHADE_WARMTH = 0.2;
 
 /**
  * A river is drawn this much wider than the water it carries, so its edges tuck under the banks the generator
@@ -158,9 +165,15 @@ const RIVER_TUCK = 1.15;
 const OCEAN_DROP = 0.25;
 const OCEAN_REACH = 12000;
 
-/** How far round the helicopter the sun's shadow reaches each way, and the grid its middle is held to so the shadow's edges do not crawl. */
-const SHADOW_REACH = 128;
+/**
+ * How far round the helicopter there is anything to cast the sun's shadow, each way, and the grid its middle is held to so the
+ * shadow's edges do not crawl; and the ground ahead of the camera the shadows are drawn on, a square so far across, over the
+ * outer share of which they fade out (`Scene.shadowFit`). A low sun throws the shadow of a hill across the valley beside it: when
+ * the box was half this and nothing faded, that shadow stopped at a straight line across the land, eight metres on at each snap.
+ */
+const SHADOW_REACH = 256;
 const SHADOW_SNAP = 8;
+const SHADOW_FIT = { reach: 300, fade: 0.2 };
 /** The box reaches this far under the sea to catch shadows on the shore, and a little over the helicopter's highest point. */
 const SHADOW_FLOOR = -5;
 const SHADOW_ROOF = 2;
@@ -169,15 +182,15 @@ const SHADOW_ROOF = 2;
 const CRATE_PAINT: Paint = { albedo: seen(0xc0884a), roughness: 0.9 };
 const STRAP_PAINT: Paint = { albedo: seen(0x3a2a1c), roughness: 0.9 };
 /** The beacon's: a warm gold, which stands out against the greens and the sea and is not the helicopter's orange. */
-const BEACON_PAINT: Paint = { albedo: seen(0xffc23a), roughness: 0.9 };
+const BEACON_PAINT: Paint = { albedo: seen(0xffc23a), roughness: 0.9, glow: 0.5 };
 
 /**
- * The rings: the one wanted in the beacon's gold, made brighter than a surface can be so the glow takes it, and the
+ * The rings: the one wanted in the beacon's gold, giving out as much light as falls on it, so that it blooms by day and is a hoop of light by night, and the
  * rings after it white, which reads against the grass and the water and leaves the gold one plainly next. A ring
  * passed is not drawn. Chosen from a mock.
  */
-const RING_NEXT_PAINT: Paint = { albedo: seen(0xffc23a).map((c) => c * 1.6) as Rgb, roughness: 0.4 };
-const RING_PAINT: Paint = { albedo: seen(0xf5f3e8), roughness: 0.4 };
+const RING_NEXT_PAINT: Paint = { albedo: seen(0xffc23a), roughness: 0.6, glow: 1.2 };
+const RING_PAINT: Paint = { albedo: seen(0xe4e2d8), roughness: 0.6, glow: 0.16 };
 /**
  * The opening the ring is made at. A ring of another opening is drawn this one scaled to its size, its tube scaled
  * with it: a valley ring of 8 looks a sixth thinner than the solid tube it is, which is a hair at the size it is seen.
@@ -190,10 +203,10 @@ const RING_DRAWN = 10;
  * thing to fly under or between that it is.
  */
 const DECK_PAINT: Paint = { albedo: seen(0xc8452a), roughness: 0.6 };
-const RAIL_PAINT: Paint = { albedo: seen(0xf3ead2), roughness: 0.6 };
+const RAIL_PAINT: Paint = { albedo: seen(0xd9d2c0), roughness: 0.6 };
 const ABUTMENT_PAINT: Paint = { albedo: seen(0x8e8e86), roughness: 0.9 };
 const TOWER_RED_PAINT: Paint = { albedo: seen(0xd8402a), roughness: 0.6 };
-const TOWER_WHITE_PAINT: Paint = { albedo: seen(0xf3ead2), roughness: 0.6 };
+const TOWER_WHITE_PAINT: Paint = { albedo: seen(0xd9d2c0), roughness: 0.6 };
 /**
  * How the structures are cut up to be painted: the deck's slab is this thick, and its rails, this thick, take the rest
  * of its height; a tower's bands are this tall, counted from its top so the top band is whole and red.
@@ -202,21 +215,22 @@ const DECK = { slab: 1.5, rail: 0.3 };
 const BAND = 7;
 
 /**
- * What a structure collected gains, chosen from a mock: gold, a little brighter than a surface can be so the glow takes
- * it, as the lit ring's is. A tower gets a collar round its top, a box `across` wider than the tower on every side and
+ * What a structure collected gains, chosen from a mock: gold, giving out a little light of its
+ * own, as the lit ring does. A tower gets a collar round its top, a box `across` wider than the tower on every side and
  * `tall` high, standing `over` above the tower's top; a bridge gets its two rails covered by boxes `fit` larger than the
  * rail on every face, so the gold is seen and does not fight the paint under it. None of it is solid.
  */
-const COLLECTED_PAINT: Paint = { albedo: seen(0xf0b429).map((c) => c * 1.2) as Rgb, roughness: 0.4 };
+const COLLECTED_PAINT: Paint = { albedo: seen(0xf0b429), roughness: 0.6, glow: 0.45 };
 const COLLAR = { across: 0.4, tall: 2.2, over: 0.2 };
 const RAIL_COVER = 0.02;
 
 /**
  * The hidden packages, a crate of the parcel's shape at `size` times its size in weathered blue-grey with dark straps,
- * chosen from a mock so that it is seen close over and is never taken for a parcel to deliver. Each is turned by `turn`
+ * chosen from a mock so that it is seen close over and is never taken for a parcel to deliver. It gives out as much light as
+ * makes it as plain in a wood by night as by day, which by day does not show. Each is turned by `turn`
  * radians for each place before it in the list, so no two lie the same way. A package found is drawn at no size.
  */
-const PACKAGE_PAINT: Paint = { albedo: seen(0x5f7d96), roughness: 0.9 };
+const PACKAGE_PAINT: Paint = { albedo: seen(0x5f7d96), roughness: 0.9, glow: 0.4 };
 const PACKAGE_STRAP_PAINT: Paint = { albedo: seen(0x26303a), roughness: 0.9 };
 const PACKAGE = { size: 1.4, turn: 0.7 };
 
@@ -227,7 +241,7 @@ const PACKAGE = { size: 1.4, turn: 0.7 };
  * tube's width clear of it, and on whatever a gate's content says.
  */
 const FLAG_DARK_PAINT: Paint = { albedo: seen(0x22222a), roughness: 0.7 };
-const FLAG_LIGHT_PAINT: Paint = { albedo: seen(0xf5f3e8), roughness: 0.7 };
+const FLAG_LIGHT_PAINT: Paint = { albedo: seen(0xe4e2d8), roughness: 0.7, glow: 0.16 };
 const FLAG = { pole: 0.3, height: 6, square: 1.1, columns: 3, rows: 2, thin: 0.12, start: 0.6 };
 /** How many boxes a flag is made of, in each colour: the pole and the black squares, and the white squares. */
 const FLAG_DARK = 1 + Math.floor((FLAG.columns * FLAG.rows) / 2);
@@ -320,17 +334,32 @@ export interface Winching {
 
 /**
  * The ground of a fire, a box a patch turned by a fixed yaw of its own so the patches do not tile: where a patch burns,
- * orange ground `burning.across` wide and `burning.thick` thick, its albedo raised by `burning.glow` so that it blooms
- * as the gold does; where it is out, dark burnt ground `burnt.across` wide and a hair thick, `burnt.lift` over the
+ * orange ground `burning.across` wide and `burning.thick` thick, giving out `burning.glow` of its own light so that it blooms
+ * as the gold does and is seen from afar by night; where it is out, dark burnt ground `burnt.across` wide and a hair thick, `burnt.lift` over the
  * ground so that it is seen; and where it has not caught, nothing. `turn` is how far each patch is turned from the one
  * before it.
  */
 const FIRE_GROUND = {
-  burning: { across: 7, thick: 0.25, glow: 1.5, paint: 0xd8461f },
+  burning: { across: 7, thick: 0.25, glow: 1.6, paint: 0xd8461f },
   burnt: { across: 7.5, thick: 0.06, lift: 0.03, paint: 0x2a241f },
   turn: 0.9,
 };
 const FIRE_ROUGHNESS = 0.9;
+
+/** A bulb is drawn no smaller than this share of how far off it is, a pixel or two: a lamp is seen as a point of light from far past where its size is. */
+const BULB_LEAST = 0.0018;
+/** The lamps' bulbs, and what is in the sky, which give out all the light there is of them: how much, in the light the renderer lights. */
+const BULB_PAINT = {
+  white: { albedo: [1, 0.86, 0.62] as Rgb, roughness: 1, glow: 3 },
+  red: { albedo: [1, 0.1, 0.05] as Rgb, roughness: 1, glow: 4 },
+};
+const HEAVENS_PAINT = {
+  star: { albedo: [0.86, 0.92, 1] as Rgb, roughness: 1, glow: 1 },
+  // orange, since a camera that looks a little down has it on the screen only when it is low
+  sun: { albedo: [1, 0.52, 0.2] as Rgb, roughness: 1, glow: 4.5 },
+  moon: { albedo: [0.92, 0.95, 1] as Rgb, roughness: 1, glow: 1.6 },
+  sea: { albedo: [0.62, 0.68, 0.8] as Rgb, roughness: 1, glow: 1.3 },
+};
 
 /**
  * What a tree on a burning or burnt patch is drawn as: a black, matte, charred pole of the tree's own full height, `wider` times
@@ -357,6 +386,9 @@ export interface Drawn {
   /** Each fire's patches as the model keeps them, in the order of the fires' places. */
   fires?: readonly { states: Uint8Array }[];
   bucket?: Readonly<BucketPose>;
+  /** The light at this hour, which lights the lamps and puts the stars, the sun and the moon round `eye`. */
+  light?: Readonly<Light>;
+  eye?: readonly [number, number, number];
 }
 
 /** How many of `dynamic`'s groups are the helicopter's: they come first, and move every frame. */
@@ -375,21 +407,21 @@ function mesh(positions: Float32Array, normals: Float32Array, indices: Uint32Arr
 }
 
 /**
- * The land, a mesh for every kind of surface it has: [kind, mesh] pairs in the order of `SURFACE`. The triangles
+ * The land, a mesh for each quarter of the island, in the order `quarterOf` counts them. The triangles
  * are the ones `Heightfield` draws, split along the same diagonal, so the helicopter stands on what is seen. A
  * triangle with its three corners at or under the sea, in a square the sea covers, is left out: the water is
  * drawn over it and it can never be seen, and the sea floor is most of the grid. Each mesh shares its
  * vertices among its own triangles, and their normals are the land's own, smooth across every join.
  */
-function terrainMeshes(island: Island): [number, Mesh][] {
+function landMeshes(island: Island): Mesh[] {
   const { terrain, surface, sea, seaLevel } = island;
   const { cols, rows, cell, originX, originY, heights } = terrain;
   const n = cols - 1;
   const triangles = 2 * n * (rows - 1);
 
-  // which triangles are drawn, as their surface, and how many there are of each
+  // which triangles are drawn, as one more than their quarter, and how many there are of each
   const drawn = new Uint8Array(triangles);
-  const counts = new Uint32Array(9);
+  const counts = new Uint32Array(4);
   for (let j = 0; j < rows - 1; j++) {
     for (let i = 0; i < n; i++) {
       const sq = j * n + i;
@@ -399,36 +431,34 @@ function terrainMeshes(island: Island): [number, Mesh][] {
         h11 = heights[k + cols + 1],
         h01 = heights[k + cols];
       const covered = sea[sq] !== SEA.dry;
-      let kind = surface[2 * sq];
-      if (kind !== SURFACE.none && !(covered && h00 <= seaLevel && h10 <= seaLevel && h11 <= seaLevel)) {
-        drawn[2 * sq] = kind;
-        counts[kind]++;
+      const quarter = (i >= n / 2 ? 1 : 0) + (j >= (rows - 1) / 2 ? 2 : 0);
+      if (surface[2 * sq] !== SURFACE.none && !(covered && h00 <= seaLevel && h10 <= seaLevel && h11 <= seaLevel)) {
+        drawn[2 * sq] = quarter + 1;
+        counts[quarter]++;
       }
-      kind = surface[2 * sq + 1];
-      if (kind !== SURFACE.none && !(covered && h00 <= seaLevel && h11 <= seaLevel && h01 <= seaLevel)) {
-        drawn[2 * sq + 1] = kind;
-        counts[kind]++;
+      if (surface[2 * sq + 1] !== SURFACE.none && !(covered && h00 <= seaLevel && h11 <= seaLevel && h01 <= seaLevel)) {
+        drawn[2 * sq + 1] = quarter + 1;
+        counts[quarter]++;
       }
     }
   }
 
-  // each kind's triangles together, so a kind is built from its own and not from a pass over the lot
-  const starts = new Uint32Array(10);
-  for (let kind = 1; kind < 9; kind++) starts[kind + 1] = starts[kind] + counts[kind];
+  // each quarter's triangles together, so a quarter is built from its own and not from a pass over the lot
+  const starts = new Uint32Array(5);
+  for (let quarter = 0; quarter < 4; quarter++) starts[quarter + 1] = starts[quarter] + counts[quarter];
   const fill = starts.slice();
-  const grouped = new Uint32Array(starts[9]);
-  for (let t = 0; t < triangles; t++) if (drawn[t]) grouped[fill[drawn[t]]++] = t;
+  const grouped = new Uint32Array(starts[4]);
+  for (let t = 0; t < triangles; t++) if (drawn[t]) grouped[fill[drawn[t] - 1]++] = t;
 
   const remap = new Int32Array(cols * rows).fill(-1);
-  const made: [number, Mesh][] = [];
-  for (let kind = 1; kind < 9; kind++) {
-    const count = counts[kind];
-    if (count === 0) continue;
+  const made: Mesh[] = [];
+  for (let quarter = 0; quarter < 4; quarter++) {
+    const count = counts[quarter];
     const indices = new Uint32Array(count * 3);
     const order = new Int32Array(Math.min(count * 3, cols * rows));
     let used = 0;
     let o = 0;
-    for (let g = starts[kind]; g < starts[kind + 1]; g++) {
+    for (let g = starts[quarter]; g < starts[quarter + 1]; g++) {
       const t = grouped[g];
       const sq = t >> 1;
       const j = (sq / n) | 0;
@@ -459,7 +489,7 @@ function terrainMeshes(island: Island): [number, Mesh][] {
       terrain.normalAt(i, j, normals, 3 * id);
       remap[v] = -1;
     }
-    made.push([kind, mesh(positions, normals, indices)]);
+    made.push(mesh(positions, normals, indices));
   }
   return made;
 }
@@ -473,6 +503,38 @@ type Add = (
   count?: number,
   materials?: Float32Array,
 ) => void;
+
+/** One of the renderer's groups as the scene adds it: a paint that gives out light has a pattern a placement which says so. */
+function groupOf(
+  mesh: Mesh,
+  paint: Paint,
+  matrices: Float32Array,
+  count: number | undefined,
+  materials: Float32Array | undefined,
+): GameGroup {
+  const group: GameGroup = {
+    mesh,
+    matrices,
+    count,
+    materials,
+    albedo: paint.albedo,
+    roughness: paint.roughness,
+  };
+  if (paint.glow) {
+    const placements = matrices.length / 16;
+    const patterns = new Float32Array(placements * PATTERN_STRIDE);
+    for (let k = 0; k < placements; k++)
+      packFlow(patterns, k * PATTERN_STRIDE, {
+        kind: FLOW_GLOW,
+        scale: 1,
+        speed: 0,
+        glow: paint.glow,
+        second: paint.albedo,
+      });
+    group.patterns = patterns;
+  }
+  return group;
+}
 
 /** A set of grid squares of flat water, and how high its surface is. */
 interface Patch {
@@ -729,6 +791,14 @@ export class Scene {
   /** What the resting crates were last written for, so they are written only when what is going changes. */
   private cratesFor: Level | null | undefined;
   /** Where the ring groups are among the pools, and what they were last written for, so they are written only on a change. */
+  private lampsAt = -1;
+  /** The bulbs drawn, the white and the red, and how dark it was when they were last written. */
+  private bulbs: readonly (readonly Bulb[])[] = [];
+  private darkFor = -1;
+  /** What is in the sky, and where its pools begin. */
+  private readonly heavens = new Heavens();
+  private heavensAt = -1;
+
   private ringsAt = -1;
   private ringsFor: Level | null | undefined;
   private ringsNext = -1;
@@ -773,6 +843,8 @@ export class Scene {
     }
   }
 
+  /** The ground the shadows are drawn on, ahead of the camera, and how they fade out toward its edge. */
+  readonly shadowFit = SHADOW_FIT;
   /**
    * The box the sun's shadow is fitted to, which the renderer holds and `write` moves: a stretch of the island
    * round the helicopter, from under the sea to over its highest point, so the shadow map's texels are spent
@@ -784,18 +856,33 @@ export class Scene {
   };
 
   /**
-   * What does not move: the land, the water, the pads, and the `structures` that stand on the island. It is slow, and
-   * is the page's to do once, at boot.
+   * What does not move: the land in the colours of `ground`, the water, the pads, and the `structures` that stand on the
+   * island. It is slow, and is the page's to do once, at boot; the ground's pictures are the page's to hand the renderer.
    */
-  static(island: Island, structures: readonly Block[] = []): GameGroup[] {
+  static(
+    island: Island,
+    ground: { layers: readonly { albedo: Rgb }[]; span: GroundMap['span'] },
+    structures: readonly Block[] = [],
+  ): GameGroup[] {
     this.names.length = 0;
     const groups: GameGroup[] = [];
     const add: Add = (name, mesh, paint, matrices = stay(), count, materials) => {
       this.names.push(name);
-      groups.push({ mesh, matrices, count, materials, albedo: paint.albedo, roughness: paint.roughness });
+      groups.push(groupOf(mesh, paint, matrices, count, materials));
     };
 
-    for (const [kind, land] of terrainMeshes(island)) add(TERRAIN_PAINT[kind].name, land, TERRAIN_PAINT[kind].paint);
+    landMeshes(island).forEach((land, quarter) => {
+      add(`land ${LAND.names[quarter]}`, land, {
+        albedo: ground.layers[quarter].albedo,
+        roughness: LAND.roughness,
+      });
+      groups[quarter].texture = packTexture(new Float32Array(4), 0, {
+        layer: quarter + 1,
+        repeat: 1 / ground.span,
+        albedo: 1,
+        shade: LAND.shade,
+      });
+    });
 
     // the sea: the horizon, then the deep, then the shallows, which are cut out of the deep
     add('ocean', ocean(island.seaLevel - OCEAN_DROP), DEEP_PAINT);
@@ -894,16 +981,16 @@ export class Scene {
    * sized once. The trees move
    * only a little and only now and then, but a group that is set as still cannot be written again but whole. The trees on the
    * fires' patches are given, as the game has found them, or found here from the island's; a pole is drawn for each of them
-   * when its patch burns.
+   * when its patch burns. The lamps are given as their bulbs, and last is what is in the sky.
    */
-  dynamic(island?: Island, patchTrees?: PatchTrees): GameGroup[] {
+  dynamic(island?: Island, patchTrees?: PatchTrees, bulbs: readonly Bulb[] = []): GameGroup[] {
     this.pools.length = 0;
     this.movers.length = 0;
     const groups: GameGroup[] = [];
     const add: Add = (name, mesh, paint, matrices = new Float32Array(16), count = 1, materials) => {
       this.pools.push(matrices);
       this.movers.push(name);
-      groups.push({ mesh, matrices, count, materials, albedo: paint.albedo, roughness: paint.roughness });
+      groups.push(groupOf(mesh, paint, matrices, count, materials));
     };
     add('body', helicopterBody(), BODY_PAINT);
     add('trim', helicopterTrim(), TRIM_PAINT);
@@ -958,6 +1045,11 @@ export class Scene {
         treesOnPatches(this.firePlaces, { trees: island.trees, stride: TREE_STRIDE, count: island.treeCount });
       this.fireGroups(add, unit);
       this.bucketGroups(add, unit);
+      this.lampGroups(add, bulbs);
+      const sky = this.pools.length;
+      this.heavenGroups(add);
+      // too far off to be in the sun's map, and it is the sun that would be drawn there
+      for (const g of groups.slice(sky)) g.shadow = false;
     }
     this.changed = new Uint8Array(this.pools.length);
     return groups;
@@ -1039,14 +1131,14 @@ export class Scene {
     if (n === 0) return;
     this.fireAt = this.pools.length;
     const { burning, burnt } = FIRE_GROUND;
-    const glow = seen(burning.paint).map((c) => c * burning.glow) as Rgb;
     const [glowing, charred] = [new Float32Array(n * 16), new Float32Array(n * 16)];
     // every placement at no size where its patch is, rather than all noughts, which no placement is
     this.fireSpots.forEach(({ x, y, z }, k) => {
       place(glowing, k, x, y, z, 0, 0);
       place(charred, k, x, y, z, 0, 0);
     });
-    add('burning ground', unit, { albedo: glow, roughness: FIRE_ROUGHNESS }, glowing, n);
+    const hot = { albedo: seen(burning.paint), roughness: FIRE_ROUGHNESS, glow: burning.glow };
+    add('burning ground', unit, hot, glowing, n);
     add('burnt ground', unit, { albedo: seen(burnt.paint), roughness: FIRE_ROUGHNESS }, charred, n);
     // the poles of the trees on the patches: a placement for each, at no size until its patch burns
     const poles = this.patchTrees.tree.length;
@@ -1064,6 +1156,55 @@ export class Scene {
     add('bucket line', unit, BUCKET_PAINT.line);
     add('bucket', unit, BUCKET_PAINT.bucket);
     add('bucket water', unit, BUCKET_PAINT.water);
+  }
+
+  /** The lamps' bulbs, the white and the red, at no size by day. They cast no shadow to speak of, being lit when there is no sun. */
+  private lampGroups(add: Add, bulbs: readonly Bulb[]): void {
+    this.lampsAt = -1;
+    this.darkFor = -1;
+    this.bulbs = [bulbs.filter((b) => !b.red), bulbs.filter((b) => b.red)];
+    if (bulbs.length === 0) return;
+    this.lampsAt = this.pools.length;
+    const [white, red] = this.bulbs;
+    const bulb = ball(0.5, 8, 4);
+    add('lamps', bulb, BULB_PAINT.white, new Float32Array(white.length * 16), white.length);
+    add('red lamps', bulb, BULB_PAINT.red, new Float32Array(red.length * 16), red.length);
+  }
+
+  /** The stars, the sun and the moon, whose placements `Heavens` keeps. */
+  private heavenGroups(add: Add): void {
+    this.heavensAt = this.pools.length;
+    const { stars, sun, moon, seas } = this.heavens;
+    const round = disc(0.5, 32);
+    add('stars', square(), HEAVENS_PAINT.star, stars, stars.length / 16);
+    add('sun', round, HEAVENS_PAINT.sun, sun);
+    add('moon', round, HEAVENS_PAINT.moon, moon);
+    add('moon seas', round, HEAVENS_PAINT.sea, seas, SEAS.length);
+  }
+
+  /** The bulbs as they are when it is `dark`, seen from `eye`, each grown from nothing as it comes on; not written while none is on. */
+  private lightLamps(dark: number, eye: readonly [number, number, number]): void {
+    if (dark === 0 && this.darkFor === 0) return;
+    this.darkFor = dark;
+    this.bulbs.forEach((bulbs, colour) => {
+      const pool = this.pools[this.lampsAt + colour];
+      for (let k = 0; k < bulbs.length; k++) {
+        const b = bulbs[k];
+        const far = Math.hypot(b.x - eye[0], b.y - eye[1], b.z - eye[2]);
+        place(pool, k, b.x, b.y, b.z, 0, Math.max(b.size, far * BULB_LEAST) * lit(b.on, dark));
+      }
+      this.changed[this.lampsAt + colour] = 1;
+    });
+  }
+
+  /** What is in the sky, round `eye`, and only what of it moved. */
+  private lookUp(light: Readonly<Light>, eye: readonly [number, number, number]): void {
+    this.heavens.step(eye, light);
+    const { stars, sun, moon } = this.heavens.changed;
+    const at = this.heavensAt;
+    this.changed[at] = stars ? 1 : 0;
+    this.changed[at + 1] = sun ? 1 : 0;
+    this.changed[at + 2] = this.changed[at + 3] = moon ? 1 : 0;
   }
 
   /** The trees: a trunk group and a crown group a kind, sharing a pool, the crowns each their own shade of green. */
@@ -1109,7 +1250,8 @@ export class Scene {
    * names of the structures collected, the gold on each, which is written only when they change; and given the names of
    * the packages found, a crate on every place of one not found, written only when they change; and given what is going
    * and what is winched, the people waiting, and the rope with the person on it; and given the fires' patches, the
-   * ground under each, written only when a patch changes, and the bucket, written every frame it hangs.
+   * ground under each, written only when a patch changes, and the bucket, written every frame it hangs; and given the
+   * hour's light and the eye, the lamps, written while any is on, and what is in the sky.
    */
   write(
     pose: HelicopterPose,
@@ -1141,6 +1283,10 @@ export class Scene {
     if (going && this.peopleAt >= 0) this.rescues(pose, going.level, winching);
     if (drawn?.fires && this.fireAt >= 0) this.paintFires(drawn.fires);
     if (drawn?.bucket && this.bucketAtPool >= 0) this.hang(pose, drawn.bucket);
+    if (drawn?.light && drawn.eye) {
+      if (this.lampsAt >= 0) this.lightLamps(drawn.light.dark, drawn.eye);
+      if (this.heavensAt >= 0) this.lookUp(drawn.light, drawn.eye);
+    }
     const { min, max } = this.shadowBox;
     const cx = Math.round(pose.x / SHADOW_SNAP) * SHADOW_SNAP;
     const cy = Math.round(pose.y / SHADOW_SNAP) * SHADOW_SNAP;
@@ -1599,4 +1745,21 @@ function placePerson(out: Float32Array, first: number, x: number, y: number, z: 
 function onPadEdge(out: Float32Array, i: number, pad: Readonly<Pad>): void {
   const r = pad.radius * CRATE_OUT;
   place(out, i, pad.x + Math.cos(pad.yaw) * r, pad.y + Math.sin(pad.yaw) * r, pad.z, pad.yaw + 0.4);
+}
+
+/**
+ * A speck with a ground texture on it, for the renderer, which builds the shaders for such a thing only once it is handed one.
+ * Handed over before the island is built, it has them compiling while that is done, which a first visit waits a good part of
+ * a second for; the island's own ground takes its place.
+ */
+export function firstGround(): GameGroup {
+  const speck = groupOf(
+    disc(0.001, 3),
+    { albedo: [0, 0, 0], roughness: 1 },
+    new Float32Array(16),
+    undefined,
+    undefined,
+  );
+  speck.texture = packTexture(new Float32Array(4), 0, { layer: 1, repeat: 1, albedo: 1, shade: 0 });
+  return speck;
 }

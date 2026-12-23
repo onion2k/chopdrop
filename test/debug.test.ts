@@ -32,12 +32,28 @@ function api(over: Partial<DebugHost> = {}) {
     bucket: () => ({ hung: false, full: false, line: 0 }),
     badge: () => 'none',
     screen: () => 'flying',
+    light: () => ({ hour: 10.5, dark: 0, lights: 0 }),
+    picture: () => ({ rung: 0, width: 1280, height: 800 }),
+    setHour: () => {},
     frame: () => 0,
     input: () => ({ by: 'keys', controls: { forward: 0, turn: 0, lift: 0 }, lever: 0 }),
     ...over,
   } as unknown as DebugHost;
   return { game, api: createApi(host) };
 }
+
+describe('the test API and the hour', () => {
+  it('puts the light at an hour, says what it is, and refuses one that is none', () => {
+    const put: number[] = [];
+    const { api: a } = api({ setHour: (h) => put.push(h) });
+    a.hour(23.5);
+    a.hour(0);
+    expect(put).toEqual([23.5, 0]);
+    expect(a.state().light).toEqual({ hour: 10.5, dark: 0, lights: 0 });
+    for (const bad of [-1, 24.5, NaN]) expect(() => a.hour(bad)).toThrow(/hour/);
+    expect(put).toHaveLength(2);
+  });
+});
 
 describe('the test API and the structures collected', () => {
   it('says what is collected, in order', () => {

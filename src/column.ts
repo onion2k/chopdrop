@@ -16,7 +16,7 @@
 import { SPRITE_CAPACITY, SPRITE_STRIDE } from 'artshape-render/game/particles';
 import type { FirePlace } from './arena';
 import { washAt, type Wash, type WashSource } from './downwash';
-import { SMOKE, type FireView } from './effects';
+import { DAYLIGHT, SMOKE, type FireView, type OnSmoke } from './effects';
 import { HELICOPTER } from './helicopter';
 import { hash01 } from './noise';
 import { windAt, type Wind } from './wind';
@@ -45,6 +45,8 @@ export const COLUMN = {
   alpha: 1,
   floor: 0.8,
   push: 30,
+  /** By night the fire lights the foot of its column red, and so much of the way up it that light is gone. */
+  hot: 0.45,
 };
 
 /** How far through a unit a fire's column is begun, so that the three do not rise in step. The same golden fraction as the effects'. */
@@ -75,10 +77,16 @@ export class Column {
 
   /**
    * The puffs of every fire that burns, at game time `t`, written into `data`, and how many: the fires are `views`, in
-   * the order of the places, and `source` is the rotor's wash if it is blowing. A fire that is out has none.
+   * the order of the places, and `source` is the rotor's wash if it is blowing. A fire that is out has none. Each is in the
+   * light the air has, and the lowest in the fire's own by night.
    */
-  step(t: number, views: readonly FireView[], source?: Readonly<WashSource>): number {
-    const { puffs, life, from, rise, wind, size, fadeIn, fadeOut, alpha, floor, push } = COLUMN;
+  step(
+    t: number,
+    views: readonly FireView[],
+    source?: Readonly<WashSource>,
+    { air, dark: night }: Readonly<OnSmoke> = DAYLIGHT,
+  ): number {
+    const { puffs, life, from, rise, wind, size, fadeIn, fadeOut, alpha, floor, push, hot } = COLUMN;
     const [dark, pale] = [SMOKE.colour, SMOKE.fade];
     const d = this.data;
     const w = this.wash;
@@ -113,9 +121,9 @@ export class Column {
         d[o + 3] = size.from + (size.to - size.from) * climbed;
         // it stays dark most of the way up and pales at the top, since pale smoke over a pale sky is not seen from afar
         const aged = climbed * climbed * climbed;
-        d[o + 4] = dark[0] + (pale[0] - dark[0]) * aged;
-        d[o + 5] = dark[1] + (pale[1] - dark[1]) * aged;
-        d[o + 6] = dark[2] + (pale[2] - dark[2]) * aged;
+        const under = Math.max(0, 1 - climbed / hot);
+        const red = night * under * under;
+        for (let c = 0; c < 3; c++) d[o + 4 + c] = (dark[c] + (pale[c] - dark[c]) * aged) * air[c] + SMOKE.hot[c] * red;
         // it fades out over the last third of its own climb, which ends where it dies, and is none after
         const top = topOf(f, k, Math.floor(turns));
         d[o + 7] = climbed >= top ? 0 : thick * Math.min(1, climbed / fadeIn, (top - climbed) / (fadeOut * top));

@@ -3,8 +3,8 @@
  * happens on the island happens in `game.ts`; this reads the player's hands,
  * steps the game and the chase camera by the time the frame took, a long one
  * in steps of about a sixtieth of a second (`clock.ts`), and draws the
- * frame on the game path of artshape-render, in a toon look: a sunny day on a
- * toy island.
+ * frame on the game path of artshape-render, lit as real surfaces are, by a
+ * sun that goes round in twenty minutes and a moon when it is down (`day.ts`).
  * The game opens flying free; Esc or the corner button brings up the panel,
  * and a level done is told by the toast.
  * Every movement, the camera's too, is made in `simulate`, so the same flight
@@ -12,102 +12,95 @@
  * There is no game logic here.
  */
 import { createContext } from 'artshape-render/gpu/context';
-import { bakeEnvironment } from 'artshape-render/render/env';
-import { noFog } from 'artshape-render/game/fog';
+import { bakeEnvironment, envPipelinesReady } from 'artshape-render/render/env';
+import { noFog, type Fog } from 'artshape-render/game/fog';
 import { LightPool } from 'artshape-render/game/lights';
 import { GameRenderer, type Look, type Post } from 'artshape-render/game/renderer';
+import type { Sky } from 'artshape-render/game/sky';
 import { CHASE, ChaseCamera, fovFor } from './chase';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES } from './arena';
 import { Autopilot } from './autopilot';
 import { stepsIn } from './clock';
+import { DAY, HAZE_AMBIENT, hourAt, lightAt, makeLight } from './day';
 import { createApi, levelRows } from './debug';
 import { Column } from './column';
 import { MM_PER_UNIT, PARTICLES, Effects, particleWindAt, rescuePeople, waitingFlares, type Air } from './effects';
 import { frameCost } from './frame-cost';
 import { Game } from './game';
+import { keepGroundPicture } from './ground-fade';
+import { groundMap, toImages } from './ground-map';
 import { Hud } from './hud';
 import { Input } from './input';
+import { FLOODS, Lamps, lampsOn, type Craft, type Seen } from './lamps';
+import { withoutToon } from './one-look';
 import { Panel } from './panel';
 import { Progress, browserStore } from './progress';
 import type { Wind } from './wind';
+import { Governor, pixelsFor } from './quality';
 import { seeded } from './random';
-import { Scene, type Drawn } from './scene';
+import { Scene, firstGround, type Drawn } from './scene';
+import { SkyLight } from './sky-light';
+import { steadyDevice } from './steady-device';
 import { TouchView } from './touch-view';
 
 /** The most of what the game has told that the page keeps for the test API to read. */
 const EVENTS_KEPT = 500;
-const LIGHT_CAPACITY = 16,
+/** Room for every lamp, fire and flare there is and the helicopter's beam: the renderer is made before they are counted, so this is a little over. */
+const LIGHT_CAPACITY = 48,
   EFFECT_CAPACITY = 16;
 
 /**
- * How far the camera sees, in world units. The island is 1,500 across and the sea runs on to the horizon past it,
- * so this is far: the haze below has taken the sea and the sky to one colour well before it, and the end of the
- * world, where the sea plane is cut by the far plane, is never seen as an edge. Raising it to 30,000 with a sea
- * plane to match was tried, and the shallows, a quarter of a unit over that plane, were lost in the distance, so it stays.
+ * The hour's light, which everything below is lit by: one record, written over each frame by `lightAt`. The renderer holds its
+ * arrays, so what is written in them is what is drawn.
  */
-const FAR = 8000;
+const light = makeLight();
 
 /**
- * The look, every number in one place. It is a toon look, which lights a surface at its own colour in a few soft
- * bands and not as a real surface is lit, so the colours in `scene.ts` are the colours seen. Its light is worked
- * out so that flat ground facing the sun shows its own colour almost as it is: the sun takes 0.4 of its colour
- * in a toon band, so `sunColour` times 0.4 and the sky's light add up to a little over one. A sun of 2.4 with
- * that sky washed every colour to pastel; the colours are saturated and clean at these, and not neon. The
- * renderer lights in linear light and shows it through a gamma of 2.2, which is why `scene.ts` writes its colours
- * as they look and converts them.
+ * The look: surfaces lit as real ones are, so the colours in `scene.ts` and `ground-map.ts` are those of the things themselves,
+ * and how they look is the light's doing. What the light is at each hour is `day.ts`'s, and here only what does not change
+ * with it. The edges of a shadow are softened over about a texel, as the sun's own width does.
  */
 const LOOK: Partial<Look> = {
-  shading: 'toon',
-  // high in the south-east: hillsides facing it are lit and those turned away are shaded, and shadows fall short, toward the north-west
-  sunDir: [0.42, -0.35, 0.84],
-  sunColour: [1.75, 1.62, 1.4],
-  exposure: 1,
-  ambient: 1,
-  // the sky overhead, where the haze is thin: a clean blue that the haze pales toward the horizon
-  background: [0.07, 0.3, 0.83],
-  // a clean edge to every band where it crosses a curve, and a cool blue in the shade and in a shadow, not a darker grey
-  bandSoftness: 0.06,
-  shadeColour: [0.5, 0.55, 0.85],
-  // a light edge on what turns from the camera, so a tree and the helicopter stand off the land behind them; small, since land seen at a graze takes it too and goes pale
-  rim: 0.15,
-  rimColour: [1, 0.95, 0.85],
-  rimWidth: 0.25,
-  // blue light from above and warm light bounced up from the grass, in place of the environment's grey
-  skyLight: [0.36, 0.44, 0.56],
-  groundLight: [0.32, 0.3, 0.2],
-  // slopes shaded by the sun they take, so a hill shows its shape under a high sun
-  form: 1.5,
-  antialias: 'msaa',
+  shading: 'pbr',
+  sunDir: light.sunDir,
+  sunColour: light.sunColour,
+  exposure: 1.2,
+  background: light.horizon,
+  shadowSoftness: 0.9,
+  waterShadow: true,
+  // how far a lamp carries: down to half at this many metres
+  falloffHalf: FLOODS.half,
+  // four samples a pixel once the frame loop is running, and not before: see `ready`
+  antialias: 'none',
 };
+/** The sky: from the colour at the level to the colour overhead, and under the level the level's own, so the haze meets it. */
+const SKY: Sky = { zenith: light.zenith, horizon: light.horizon, height: 0.5, below: light.horizon };
 
 /**
  * How the frame is brought to the screen: the soft shoulder, which shows a colour as it is until it nears white and
- * then eases it over keeping its hue (the filmic curve would pull the saturated colours to grey), and no grain, which
- * a clean toon world does not want. A touch of bloom and vignette, no more.
+ * then eases it over keeping its hue, no grain, a little vignette, and the eight-bit steps of a dusk sky dithered away. The
+ * bloom is the hour's.
  */
-const POST: Partial<Post> = { tone: 'soft', bloom: 0.15, vignette: 0.12, grain: 0 };
+const POST: Partial<Post> = { tone: 'soft', vignette: 0.14, grain: 0, dither: 1 };
 
 /**
  * The haze: a mist that lies low and thickens toward the horizon, in the colour of the sky there, so the far coast
- * and the sea fade into it, the sky pales from the blue overhead to the horizon, and the sea's cut edge at `FAR`
- * is gone (which also wants the open sea matte, as `scene.ts` has it: a glossy one reflects the horizon at a graze
- * and stays paler than the sky above it). It is lit by the sun as air is, so its `colour` is the horizon's colour divided by the sun and sky that
- * light it (about 1.95, 1.8 and 1.6 over the three channels). Its density is per world unit and falls off with
- * height over `height`, so near the sea a view is half gone in about 900 and at the helicopter's cruising
- * heights, a hundred up, in about 1,600; the land a few hundred away is only a little paler, and the mountains
- * seen from the sea are hazy.
+ * and the sea fade into it, the sky pales to the horizon, and the sea's cut edge at `CHASE.far` is gone (which also wants
+ * the open sea matte, as `scene.ts` has it: a glossy one reflects the horizon at a graze and stays paler than the sky above
+ * it). It is lit by the sun as air is, so `day.ts` works its colour out from the horizon's at every hour, and says how thick it lies.
  */
-const HAZE = {
-  density: 8e-4,
+const HAZE: Partial<Fog> = {
   base: 0,
-  height: 160,
-  colour: [0.23, 0.38, 0.59] as [number, number, number],
-  ambient: 0.2,
+  colour: light.haze.colour,
+  ambient: HAZE_AMBIENT,
   anisotropy: 0,
-  reach: FAR,
+  reach: CHASE.far,
   steps: 16,
   cones: 0,
 };
+
+/** How big the sky's light is baked: 64 across and five blurs of it, which takes the GPU 3.6 ms, and is not told from twice the size on a matte island. Its sun is wider than the sun and as much dimmer: at its own size it is smaller than a texel, and came and went between them from one bake to the next. */
+const SKY_BAKE = { size: 64, mips: 5, sunSize: 0.06 };
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const boot = document.getElementById('boot')!;
@@ -133,26 +126,39 @@ async function main() {
 
   const ctx = await createContext(canvas);
   bootMsg.textContent = 'compiling shaders…';
+  keepGroundPicture();
+  withoutToon(ctx.device);
   const renderer = new GameRenderer(ctx, LIGHT_CAPACITY, EFFECT_CAPACITY, PARTICLES.capacity, MM_PER_UNIT);
-  renderer.look = { ...renderer.look, ...LOOK };
+  renderer.look = { ...renderer.look, ...LOOK, sky: SKY };
   renderer.post = { ...renderer.post, ...POST };
   renderer.fog = { ...noFog(MM_PER_UNIT), ...HAZE };
   // the smoke and the spray hazed by their own distance, and not by what lies behind them: over open sky that is the
   // far end of the haze, which all but erased a fire's column against the sky, where a player looks for it from afar
   renderer.particleFog = 'own';
-  const env = bakeEnvironment(ctx, 'daylight', { size: 128, mips: 6 });
-  renderer.setEnvironment(env.specular, env.brdf, env.mips);
+  const baking = { ...ctx, device: steadyDevice(ctx.device) };
+  const skyLight = new SkyLight(
+    (sun) => bakeEnvironment(baking, 'daylight', { ...SKY_BAKE, sun }),
+    (env) => renderer.setEnvironment(env.specular, env.brdf, env.mips),
+  );
   renderer.camera.near = CHASE.near;
-  renderer.camera.far = FAR;
+  renderer.camera.far = CHASE.far;
 
   // ---- the game ----
 
   // the island takes most of a second to build, on the one thread, so the page is given a frame to say so first
   bootMsg.textContent = 'building the island…';
+  // what the first frame cannot do without, compiling while the island is built, and not after it
+  renderer.setStatic([firstGround()]);
+  const compiling = Promise.all([renderer.prepare(), envPipelinesReady(baking.device)]);
   await nextFrame();
   const query = new URLSearchParams(location.search);
   // ?seed=N makes chance the same from before the game is built, for a test that wants the same game every run
   const seed = query.get('seed');
+  /** How far the light runs ahead of the game's own time, in seconds: none, but for ?hour=N, which begins the day there, and the test API. */
+  let ahead = 0;
+  const setHour = (hour: number) => {
+    ahead = ((hour - DAY.opens) / 24) * DAY.seconds - game.t;
+  };
   /**
    * What the game has told, written down for the test API, which takes it away as it reads it; the oldest go once
    * there are `EVENTS_KEPT`, so a page left open never keeps more.
@@ -232,11 +238,27 @@ async function main() {
   bootMsg.textContent = 'laying out the land…';
   await nextFrame();
   const scene = new Scene();
-  renderer.setStatic(scene.static(game.island, game.solids.blocks));
-  renderer.setDynamic(scene.dynamic(game.island, game.patchTrees));
-  renderer.setSunShadow(scene.shadowBox);
-  // there is no lamp on the island: the sun is all the light there is
-  renderer.setLights(new LightPool(LIGHT_CAPACITY));
+  const ground = groundMap(game.island);
+  renderer.setGroundTexture(await toImages(ground));
+  // waited for here, since the shaders for what gives out light are asked for by the groups handed over next, and are not
+  // what the first frame waits for: see `ready`
+  await compiling;
+  renderer.setStatic(scene.static(game.island, ground, game.solids.blocks));
+  const { bulbs, floods } = lampsOn(game.island.pads, game.solids.blocks);
+  renderer.setDynamic(scene.dynamic(game.island, game.patchTrees, bulbs));
+  renderer.setSunShadow(scene.shadowBox, scene.shadowFit);
+  // the lamps, the fires' light, the flares' and the helicopter's own beam, of which there are none at all by day
+  const { ground: land } = game.island;
+  const lamps = new Lamps(floods, FIRES, people, {
+    heightAt: (x, y) => Math.max(land.heightAt(x, y), game.crown.heightAt(x, y)),
+    distanceAt: (x, y, z) => game.solids.distanceAt(x, y, z),
+  });
+  if (lamps.capacity > LIGHT_CAPACITY) throw new Error(`${lamps.capacity} lights are more than ${LIGHT_CAPACITY}`);
+  const pool = new LightPool(LIGHT_CAPACITY);
+  /** How many of them were handed over at the last frame, for the test API. */
+  let shining = 0;
+  /** Where the helicopter is, for its beam, written each frame in place. */
+  const craft: Craft = { x: 0, y: 0, z: 0, yaw: 0 };
 
   // the rig's two points are the camera's own, written in place, so nothing is copied each frame
   const input = new Input();
@@ -302,10 +324,13 @@ async function main() {
   less.addEventListener('change', calm);
   calm();
 
+  // ?rung=N puts the picture on a rung of the quality ladder and holds it there; without it, the governor chooses
+  const asked = query.get('rung');
+  const governor = new Governor(asked === null ? undefined : +asked);
   let width = 1,
     height = 1;
   const resize = () => {
-    const dpr = Math.min(devicePixelRatio || 1, 1.5);
+    const dpr = pixelsFor(governor.rung, devicePixelRatio);
     width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
     height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     canvas.width = width;
@@ -314,10 +339,17 @@ async function main() {
     renderer.resize(width, height);
   };
   addEventListener('resize', resize);
-  resize();
+  /** The picture as its rung has it. */
+  function takeRung() {
+    renderer.economy = governor.rung.economy;
+    resize();
+  }
+  takeRung();
 
+  /** What is on the screen, for which lights reach it, its angle written each frame in place. */
+  const seen: Seen = { eye: rig.position, toward: rig.target, half: 0 };
   /** What the scene draws besides what is going, handed to it each frame: written in place, so nothing is made. */
-  const drawn: Drawn = { fires: game.fires };
+  const drawn: Drawn = { fires: game.fires, light, eye: rig.position };
   /** Which people are waiting, for their flares, written each frame in place. */
   const waiting = new Uint8Array(people.length);
   /** Where the helicopter is and the open water under it, for the rotor's spray, written each frame in place. */
@@ -329,6 +361,36 @@ async function main() {
   let sprites = 0;
   /** How many bursts the renderer has refused, for the test API: none, while the budget holds. */
   let refused = 0;
+
+  /**
+   * The light of the hour, worked out from the game's own time, so that a game held behind the panel holds it: the sun and
+   * the sky, the haze, and the sky's light on things, baked again every few seconds of it.
+   */
+  function dawn() {
+    lightAt(hourAt(game.t + ahead), light);
+    const { look, fog, post } = renderer;
+    look.ambient = light.ambient;
+    SKY.height = light.skyHeight;
+    fog.density = light.haze.density;
+    fog.height = light.haze.height;
+    post.bloom = light.bloom;
+    skyLight.step(light.hour);
+  }
+
+  /** The lamps and all else that throws light by night, those near enough to be seen, handed to the renderer. */
+  function shine() {
+    const h = game.helicopter;
+    craft.x = h.x;
+    craft.y = h.y;
+    craft.z = h.z;
+    craft.yaw = h.yaw;
+    // to a corner of the screen, whichever way it leans
+    seen.half = Math.atan(Math.tan((cam.fov * Math.PI) / 360) * Math.hypot(1, cam.aspect));
+    shining = lamps.step(game.t, light.dark, seen, craft, game.fires, waiting);
+    pool.clear();
+    for (let k = 0; k < shining; k++) pool.set(k, lamps.lights[k]);
+    renderer.setLights(pool);
+  }
 
   /**
    * What the effects emit for a frame of `dt` seconds, handed to the renderer, and the rotor's air for it: a frame of no
@@ -348,11 +410,11 @@ async function main() {
     wind[0] = blow.x;
     wind[1] = blow.y;
     renderer.setWind(wind);
-    const n = effects.step(dt, game.fires, waiting, rig.position, air, blow);
+    const n = effects.step(dt, game.fires, waiting, rig.position, air, blow, light);
     for (let k = 0; k < n; k++) if (!renderer.emit(effects.records[k])) refused++;
     renderer.setWash(effects.wash(h));
     // the column is where the game's time puts it, so a frame of no time draws it as it stands
-    sprites = column.step(game.t, game.fires, h);
+    sprites = column.step(game.t, game.fires, h, light);
     renderer.setSprites(column.data, sprites);
   }
 
@@ -392,9 +454,11 @@ async function main() {
     try {
       return await frameCost(
         () => {
+          dawn();
           upload();
           setLens();
           emitEffects(1 / 60);
+          shine();
           return renderer.frame(view, 'redraw', 1 / 60);
         },
         () => ctx.device.queue.onSubmittedWorkDone(),
@@ -406,8 +470,9 @@ async function main() {
     }
   }
 
-  // the four-sample builds are compiled before the first frame, so it is smooth from the start
-  await renderer.prepare();
+  const from = query.get('hour');
+  if (from !== null && Number.isFinite(+from)) setHour(+from);
+  dawn();
   boot.classList.add('gone');
   stats.hidden = false;
   help.hidden = false;
@@ -441,16 +506,35 @@ async function main() {
     hud.touch = input.by === 'touch';
     if (helped !== input.by) help.dataset.by = helped = input.by;
     hud.draw(game, rig);
+    dawn();
     upload();
     setLens();
     // held behind the panel, as when paused, the particles neither are born nor move; a frame drawn with no `emit`, which
     // is the test API's `step`, moves them and bears none
     const held = panel.shown ? 0 : dt;
     emitEffects(emit ? held : 0);
+    shine();
     const t = performance.now();
     renderer.frame(ctx.context.getCurrentTexture().createView(), 'redraw', held);
     smoothed += (performance.now() - t - smoothed) * 0.05;
     if (++drawnFrames % 30 === 0) stats.textContent = `${smoothed.toFixed(1)} ms`;
+  }
+
+  /**
+   * How long a frame took to draw and have the GPU finish, in milliseconds, as last measured: from when its drawing began to
+   * when the queue said it was done, by which a slow machine is told from a slow screen. One frame in `PROBE` is measured, one
+   * at a time, so that it costs a promise now and then and never a wait.
+   */
+  let worked = 0;
+  let probing = false;
+  const PROBE = 8;
+  function probe(began: number) {
+    if (probing || drawnFrames % PROBE !== 0) return;
+    probing = true;
+    void ctx.device.queue.onSubmittedWorkDone().then(() => {
+      worked = performance.now() - began;
+      probing = false;
+    });
   }
 
   // ---- the test API, and the frame loop ----
@@ -481,6 +565,9 @@ async function main() {
     events: () => told.splice(0),
     home,
     play,
+    setHour,
+    light: () => ({ hour: light.hour, dark: light.dark, lights: shining }),
+    picture: () => ({ rung: governor.at, width, height }),
     screen: () => (panel.shown ? 'panel' : 'flying'),
     toast: () => hud.toast,
     gold: () => scene.gold,
@@ -510,18 +597,29 @@ async function main() {
   let last = performance.now();
   const frame = (now: number) => {
     requestAnimationFrame(frame);
-    const dt = Math.min((now - last) / 1000, 1 / 20);
+    const gap = now - last;
+    const dt = Math.min(gap / 1000, 1 / 20);
     last = now;
     if (measuring) return;
     if (paused) {
       draw(0);
       return;
     }
+    // not while the last of the shaders compile, which slows a machine that is not slow
+    if (ready && governor.frame(gap, worked)) takeRung();
     const steps = stepsIn(dt);
     for (let k = 0; k < steps; k++) simulate(dt / steps);
+    const began = performance.now();
     draw(dt);
+    probe(began);
   };
-  ready = true;
   bootMs = performance.now();
   requestAnimationFrame(frame);
+  // The shaders that smooth its edges, and those of what gives out light, are more than a third of all there are to compile, a
+  // second of a first visit, so they are not waited for: they come in as the boot screen fades, on a morning with little lit,
+  // and a machine that has been here before has them within a frame or two. A test waits for them, so that every picture is
+  // of the game as it is.
+  renderer.look.antialias = 'msaa';
+  await renderer.prepare();
+  ready = true;
 }

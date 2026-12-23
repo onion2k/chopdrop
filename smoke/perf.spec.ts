@@ -141,6 +141,50 @@ test('boots, draws and downloads within budget, and as it did before', async ({ 
   expect(problems).toEqual([]);
 });
 
+test.describe('in a window as big as a desk has, at the most pixels to a point there are drawn', () => {
+  test.use({ viewport: { width: 1728, height: 1000 }, deviceScaleFactor: 1.5 });
+
+  test('draws within budget, by day and by night with the lamps lit, and over a fire', async ({ page }, info) => {
+    test.setTimeout(120_000);
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await standardView(page);
+    const at = (hour: number) =>
+      page.evaluate(async (h) => {
+        const g = window.game!;
+        g.hour(h);
+        g.step(1);
+        const ms = await g.measureFrame(50);
+        return { ms, lights: g.state().light.lights, picture: g.state().picture };
+      }, hour);
+    const [noon, night] = [await at(13), await at(0.5)];
+    expect(noon.picture, 'nearly four times the pixels of the standard window').toEqual({
+      rung: 0,
+      width: 2592,
+      height: 1500,
+    });
+    expect(night.lights, 'the lamps lit').toBeGreaterThan(1);
+    // the most there is to draw: the wood by night, lit by the fire in it and the beam, the smoke before the camera
+    await page.evaluate(
+      ([x, y]) => {
+        const g = window.game!;
+        g.teleport(x - 75, y - 20, 30, 0.26);
+        g.chase();
+        g.step(20);
+      },
+      [WEST.x, WEST.y] as const,
+    );
+    await settle(page, 200);
+    const fire = await at(0.5);
+    const figures = [noon.ms, night.ms, fire.ms].map((v) => Math.round(v * 1000) / 1000);
+    const words = `${figures[0]} ms at noon, ${figures[1]} ms at night, ${figures[2]} ms over a fire at night`;
+    info.annotations.push({ type: 'perf-window', description: `${words}, each held to the budget` });
+    console.log(`perf: a 1728 by 1000 window at 1.5 pixels a point, ${words} (held to the budget)`);
+    for (const ms of figures) expect(ms, 'frame within budget').toBeLessThanOrEqual(BUDGET.frameMs);
+    expect(problems).toEqual([]);
+  });
+});
+
 /** How many browsers are launched warm, and how many cold, to tell the cold boot by: the middle of each is told. */
 const BOOTS = 3;
 

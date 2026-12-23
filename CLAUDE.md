@@ -25,7 +25,9 @@ helicopter hangs 1.5 m over the surface. The bucket is put out and taken in
 by the player (B, or the badge beside the radar), filled by being let down
 into a lake or the sea, and emptied by itself over a fire; the fires burn
 in flames and smoke drawn by the renderer's particles, blown by a wind that
-gusts and turns once round in six minutes. The plan the game was first
+gusts and turns once round in six minutes. It is lit as real things are, by a
+sun and a moon that go round in twenty minutes of the game, with lamps by
+night. The plan the game was first
 built by has all landed, and there is no physics. What is being built now,
 the handling, the look and the wash made better, is in
 `~/.claude/plans/expressive-jumping-waterfall-of-5fc72fa8-7302-45e4-8110-d7c9b8d242c0.md`,
@@ -61,11 +63,12 @@ The three properties, and what holds each:
 
 Numbers, held by gates, on this machine at 1280×800:
 
-| Property                                            | Budget                       | Held by |
-| --------------------------------------------------- | ---------------------------- | ------- |
-| Boot, page start to the frame loop running          | 3000 ms                      | `perf`  |
-| Download, scripts and styles gzipped                | 400 kB; baseline to the byte | `perf`  |
-| A frame drawn, the least of 24 at the standard view | 8 ms                         | `perf`  |
+| Property                                                                                                             | Budget                       | Held by |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------- |
+| Boot, page start to the frame loop running                                                                           | 3000 ms                      | `perf`  |
+| Download, scripts and styles gzipped                                                                                 | 400 kB; baseline to the byte | `perf`  |
+| A frame drawn, the least of 24 at the standard view                                                                  | 8 ms                         | `perf`  |
+| The same in a 1728×1000 window at 1.5 pixels a point, at noon, by night with the lamps lit, and over a fire by night | 8 ms                         | `perf`  |
 
 A budget is what the game may cost at all; a baseline is what it cost at
 the last commit, held both ways, so a step toward a budget is noticed as
@@ -76,7 +79,13 @@ it writes the perf baseline again and says by how much, and one that
 should not have is looked into. The boot held is a warm one. The gate tells
 a cold one beside it, in a browser with no shaders compiled, as a player's
 first visit is: 2.5 s here, most of the 3 s it may take, so what the first
-frame has to compile is weighed before it is added.
+frame has to compile is weighed before it is added. The renderer compiles a
+thing's shaders when it is first handed one, so a speck with the ground's
+texture on it is handed over before the island is built (`firstGround`), and
+the first frame waits for those, for the plain ones and for the six the sky's
+light is baked with, without which whatever is in the shade is black; the
+builds that smooth its edges and those of what gives out light come in behind
+it, as the boot screen fades, and `window.game.ready` is true once they are.
 
 The game itself is held too, played by the autopilot:
 
@@ -105,8 +114,8 @@ back with the first body.
     npm run fuzz           the game played at random, rules checked; -- --seed N plays one failure again,
                            -- --level ID begins one level at once on every seed
     npm run perf           boot, frame and download held to smoke/perf-baseline.json and the budget;
-                           a cold boot, in a browser with no shaders compiled, and the chase and downwash
-                           views' frames told, not held
+                           a big window's frames by day and by night held to the budget; a cold boot, in a
+                           browser with no shaders compiled, and the chase and downwash views' frames told, not held
     npm run smoke          the game in headless Chromium on the real GPU (Playwright, smoke/)
     npm run look           the scenes held to the pictures in smoke/screens, to the pixel
     npm run determinism    seeds flown twice by the autopilot, the same each time
@@ -206,7 +215,9 @@ says why. Look at every picture.
   however far off the camera is, so the fires are seen across the island.
   The particles and sprites are hazed by their own distance
   (`particleFog: 'own'`): hazed by what lay behind them, a column against
-  open sky was lost to the far end of the haze.
+  open sky was lost to the far end of the haze. The renderer lights neither,
+  so both are lit here, by the hour's `air`, and red from under by a fire at
+  night.
   A frame that took longer than about a sixtieth of a second is stepped in
   equal parts no longer than that (`stepsIn`, `src/clock.ts`), so `state().frame`
   counts steps and not frames drawn. There is no game logic here.
@@ -240,6 +251,42 @@ says why. Look at every picture.
   draws it in, and one too near behind tilts its line up or down by the
   least that leaves it room, no further out than it was; and its aim is pulled back wherever the
   helicopter would leave the view (`keepInView`).
+- The light is one record, `Light` in `src/day.ts`, written over each frame by
+  `lightAt` for the hour, which is the game's time (`hourAt`) and nothing
+  else's: no rule of the game reads it, and it is in no save. The page hands
+  its arrays to the renderer once, as `LOOK`, `SKY` and `HAZE`. `KEYS` there is
+  the day as so many hours each lit by hand, and what lies between them is
+  mixed. There is one light that casts a shadow, the sun's until it has set and
+  then the moon's, and it passes from one to the other while it is at nothing.
+  `src/sky-light.ts` bakes the sky's light on things again every tenth of an
+  hour, and twice as often while the sun is down, each by so little that it is
+  not seen to change. It bakes through `steadyDevice` (`src/steady-device.ts`),
+  which puts right a call of the renderer's that Chromium comes to refuse after
+  some two hundred of them. `src/heavens.ts` is the stars, the sun and the
+  moon, a mesh round the eye. `src/lamps.ts` is what is lit by night: `lampsOn`
+  finds where the lamps stand from the pads and the structures' blocks, and
+  `Lamps` says each frame which of them light anything on the screen, with the
+  fires, the flares and the beam under the helicopter's nose, which is turned
+  down for whatever it meets first, land, treetop, bridge or tower. The sun's
+  shadows are drawn over 300 m ahead of the camera, cast by what stands within
+  256 m of the helicopter, and fade out at the edge. A thing that must be seen
+  by night gives out light of its own, its paint's `glow` in `scene.ts`.
+- `src/ground-map.ts` is the land's colour, four pictures painted at boot from
+  what each triangle is made of, its slope, its height, how near water is and
+  what stands over it, so that one kind of ground runs into the next.
+  `src/ground-fade.ts` takes out of the renderer's shader what fades such a
+  picture away with distance, which drew a white line along every crest.
+  `src/one-look.ts` keeps the renderer from compiling its toon builds, which are
+  never drawn here and made a first visit wait another second. Those two and
+  `steady-device.ts` go when the renderer has its own answer; the test of
+  the first fails when it might. Its colours, and those in `scene.ts`, are the
+  things' own, as they are and not as they look in the sun: how they look is
+  the light's doing.
+- `src/quality.ts` is the ladder the picture steps down on a machine that
+  cannot keep up, two seconds of slow frames to a rung, four at the most, and
+  never back up: first the smoothed edges, then a sharp screen's extra pixels
+  and what the lamps light, then the shadows. Never the particles, which a fire
+  and a flare are found by. The game does not know of it. `?rung=N` holds one.
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
   at a point, from where the helicopter is, how fast its rotor turns and how
   hard it is pulling (`thrust`).
@@ -270,7 +317,9 @@ bridge`, `landed 6` and `touched 0.90 0.00`, the skids down, which
   spread as drawn, and `sway`:
   which are moving and how each leans), the
   camera (`look` parks it, `chase` sends it back, and `state().camera` has
-  its lens as drawn, the lean and the width), how it is being flown
+  its lens as drawn, the lean and the width), the light (`hour`, which puts
+  it at one, and `state().light`: the hour, how dark it is and how many lights
+  are lit), the picture's rung and size (`state().picture`), how it is being flown
   (`state().input`: keys, touch or pad, the controls read and the lever) and
   measuring. Real fingers come from `fingers` in `smoke/game.ts`, through
   Chromium's touch protocol, several at once. Each thing
@@ -483,6 +532,21 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   `downwash-wood.png`, the spray in `spray.png`; its frames told by the perf
   gate in the wood at `WOOD` (`smoke/game.ts`), over a wood bowed and over
   the west lake with the spray up.
+- **The light**, for anything that changes with the hour, or must be seen by
+  night: worked out by `day.ts` from the game's time and never read by the
+  game; the lamps put where they stand by `lampsOn` and lit by `Lamps`; what
+  gives out light painted with a `glow` in `scene.ts`; the smoke, the spray and
+  the columns coloured by the hour's `air`; set and read by `debug.ts` (`hour`,
+  `state().light`), and by `?hour=N`; ruled by `test/day.test.ts` (no jump in
+  light or shadow between one frame and the next, never too dark to fly by),
+  and `test/lamps.test.ts` (no light left out that lights anything on the
+  screen); run round the clock for days, on every rung, and slowed until it
+  steps down by itself, in `smoke/light.spec.ts`; its frame held to the budget
+  by the perf gate by night and over a fire; pictured (`light-dawn.png`,
+  `light-noon.png`, `light-sunset.png`, `light-dusk.png`, `light-night.png`,
+  `light-low-sun.png`, `night-pad.png`, `night-rings.png`, `night-towers.png`,
+  `night-fire.png`, `night-flare.png`, `night-package.png`, `night-phone.png`,
+  `rung-least.png` and `rung-least-night.png`).
 - **The stub's ball**, for a body: a body kind in `arena.ts`, drawn by
   `scene.ts`, banked by `game.ts`, counted by `invariants.ts`, read by
   `debug.ts`, and pictured, all in `eda26d8`.

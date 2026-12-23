@@ -63,6 +63,18 @@ is neared, and landing within 15 m of one finds it. The template's stub,
 a sled shoving balls into a hole, was taken out in the second commit, and
 the first commit keeps it as the model to copy from.
 
+The light is a real sky's, over ground, wood and water in the colours they
+are, and it goes round: a day and a night last twenty minutes of flying.
+The game opens on a clear morning, the first sunset comes some nine minutes
+in, and the dark lasts four or five, under stars and a moon. By night
+there are lamps round every pad, up the towers and along the bridges, the
+rings and flags show themselves, a fire lights the wood round it and the
+smoke over it, and the helicopter carries a landing light that points where
+its nose does. The hour is only light: nothing is easier or harder by it,
+nothing waits for it, and it is not kept in the save. Adding `?hour=23` to
+the address begins at that hour. On a machine that cannot keep up the
+picture is made plainer by itself, a step at a time.
+
 ## How it is played
 
 **W** and **S** fly forward and back, **A** and **D** turn, **Q** and **E**
