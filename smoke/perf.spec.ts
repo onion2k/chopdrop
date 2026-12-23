@@ -14,9 +14,16 @@
  * times first, and the frame is the least of many samples. The download is
  * the built bundle, gzipped, and does not wobble at all, so it is held to the
  * byte. How each is judged is in `judging.ts`, with its tests.
+ *
+ * The boot held is a warm one: this machine has compiled the game's shaders
+ * before, and keeps them. A player's first visit has to compile them, which
+ * takes several times as long, so a cold boot is told beside it. It is held
+ * to nothing yet. Compiling is the processor's work, so it is true only of a
+ * machine at rest: the same game read 2.5 s on a quiet one and 7 s with other
+ * sessions' browsers running, and a warm boot 0.36 and 0.66.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
@@ -131,6 +138,72 @@ test('boots, draws and downloads within budget, and as it did before', async ({ 
   expect(now.bootMs, 'boot within budget').toBeLessThanOrEqual(BUDGET.bootMs);
   expect(now.frameMs, 'frame within budget').toBeLessThanOrEqual(BUDGET.frameMs);
   expect(now.bundleBytes, 'download within budget').toBeLessThanOrEqual(BUDGET.bundleBytes);
+  expect(problems).toEqual([]);
+});
+
+/** How many browsers are launched warm, and how many cold, to tell the cold boot by: the middle of each is told. */
+const BOOTS = 3;
+
+/**
+ * The folder a cold browser keeps its caches in, under the user's own. A new profile is not enough to be cold: macOS
+ * keeps every shader Metal has compiled for an app outside the browser's profile, one store for every Chromium that
+ * Playwright launches, and a browser with a new profile boots as quickly as any. Launched with this name in
+ * `DIRHELPER_USER_DIR_SUFFIX`, it is given a folder of its own by the system, which is emptied before each boot, and
+ * the store the other browsers share is not touched. The name is always the same because the system makes a folder for
+ * it among the temporary ones as well, which it lets nobody delete.
+ */
+const COLD = 'chopdrop-cold';
+
+test('a cold boot, in a browser with no shaders compiled, beside a warm one: told, not held', async ({
+  playwright,
+  channel,
+  launchOptions,
+  baseURL,
+  viewport,
+}, info) => {
+  test.skip(process.platform !== 'darwin', 'where the compiled shaders are kept is known here only for macOS');
+  test.setTimeout(180_000);
+  const caches = join(execFileSync('getconf', ['DARWIN_USER_CACHE_DIR'], { encoding: 'utf8' }).trim(), COLD);
+  const problems: string[] = [];
+  /** Page start to the frame loop running, in a browser launched for this boot alone, in milliseconds. */
+  const boot = async (cold: boolean) => {
+    const env = cold ? { ...process.env, DIRHELPER_USER_DIR_SUFFIX: COLD } : process.env;
+    const browser = await playwright.chromium.launch({ ...launchOptions, channel, env });
+    try {
+      const page = await browser.newPage({ baseURL, viewport });
+      const seen = watch(page);
+      await start(page, { seed: 11, paused: true });
+      problems.push(...seen);
+      return await page.evaluate(() => window.game!.bootMs);
+    } finally {
+      await browser.close();
+    }
+  };
+  const warm: number[] = [],
+    cold: number[] = [];
+  // one uncounted: it has the dev server's first reading of every module in it, and leaves the shaders compiled for the
+  // warm ones where a change to them, or to the renderer, has made them new
+  await boot(false);
+  for (let k = 0; k < BOOTS; k++) {
+    warm.push(await boot(false));
+    rmSync(caches, { recursive: true, force: true });
+    cold.push(await boot(true));
+    // the shaders were compiled into the folder, or it was not there that the browser looked for them and this was one
+    // more warm boot, told as a cold one
+    const kept = existsSync(caches) ? readdirSync(caches, { recursive: true, encoding: 'utf8' }) : [];
+    expect(
+      kept.filter((f) => /com\.apple\.metal\/.*functions/.test(f)),
+      'shaders compiled in the cold folder',
+    ).not.toEqual([]);
+  }
+  rmSync(caches, { recursive: true, force: true });
+  const told = (ms: number[]) => {
+    const s = ms.map(Math.round).sort((a, b) => a - b);
+    return `${s[s.length >> 1]} ms (${s[0]} to ${s[s.length - 1]})`;
+  };
+  const words = `${told(cold)} cold, beside ${told(warm)} warm, the middle of ${BOOTS} each`;
+  info.annotations.push({ type: 'perf-cold-boot', description: `${words}; not held to the baseline or the budget` });
+  console.log(`perf: boot ${words} (not held)`);
   expect(problems).toEqual([]);
 });
 
