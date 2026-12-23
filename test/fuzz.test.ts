@@ -1,5 +1,5 @@
 /** The monkey itself: it gets about, and a clean seed is clean. `npm run fuzz` is the long form. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { beginAtStart, framesToCover, framesToLandFrom, fuzz, saveFor } from '../scripts/fuzzer';
 import { FIRES, LEVELS, RESCUE_SPOTS } from '../src/arena';
 import { Game } from '../src/game';
@@ -10,6 +10,24 @@ import { DT, flatGround } from './helpers';
 import { SLOW, sweep } from './slow';
 
 describe('the fuzzer', () => {
+  it('watches the flight step by step, and stops at a helicopter that skids through its turns', () => {
+    type Step = (this: Helicopter, ...given: Parameters<Helicopter['step']>) => void;
+    const step = Object.getOwnPropertyDescriptor(Helicopter.prototype, 'step')?.value as Step;
+    const skids = vi.spyOn(Helicopter.prototype, 'step').mockImplementation(function (this: Helicopter, ...given) {
+      step.apply(this, given);
+      const { speed } = this;
+      if (speed < 14 || given[1].strafe) return;
+      this.vx = speed * Math.cos(this.yaw + 0.5);
+      this.vy = speed * Math.sin(this.yaw + 0.5);
+    });
+    try {
+      const told = [1, 2, 3].map((seed) => fuzz(seed, 3000).failure?.problems.join() ?? 'clean');
+      expect(told.join(' | ')).toMatch(/slipping: the helicopter/);
+    } finally {
+      skids.mockRestore();
+    }
+  });
+
   it('plays a seed through without breaking a rule, and does everything a player can', () => {
     // long enough to try every action once, which the run's first, a seed's own level, makes room for
     const r = fuzz(1, 12_000);

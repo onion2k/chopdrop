@@ -55,6 +55,9 @@ describe('the slip', () => {
     expect(watched(20, -30).watch.problems().join()).toMatch(/slipping: .* 30\.0 degrees/);
     expect(watched(20, 8).watch.problems()).toEqual([]);
     expect(watched(20, 0).watch.problems()).toEqual([]);
+    // and of one that is turning, which is when the old flight slid: a turn is no excuse
+    for (const turn of [1, -1])
+      expect(watched(20, 30, SLIP.after + 0.5, { ...FLAT_OUT, turn }).watch.problems(), `turn ${turn}`).toHaveLength(1);
   });
 
   it('is let be when it is slow, slid, just knocked, at the edge or on the ground, and for a while after', () => {
@@ -130,6 +133,9 @@ describe('what must always hold', () => {
     game.helicopter.vx = NaN;
     game.helicopter.rotor = Infinity;
     expect(checkInvariants(game).join('\n')).toMatch(/not a number.*vx is NaN, rotor is Infinity/);
+    const pulling = flown();
+    pulling.helicopter.thrust = NaN;
+    expect(checkInvariants(pulling).join('\n')).toMatch(/not a number.*thrust is NaN/);
   });
 
   it('reports a helicopter out of bounds, and above the ceiling or below the ground', () => {
@@ -504,6 +510,14 @@ describe('what must always hold', () => {
     expect(checkInvariants(game).join('\n')).toMatch(/the best time on first-delivery is -2, not a time/);
     game.progress.best.set(id, NaN);
     expect(checkInvariants(game).join('\n')).toMatch(/not a time/);
+  });
+
+  it('reports a time set aside from an earlier flight that is not a time', () => {
+    const { game } = newGame();
+    game.progress.earlier.set('first-delivery', 17);
+    expect(checkInvariants(game)).toEqual([]);
+    game.progress.earlier.set('first-delivery', -2);
+    expect(checkInvariants(game).join('\n')).toMatch(/the best time on first-delivery is -2, not a time/);
   });
 });
 

@@ -215,6 +215,21 @@ describe('the determinism check', () => {
     const turned = game();
     turned.helicopter.yaw += 1e-6;
     expect(hashGame(turned)).not.toBe(was);
+    // and all the rest of what it carries from one step to the next, which can part before the place does
+    for (const field of [
+      'climbing',
+      'pitch',
+      'roll',
+      'pitchRate',
+      'rollRate',
+      'standing',
+      'rotorSpeed',
+      'thrust',
+    ] as const) {
+      const nudged = game();
+      nudged.helicopter[field] += 1e-6;
+      expect(hashGame(nudged), field).not.toBe(was);
+    }
     const leaned = game();
     expect(leaned.sway.count).toBeGreaterThan(0);
     leaned.sway.leanX[0] += 1e-6;

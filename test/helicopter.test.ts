@@ -521,6 +521,17 @@ describe('flying forward and back', () => {
     }
   });
 
+  it('thrown backward at speed, keeps its nose where it was', () => {
+    // its own slip turns the nose into the way it goes, and going backward that is the tail's way: read as if it went
+    // forward, a little across would swing the nose right round
+    const h = airborne();
+    const yaw = h.yaw;
+    const way = yaw + Math.PI + 0.1;
+    h.vx = 18 * Math.cos(way);
+    h.vy = 18 * Math.sin(way);
+    fly(h, IDLE, 2, (h) => expect(Math.abs(h.yaw - yaw)).toBeLessThan(0.15));
+  });
+
   it('backs at the back speed, against its heading', () => {
     const h = airborne(60, 0, 10, 0);
     fly(h, level(-1, 0), 6);
