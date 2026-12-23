@@ -175,6 +175,203 @@ test('flies by the keyboard', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('a tap of A is a nudge, and Q and E slide it left and right as it faces', async ({ page }) => {
+  const problems = watch(page);
+  await start(page, { paused: true });
+  const heli = () => page.evaluate(() => window.game!.state().helicopter);
+  const step = (frames: number) => page.evaluate((n) => window.game!.step(n), frames);
+  await page.evaluate(() => {
+    const { home } = window.game!.content();
+    window.game!.teleport(home.x, home.y, 20, 0);
+  });
+  const before = await heli();
+  // held for a tenth of a second, and then until the turn has died away
+  await page.keyboard.down('a');
+  await step(6);
+  await page.keyboard.up('a');
+  await step(90);
+  const tapped = await heli();
+  const degrees = ((tapped.yaw - before.yaw) * 180) / Math.PI;
+  expect(degrees, 'a tap turns it a little').toBeGreaterThan(1);
+  expect(degrees, 'and only a little').toBeLessThan(5);
+
+  /** How far it has gone to its left, and ahead, since `from`, as it faced then. */
+  const gone = (from: typeof before, to: typeof before) => {
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const [c, s] = [Math.cos(from.yaw), Math.sin(from.yaw)];
+    return { left: -dx * s + dy * c, ahead: dx * c + dy * s };
+  };
+  for (const [key, way] of [
+    ['q', 1],
+    ['e', -1],
+  ] as const) {
+    const from = await heli();
+    await page.keyboard.down(key);
+    await step(90);
+    expect((await page.evaluate(() => window.game!.state().input)).controls.strafe, `${key} held`).toBe(way);
+    await page.keyboard.up(key);
+    await step(120);
+    const to = await heli();
+    expect(gone(from, to).left * way, `${key} slides it that way`).toBeGreaterThan(6);
+    expect(Math.abs(gone(from, to).ahead), 'and no other').toBeLessThan(0.01);
+    expect(to.yaw, 'facing as it did').toBeCloseTo(from.yaw, 3);
+    expect(to.z, 'as high as it was').toBe(from.z);
+    expect(to.speed, 'and let go, it stops').toBeLessThan(0.1);
+  }
+  expect(problems).toEqual([]);
+});
+
+test('flies by a gamepad: taken up when it is used, its bucket pressed, a key taking over, and unplugged', async ({
+  page,
+}) => {
+  // no pad can be plugged into a headless browser, so the page is told of one by the browser's own names for it, and
+  // what the page does with it is the page's
+  const problems = watch(page);
+  await page.addInitScript(() => {
+    const pad = {
+      index: 0,
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    };
+    let plugged = false;
+    Object.assign(window, {
+      thePad: {
+        plug: () => ((plugged = true), dispatchEvent(new Event('gamepadconnected'))),
+        pull: () => ((plugged = false), dispatchEvent(new Event('gamepaddisconnected'))),
+        push: (axes: number[]) => (pad.axes = axes),
+        press: (k: number, value: number) => (pad.buttons[k] = { pressed: value > 0.5, touched: value > 0, value }),
+      },
+    });
+    navigator.getGamepads = () => [plugged ? (pad as unknown as Gamepad) : null, null, null, null];
+  });
+  await start(page, { paused: true });
+  type ThePad = {
+    plug(): void;
+    pull(): void;
+    push(axes: number[]): void;
+    press(k: number, value: number): void;
+  };
+  const pad = (does: keyof ThePad, ...args: unknown[]) =>
+    page.evaluate(
+      ([does, args]) => {
+        const { thePad } = window as unknown as { thePad: Record<string, (...args: unknown[]) => void> };
+        thePad[does](...args);
+      },
+      [does, args] as const,
+    );
+  const state = () => page.evaluate(() => window.game!.state());
+  const step = (frames: number) => page.evaluate((n) => window.game!.step(n), frames);
+
+  await pad('plug');
+  await step(1);
+  expect((await state()).input.by, 'lying there, it changes nothing').toBe('keys');
+  await expect(page.locator('#help .by-keys')).toBeVisible();
+  await expect(page.locator('#help .by-pad')).toBeHidden();
+
+  // the right trigger climbs, and let go of it hangs there
+  await pad('press', 7, 1);
+  await step(90);
+  await pad('press', 7, 0);
+  await step(60);
+  let s = await state();
+  expect(s.input.by).toBe('pad');
+  expect(s.helicopter.height, 'climbed').toBeGreaterThan(8);
+  expect(s.helicopter.vz, 'and holding').toBe(0);
+  await expect(page.locator('#help .by-pad'), 'the help is the pad’s').toBeVisible();
+  await expect(page.locator('#help .by-keys')).toBeHidden();
+
+  // the left stick flies and turns, the right slides
+  const from = s.helicopter;
+  await pad('push', [0, -1, 0, 0]);
+  await step(60);
+  s = await state();
+  expect(s.input.controls).toEqual({ forward: 1, turn: 0, lift: 0, strafe: 0 });
+  expect(s.helicopter.speed).toBeGreaterThan(10);
+  await pad('push', [-1, 0, 0, 0]);
+  await step(30);
+  s = await state();
+  expect(s.helicopter.yaw - from.yaw, 'turned left').toBeGreaterThan(0.3);
+  await pad('push', [0, 0, 1, 0]);
+  await step(30);
+  expect((await state()).input.controls).toEqual({ forward: 0, turn: 0, lift: 0, strafe: -1 });
+  await pad('push', [0.05, -0.05, 0.05, 0.05]);
+  await step(1);
+  expect((await state()).input.controls, 'let go, drift and all').toEqual({ forward: 0, turn: 0, lift: 0, strafe: 0 });
+
+  // A or B puts the bucket out and takes it in, once a press, and the words say so
+  for (const [button, out] of [
+    [1, true],
+    [0, false],
+  ] as const) {
+    await pad('press', button, 1);
+    await step(5);
+    await pad('press', button, 0);
+    await step(1);
+    expect((await state()).bucket.out, `button ${button}`).toBe(out);
+  }
+  // pressed behind the panel it does nothing, then or when the panel goes with it still held; and Esc, which is all a
+  // player with a pad has for the panel, does not take the controls from the pad
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#panel')).toBeVisible();
+  await pad('press', 1, 1);
+  await step(5);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#panel')).toBeHidden();
+  await step(5);
+  s = await state();
+  expect(s.bucket.out, 'not from behind the panel').toBe(false);
+  expect(s.input.by, 'the pad’s still').toBe('pad');
+  await pad('press', 1, 0);
+  await step(1);
+
+  // a key takes it back, and the pad takes it again
+  await page.keyboard.down('Space');
+  await step(10);
+  s = await state();
+  expect([s.input.by, s.input.controls.lift]).toEqual(['keys', 1]);
+  await page.keyboard.up('Space');
+  await pad('push', [0, -1, 0, 0]);
+  await step(5);
+  expect((await state()).input.by).toBe('pad');
+  // unplugged with the stick pushed, it is let go of
+  await pad('pull');
+  await step(1);
+  s = await state();
+  expect([s.input.by, s.input.controls.forward]).toEqual(['keys', 0]);
+  await expect(page.locator('#help .by-keys')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('a slow frame is taken in steps of about a sixtieth of a second, and the game keeps time', async ({ page }) => {
+  const problems = watch(page);
+  await start(page);
+  // the page held up for a thirtieth of a second in every frame, as a slower machine would be, for thirty of them
+  const { steps, frames, game, real } = await page.evaluate(async () => {
+    const g = window.game!;
+    const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
+    const [from, before] = [await frame(), g.state()];
+    let now = from;
+    for (let k = 0; k < 30; k++) {
+      const until = performance.now() + 33;
+      while (performance.now() < until);
+      now = await frame();
+    }
+    const after = g.state();
+    return {
+      steps: after.frame - before.frame,
+      frames: 30,
+      game: after.t - before.t,
+      real: (now - from) / 1000,
+    };
+  });
+  expect(steps, 'more steps than frames').toBeGreaterThan(frames * 1.5);
+  expect(game / steps, 'none longer than a step may be').toBeLessThan(1.1 / 60);
+  expect(Math.abs(game - real), 'and no time lost').toBeLessThan(0.1);
+  expect(problems).toEqual([]);
+});
+
 test('the trees bow as it comes down into a wood, stand once it lands, and bow again as it climbs away', async ({
   page,
 }) => {
@@ -427,6 +624,7 @@ for (const [name, viewport] of [
         forward: 0,
         turn: 0,
         lift: HOVER_LIFT,
+        strafe: 0,
       });
       await hand.move(1, lx, ly - 70);
       await step(30);
@@ -439,7 +637,7 @@ for (const [name, viewport] of [
       await hand.move(3, lx + 80, 200);
       await hand.move(4, W - 30, 260);
       await step(1);
-      expect((await state()).input.controls).toEqual({ forward: 1, turn: 0, lift: HOVER_LIFT });
+      expect((await state()).input.controls).toEqual({ forward: 1, turn: 0, lift: HOVER_LIFT, strafe: 0 });
       await hand.up(3);
       await hand.up(4);
       // the right thumb lifted, the lever stays where it was left
@@ -454,7 +652,7 @@ for (const [name, viewport] of [
       // lifted, the stick lets go and the lever stays
       await hand.up(1);
       await step(1);
-      expect((await state()).input.controls).toEqual({ forward: 0, turn: 0, lift: HOVER_LIFT });
+      expect((await state()).input.controls).toEqual({ forward: 0, turn: 0, lift: HOVER_LIFT, strafe: 0 });
       expect(problems).toEqual([]);
     });
 

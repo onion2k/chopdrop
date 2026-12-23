@@ -269,6 +269,132 @@ describe('flying forward and back', () => {
   });
 });
 
+describe('sliding', () => {
+  /** The stick level and pushed across, + to the left. */
+  const across = (strafe: number, forward = 0, turn = 0): Controls => ({ forward, turn, lift: HOVER_LIFT, strafe });
+
+  it('slides left and right at up to the slide speed, facing as it did and holding its height', () => {
+    for (const way of [1, -1]) {
+      const h = airborne(0, 0, 10, Math.PI / 6);
+      // no faster than the most, on the way there or once it is
+      fly(h, across(way), 3, (h) => expect(h.speed).toBeLessThanOrEqual(H.slideSpeed + 1e-9));
+      const left = -h.vx * Math.sin(h.yaw) + h.vy * Math.cos(h.yaw);
+      expect(left * way).toBeGreaterThan(H.slideSpeed * 0.99);
+      expect(h.vx * Math.cos(h.yaw) + h.vy * Math.sin(h.yaw)).toBeCloseTo(0, 6);
+      expect([h.yaw, h.z]).toEqual([Math.PI / 6, 10]);
+    }
+  });
+
+  it('is most of the way to that speed inside a second, and slower for a stick pushed less', () => {
+    const h = airborne();
+    // gathering way, and not at it in a stride
+    fly(h, across(1), 0.25);
+    expect(h.vy).toBeGreaterThan(H.slideSpeed * 0.4);
+    expect(h.vy).toBeLessThan(H.slideSpeed * 0.6);
+    fly(h, across(1), 0.75);
+    expect(h.vy).toBeGreaterThan(H.slideSpeed * 0.9);
+    const half = airborne();
+    fly(half, across(0.5), 3);
+    expect(half.vy).toBeCloseTo(H.slideSpeed / 2, 2);
+  });
+
+  it('slides as it flies forward and as it climbs, and does both as well as it did', () => {
+    const forward = airborne();
+    fly(forward, across(1, 1), 2);
+    // the two share its top speed, so a little is lost of each
+    expect(forward.vx).toBeGreaterThan(H.maxSpeed * 0.9);
+    expect(forward.vy).toBeGreaterThan(H.slideSpeed * 0.8);
+    expect(forward.roll, 'banked into it').toBeLessThan(-0.2);
+    const [climbing, only] = [airborne(), airborne()];
+    fly(climbing, { ...across(1), lift: 1 }, 1);
+    fly(only, { ...IDLE, lift: 1 }, 1);
+    expect(climbing.vy).toBeGreaterThan(H.slideSpeed * 0.9);
+    expect(climbing.z).toBe(only.z);
+  });
+
+  it('banks into a turn still, slid out of it', () => {
+    const [turning, straight] = [airborne(), airborne()];
+    fly(turning, across(-1, 1, 1), 1.5);
+    fly(straight, across(-1, 1, 0), 1.5);
+    expect(turning.roll).toBeLessThan(straight.roll - 0.1);
+  });
+
+  it('let go, dies away as any drift across its heading does', () => {
+    const [slid, drifting] = [airborne(), airborne()];
+    fly(slid, across(1), 1);
+    drifting.vy = slid.vy;
+    fly(slid, IDLE, 0.5);
+    fly(drifting, IDLE, 0.5);
+    expect(slid.vy).toBe(drifting.vy);
+    fly(slid, IDLE, 2);
+    expect(Math.abs(slid.vy)).toBeLessThan(0.05);
+  });
+
+  it('left out is none: a flight with no slide in it is the same to the last bit as one that asks for none', () => {
+    const [without, none] = [airborne(-20, 0, 10, 1), airborne(-20, 0, 10, 1)];
+    for (const [forward, turn, seconds] of [
+      [1, 0, 1],
+      [1, 1, 1],
+      [-1, -0.4, 1],
+      [0, 0, 0.5],
+    ]) {
+      fly(without, level(forward, turn), seconds);
+      fly(none, across(0, forward, turn), seconds);
+      for (const key of ['x', 'y', 'z', 'yaw', 'vx', 'vy', 'pitch', 'roll'] as const)
+        expect(none[key]).toBe(without[key]);
+    }
+  });
+
+  it('banks into the slide, the left side down going left, and comes level when it is let go', () => {
+    const left = airborne();
+    fly(left, across(1), 1);
+    expect(left.roll).toBeLessThan(-0.15);
+    const right = airborne();
+    fly(right, across(-1), 1);
+    expect(right.roll).toBeGreaterThan(0.15);
+    fly(right, IDLE, 2);
+    expect(Math.abs(right.roll)).toBeLessThan(0.001);
+  });
+
+  it('never banks past the most nor goes past top speed, slid into a hard turn flat out, nor for a stick past its range', () => {
+    for (const [turn, strafe] of [
+      [1, 1],
+      [-1, -1],
+      [1, -1],
+      [0, 5],
+    ]) {
+      const h = airborne();
+      h.vx = H.maxSpeed;
+      fly(h, across(strafe, 1, turn), 3, (h) => {
+        expect(Math.abs(h.roll)).toBeLessThanOrEqual(H.maxRoll + 1e-9);
+        expect(h.speed).toBeLessThanOrEqual(H.maxSpeed + 1e-9);
+      });
+      if (turn === 0) expect(Math.abs(h.vy)).toBeLessThanOrEqual(H.slideSpeed + 1e-9);
+    }
+  });
+
+  it('does not slide on the ground: the skids are down', () => {
+    const h = new Helicopter(FLAT);
+    const { x, y } = h;
+    fly(h, { forward: 0, turn: 0, lift: 0, strafe: 1 }, 2);
+    expect([h.x, h.y, h.landed]).toEqual([x, y, true]);
+  });
+
+  it('stops on the edge of the world slid at it, and over water slides at the hover', () => {
+    const h = airborne(0, 80, 10, 0);
+    fly(h, across(1), 6);
+    expect(h.y).toBe(h.bounds.maxY);
+    expect(h.vy).toBe(0);
+    const { lake } = waterSpots();
+    const game = new Game({ random: seeded(1) });
+    game.helicopter.placeAbove(lake.x, lake.y, 0, 0);
+    for (let f = 0; f < 60; f++) game.step(DT, across(1));
+    expect(game.helicopter.y).toBeGreaterThan(lake.y + 3);
+    expect([game.helicopter.landed, game.helicopter.overWater]).toEqual([false, true]);
+    expect(game.helicopter.z).toBeCloseTo(lake.level + HOVER_OVER_WATER, 6);
+  });
+});
+
 describe('turning and tilting', () => {
   it('turns left at the turn rate, eased in, and right with the stick the other way', () => {
     const h = airborne();

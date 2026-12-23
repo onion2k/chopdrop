@@ -8,7 +8,7 @@ The README says what the game is; this file says how it is made. The house
 rules in `~/.claude/CLAUDE.md` apply too.
 
 The helicopter is built, and the island it flies over: flown from the
-keyboard or by touch, with a chase camera, over land and sea made at boot
+keyboard, by touch or by a gamepad, with a chase camera, over land and sea made at boot
 from a recipe, its trees bowing in the rotor's downwash, seven structures
 (two bridges and five pairs of towers) that stand solid in every level and
 are collected by flying through them, and thirteen levels: four
@@ -186,9 +186,15 @@ says why. Look at every picture.
   The particles and sprites are hazed by their own distance
   (`particleFog: 'own'`): hazed by what lay behind them, a column against
   open sky was lost to the far end of the haze.
-  There is no game logic here.
-  `src/input.ts` turns keys or touch into `Controls`, whichever was used
-  last: the stick and the lever are worked out in `src/touch.ts`, fed
+  A frame that took longer than about a sixtieth of a second is stepped in
+  equal parts no longer than that (`stepsIn`, `src/clock.ts`), so `state().frame`
+  counts steps and not frames drawn. There is no game logic here.
+  `src/input.ts` turns keys, touch or a gamepad into `Controls`, whichever
+  was used last, written into one object: the turn and the slide by key are
+  eased by `src/keys.ts`, so that a tap is a nudge; a pad is worked out in
+  `src/pad.ts` from what the browser lists, looked at once a step by
+  `poll`, held behind the panel or not; the stick and the lever are worked
+  out in `src/touch.ts`, which has no slide, fed
   fingers as numbers and tested headless, and drawn and fed by the page in
   `src/touch-view.ts`; `src/chase.ts` is the camera
   rig, stepped with the game so the pictures repeat, and handed the ground
@@ -209,7 +215,8 @@ says why. Look at every picture.
   wood does not move with the trees. Both find the trees near a point through
   `src/tree-grid.ts`, the trees sorted into squares once.
 - `src/debug.ts` is `window.game`, the test API: time, the seed, the
-  helicopter (`fly`, whose lift of `HOVER_LIFT`, nothing, holds the
+  helicopter (`fly`, whose fourth number, left out, is the slide, and
+  whose lift of `HOVER_LIFT`, nothing, holds the
   height, as letting go does; `release`; `teleport`, which takes a height above the
   floor, where the skids rest, and not a height above the sea), the ground
   (`groundAt`, and `floorAt`, which on a slope is higher, so a test that
@@ -225,7 +232,7 @@ bridge` and `landed 6`; `play`, which puts the helicopter at a level's
   spread as drawn, and `sway`:
   which are moving and how each leans), the
   camera (`look` parks it, `chase` sends it back), how it is being flown
-  (`state().input`: keys or touch, the controls read and the lever) and
+  (`state().input`: keys, touch or pad, the controls read and the lever) and
   measuring. Real fingers come from `fingers` in `smoke/game.ts`, through
   Chromium's touch protocol, several at once. Each thing
   put on the island gains here what a test needs to place it and read it
@@ -290,9 +297,11 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   and set by `debug.ts`; ruled by `invariants.ts`, the camera by
   `checkCamera`; played by the fuzzer's actions, the camera stepped beside
   it;
-  flown by key in `smoke/game.spec.ts`, and pictured in
+  flown by key, by touch and by a stand-in gamepad in
+  `smoke/game.spec.ts`, and pictured in
   `smoke/look.spec.ts` (`chase.png`, `turning.png`, and `clearing.png` for
-  the camera over a wood).
+  the camera over a wood; the line that names its controls in `help.png` and
+  `help-pad.png`, and put away in every other picture).
 - **The mission**, for anything the player is asked to do: a kind of step
   in `mission.ts`, the steps of each level in `LEVELS`, stepped by
   `game.ts` after the helicopter and told through `GameEvents`; the crate

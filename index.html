@@ -74,6 +74,14 @@
     border-radius: 5px;
     padding: 0 6px;
   }
+  /* the line for whichever is being flown by */
+  #help .by-pad,
+  #help[data-by='pad'] .by-keys {
+    display: none;
+  }
+  #help[data-by='pad'] .by-pad {
+    display: block;
+  }
   #boot {
     position: fixed;
     inset: 0;
@@ -697,7 +705,14 @@
 <div id="stage"><canvas id="view"></canvas></div>
 <div class="panel" id="stats" hidden></div>
 <div class="panel" id="help" hidden>
-  <span>W S</span> fly · <span>A D</span> turn · <span>Space Shift</span> up, down · <span>B</span> bucket
+  <div class="by-keys">
+    <span>W S</span> fly · <span>A D</span> turn · <span>Q E</span> slide · <span>Space Shift</span> up, down ·
+    <span>B</span> bucket
+  </div>
+  <div class="by-pad">
+    <span>Left stick</span> fly, turn · <span>Right stick</span> slide · <span>Right, left trigger</span> up, down ·
+    <span>Bottom button</span> bucket
+  </div>
 </div>
 <div id="boot">
   <p id="bootMsg">starting WebGPU…</p>

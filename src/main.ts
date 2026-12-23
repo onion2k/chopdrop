@@ -1,8 +1,10 @@
 /**
  * The page: the game drawn, and what the player does to it. Everything that
- * happens on the island happens in `game.ts`; this reads the keyboard, steps
- * the game and the chase camera on the fixed step, and draws the frame on the
- * game path of artshape-render, in a toon look: a sunny day on a toy island.
+ * happens on the island happens in `game.ts`; this reads the player's hands,
+ * steps the game and the chase camera by the time the frame took, a long one
+ * in steps of about a sixtieth of a second (`clock.ts`), and draws the
+ * frame on the game path of artshape-render, in a toon look: a sunny day on a
+ * toy island.
  * The game opens flying free; Esc or the corner button brings up the panel,
  * and a level done is told by the toast.
  * Every movement, the camera's too, is made in `simulate`, so the same flight
@@ -17,6 +19,7 @@ import { GameRenderer, type Look, type Post } from 'artshape-render/game/rendere
 import { CHASE, ChaseCamera, fovFor } from './chase';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES } from './arena';
 import { Autopilot } from './autopilot';
+import { stepsIn } from './clock';
 import { createApi, levelRows } from './debug';
 import { Column } from './column';
 import { MM_PER_UNIT, PARTICLES, Effects, particleWindAt, rescuePeople, waitingFlares, type Air } from './effects';
@@ -279,7 +282,7 @@ async function main() {
   /** The autopilot, when the test API has it flying in place of the player; never otherwise. */
   let pilot: Autopilot | null = null;
   /** What the helicopter was flown with at the last step, copied, for the test API. */
-  const flown = { forward: 0, turn: 0, lift: 0 };
+  const flown = { forward: 0, turn: 0, lift: 0, strafe: 0 };
   const rig = new ChaseCamera(game.island.ground, game.crown, game.solids);
   rig.snap(game.helicopter);
   const cam = renderer.camera;
@@ -392,16 +395,22 @@ async function main() {
 
   // ---- each frame ----
 
+  /** The steps taken, and the frames drawn, which are fewer where a long frame took several. */
   let frames = 0;
+  let drawnFrames = 0;
   let smoothed = 0;
+  /** Whose controls the help line names. */
+  let helped: Input['by'] | null = null;
   function simulate(dt: number) {
+    input.poll();
     // held while the panel is up: nothing moves, the camera neither, until it goes
     if (panel.shown) return;
     frames++;
-    const controls = pilot ? pilot.drive() : input.read();
+    const controls = pilot ? pilot.drive() : input.read(dt);
     flown.forward = controls.forward;
     flown.turn = controls.turn;
     flown.lift = controls.lift;
+    flown.strafe = controls.strafe ?? 0;
     game.step(dt, controls);
     // a ping is told on the step it falls due, and the badge reads its ring's age from the game's clock
     if (game.finds.pinged) hud.ping(game.t);
@@ -410,6 +419,7 @@ async function main() {
   function draw(dt: number, emit = true) {
     touchView.draw(panel.shown);
     hud.touch = input.by === 'touch';
+    if (helped !== input.by) help.dataset.by = helped = input.by;
     hud.draw(game, rig);
     upload();
     cam.update();
@@ -420,7 +430,7 @@ async function main() {
     const t = performance.now();
     renderer.frame(ctx.context.getCurrentTexture().createView(), 'redraw', held);
     smoothed += (performance.now() - t - smoothed) * 0.05;
-    if (frames % 30 === 0) stats.textContent = `${smoothed.toFixed(1)} ms`;
+    if (++drawnFrames % 30 === 0) stats.textContent = `${smoothed.toFixed(1)} ms`;
   }
 
   // ---- the test API, and the frame loop ----
@@ -486,7 +496,8 @@ async function main() {
       draw(0);
       return;
     }
-    simulate(dt);
+    const steps = stepsIn(dt);
+    for (let k = 0; k < steps; k++) simulate(dt / steps);
     draw(dt);
   };
   ready = true;

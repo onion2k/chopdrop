@@ -9,8 +9,8 @@
  * a point is from the structures, so a tower or the bridge's deck that comes
  * between it and the helicopter draws it in, and never fills the view.
  *
- * It is stepped with the game's fixed step and nothing else, so the same
- * flight gives the same pictures every run. Its two points are written in
+ * It is stepped with the game's own steps and nothing else, so the same
+ * flight, stepped the same, gives the same pictures every run. Its two points are written in
  * place: the page hands them to the camera once, and nothing is made each
  * frame.
  */

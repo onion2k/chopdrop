@@ -79,7 +79,7 @@ export interface GameState {
   };
   /** The camera's mode and its two points, copied: the rig's own arrays move every frame. */
   camera: { mode: 'chase' | 'parked'; position: Point; target: Point };
-  /** How it is being flown (by the keys or by touch), the controls it was flown with at the last step, and the touch lever's lift. */
+  /** How it is being flown (by the keys, by touch or by a gamepad), the controls it was flown with at the last step, and the touch lever's lift. */
   input: InputState;
   /**
    * Where the level going has got to: which level (null with nothing going), its steps (none with nothing going) and
@@ -201,10 +201,10 @@ export interface SwayState {
   trees: { index: number; x: number; y: number; lean: [number, number]; squash: number }[];
 }
 
-/** How the helicopter is being flown: by the keys or by touch, the controls read at the last step, and the touch lever's lift. */
+/** How the helicopter is being flown: by the keys, by touch or by a gamepad, the controls read at the last step, and the touch lever's lift. */
 export interface InputState {
-  by: 'keys' | 'touch';
-  controls: Controls;
+  by: 'keys' | 'touch' | 'pad';
+  controls: Required<Controls>;
   lever: number;
 }
 
@@ -319,8 +319,8 @@ export interface GameApi {
   /** Every rule that must always hold and does not, as `invariants.ts` says: none, if all is well. */
   invariants(): string[];
 
-  /** The controls held, as if a person held them, until `release`. */
-  fly(forward: number, turn: number, lift: number): void;
+  /** The controls held, as if a person held them, until `release`; with no slide in them unless one is given, + to the left. */
+  fly(forward: number, turn: number, lift: number, strafe?: number): void;
   /** The controls let go of, and the keyboard read again. */
   release(): void;
   /**
@@ -578,7 +578,7 @@ export function createApi(host: DebugHost): GameApi {
     save: () => ({ ...game.progress.toJSON(), refused: game.progress.refused }),
     autopilot: (on, id) => host.setAutopilot(on, id),
     invariants: () => checkInvariants(game),
-    fly: (forward, turn, lift) => host.setControls({ forward, turn, lift }),
+    fly: (forward, turn, lift, strafe = 0) => host.setControls({ forward, turn, lift, strafe }),
     release: () => host.setControls(null),
     teleport(x, y, height, yaw = helicopter.yaw) {
       helicopter.placeAbove(x, y, height, yaw);

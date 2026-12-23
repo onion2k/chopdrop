@@ -6,7 +6,7 @@
  * are kept, in a pool sized once, and each is let go the moment it is still
  * and the wash is off it. The rest stand as they were built.
  *
- * It is stepped with the game, on its fixed step and its clock, and draws on
+ * It is stepped with the game, by its steps and its clock, and draws on
  * no chance, so the same flight bows the same trees the same way every run.
  * It is handed the trees as numbers and how much each kind gives; what a
  * tree looks like is the scene's, which leans it by what is here. Without it

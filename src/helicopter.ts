@@ -1,8 +1,8 @@
 /**
- * The player's machine: an arcade helicopter, flown with a stick of three
+ * The player's machine: an arcade helicopter, flown with a stick of four
  * axes and nothing else. It climbs with the lift held, hangs where it is
  * with it let go and comes down fast with it pushed down, eased onto the
- * ground at the last, and lands; flies forward and back along its heading and turns; tilts into
+ * ground at the last, and lands; flies forward and back along its heading, turns, and slides across it; tilts into
  * what it does, for the eye; and spins its rotor. It is not a body to the physics, and
  * it is kept inside the world's edge by its own reach, at any height.
  *
@@ -23,6 +23,8 @@ export interface Controls {
   forward: number;
   turn: number;
   lift: number;
+  /** Sliding left (+) and right, across its heading and without turning. Left out it is none: a thumb on the glass has no way to ask for it. */
+  strafe?: number;
 }
 
 /** Nothing asked for: it hangs at its height in the air, and rests on the ground. */
@@ -83,7 +85,9 @@ export const HELICOPTER = {
   accel: 16,
   /** How fast it slows with nothing asked: the speed falls by this share of itself a second. */
   drag: 1.6,
-  /** How fast a drift across the heading dies away, the same way. */
+  /** The fastest it slides across its heading, when it is asked to. */
+  slideSpeed: 8,
+  /** How fast a drift across the heading dies away, the same way, and how fast a slide comes on. */
   sideDrag: 3,
   /** How fast it slides to a stop on the ground, the same way. */
   groundFriction: 8,
@@ -101,9 +105,10 @@ export const HELICOPTER = {
    */
   settle: 5,
   landSpeed: 3,
-  /** The most it tilts nose-down or nose-up, and banks; and how quickly the tilt follows. */
+  /** The most it tilts nose-down or nose-up, and banks; how much of the bank a slide takes; and how quickly the tilt follows. */
   maxPitch: 0.28,
   maxRoll: 0.35,
+  slideRoll: 0.28,
   tiltEase: 5,
   /** The rotor's speed on the ground at rest, and otherwise; how quickly it changes; and the tail rotor's speed against it. */
   rotorIdle: 6,
@@ -253,6 +258,7 @@ export class Helicopter {
     const forward = clamp(controls.forward, -1, 1);
     const turn = clamp(controls.turn, -1, 1);
     const lift = clamp(controls.lift, -1, 1);
+    const strafe = clamp(controls.strafe ?? 0, -1, 1);
 
     // the rotor idles only when it is resting on the ground, never over water, and winds up the moment the player asks to leave it
     const rotorTarget = this.landed && lift <= 0 ? H.rotorIdle : H.rotorFull;
@@ -288,7 +294,7 @@ export class Helicopter {
       this.yawRate += (turn * H.turnRate - this.yawRate) * (1 - Math.exp(-H.turnEase * dt));
       this.yaw = wrapYaw(this.yaw + this.yawRate * dt);
 
-      // the velocity along the heading is the pilot's, and across it only drifts away
+      // the velocity along the heading is the pilot's, and across it drifts away, to the slide asked for if there is one
       const cos = Math.cos(this.yaw);
       const sin = Math.sin(this.yaw);
       let vf = this.vx * cos + this.vy * sin;
@@ -296,7 +302,8 @@ export class Helicopter {
       if (forward > 0) vf = moveToward(vf, forward * H.maxSpeed, H.accel * dt);
       else if (forward < 0) vf = moveToward(vf, forward * H.backSpeed, H.accel * dt);
       else vf *= Math.exp(-H.drag * dt);
-      vs *= Math.exp(-H.sideDrag * dt);
+      const slide = strafe * H.slideSpeed;
+      vs = slide + (vs - slide) * Math.exp(-H.sideDrag * dt);
       this.vx = vf * cos - vs * sin;
       this.vy = vf * sin + vs * cos;
       // a hard turn at full speed swings the heading under the velocity, and must never add to it
@@ -348,7 +355,8 @@ export class Helicopter {
     if (!grounded) {
       const banking = Math.min(1, this.speed / (0.5 * H.maxSpeed));
       this.pitch += (H.maxPitch * forward - this.pitch) * tiltK;
-      this.roll += (-H.maxRoll * (this.yawRate / H.turnRate) * banking - this.roll) * tiltK;
+      const bank = -H.maxRoll * (this.yawRate / H.turnRate) * banking - H.slideRoll * strafe;
+      this.roll += (clamp(bank, -H.maxRoll, H.maxRoll) - this.roll) * tiltK;
     }
   }
 

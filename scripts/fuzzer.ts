@@ -1,7 +1,7 @@
 /**
  * The game played by a monkey: the real game, without the picture, driven
  * at random and made to do at random everything a player can make happen —
- * flying about, letting go to hang where it is, coming down by the lift held down, tapping the lift,
+ * flying about, sliding, letting go to hang where it is, coming down by the lift held down, tapping the lift,
  * climbing to the ceiling, landing, being somewhere
  * else, taking off from a pad, flying out to the edge of the world, up at a
  * hill, down onto a pad and low over a wood, bowing its trees, onto the
@@ -407,6 +407,17 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         FIRES.find((f) => going?.kind === 'fire' && f.id === going.fire) ?? FIRES[Math.floor(random() * FIRES.length)]
       );
     };
+    /**
+     * Put at (x, y, z) to go at something solid along `way`: mostly flown at it, fast or slow, and now and then slid at
+     * it side on, for longer, since a slide is the slower, as a player edging up to a tower does.
+     */
+    const goAt = (x: number, y: number, z: number, way: number, lift: number): void => {
+      const side = random() < 0.25 ? (random() < 0.5 ? 1 : -1) : 0;
+      heli.place(x, y, z, way + between(-0.4, 0.4) - (side * Math.PI) / 2);
+      if (side === 0) controls = { forward: between(0.3, 1), turn: between(-0.2, 0.2), lift };
+      else controls = { forward: 0, turn: 0, lift, strafe: side * between(0.5, 1) };
+      hold.busy = Math.floor(side === 0 ? between(60, 180) : between(180, 400));
+    };
     /** Lined up on the ring or the opening wanted. */
     const lineUp = (): boolean => lineUpOn(game.mission.current);
     /** Everything a player can make happen, each as often as it is weighted. */
@@ -420,6 +431,8 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
             forward: r < 0.7 ? 1 : r < 0.85 ? -1 : 0,
             turn: between(-1, 1),
             lift: Math.floor(random() * 3) - 1,
+            // and often a slide with it, by a key held, either way or neither
+            strafe: Math.floor(random() * 3) - 1,
           };
           hold.busy = Math.floor(between(20, 120));
         },
@@ -558,6 +571,19 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         },
       },
       {
+        name: 'pad fly',
+        weight: 3,
+        go() {
+          // both sticks and the triggers of a gamepad, each anywhere or let go of: the only hand that has every control at
+          // once and none of them all or nothing; held where they are, or wandering as thumbs do. The left stick's corners
+          // are in it, which a round one stops short of and only the keys get to
+          const push = () => (random() < 0.3 ? 0 : between(-1, 1));
+          controls = { forward: push(), turn: push(), lift: push(), strafe: push() };
+          hold.wander = random() < 0.5;
+          hold.busy = Math.floor(between(60, 300));
+        },
+      },
+      {
         name: 'wanted pad',
         places: true,
         weight: 5,
@@ -579,14 +605,8 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
           const away = between(12, 40);
           const x = ring.x + Math.cos(round) * away,
             y = ring.y + Math.sin(round) * away;
-          heli.place(
-            x,
-            y,
-            ring.z - HELICOPTER.size.middle + between(-ring.opening, ring.opening),
-            round + Math.PI + between(-0.4, 0.4),
-          );
-          controls = { forward: between(0.3, 1), turn: between(-0.2, 0.2), lift: HOVER_LIFT };
-          hold.busy = Math.floor(between(60, 180));
+          const z = ring.z - HELICOPTER.size.middle + between(-ring.opening, ring.opening);
+          goAt(x, y, z, round + Math.PI, HOVER_LIFT);
         },
       },
       {
@@ -660,18 +680,13 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
           const block = blocks[Math.floor(random() * blocks.length)];
           const round = between(-Math.PI, Math.PI);
           const away = Math.max(block.length, block.width) / 2 + between(8, 30);
-          heli.place(
+          goAt(
             block.x + Math.cos(round) * away,
             block.y + Math.sin(round) * away,
             between(block.z - 6, block.z + block.height + 4) - HELICOPTER.size.middle,
-            round + Math.PI + between(-0.4, 0.4),
+            round + Math.PI,
+            between(HOVER_LIFT - 0.3, HOVER_LIFT + 0.3),
           );
-          controls = {
-            forward: between(0.3, 1),
-            turn: between(-0.2, 0.2),
-            lift: between(HOVER_LIFT - 0.3, HOVER_LIFT + 0.3),
-          };
-          hold.busy = Math.floor(between(60, 180));
         },
       },
       {
@@ -937,6 +952,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       did(chosen.name);
     };
 
+    let wasSliding = false;
     for (frame = 1; frame <= frames; frame++) {
       if (hold.busy > 0) hold.busy--;
       else {
@@ -951,6 +967,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         controls.forward = drift(controls.forward);
         controls.turn = drift(controls.turn);
         controls.lift = drift(controls.lift);
+        if (controls.strafe !== undefined) controls.strafe = drift(controls.strafe);
       }
       if (hold.tap.every > 0) controls.lift = frame % hold.tap.every < hold.tap.on ? 1 : 0;
       const wasLanded = landed();
@@ -969,6 +986,17 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         count(happened, block ? 'knocked off a structure' : 'knocked off a ring');
         if (block && restingOnTop()) count(happened, 'rested on a structure');
       }
+      // sliding as it was asked to, at half of the most or better, across the way it faces, and not turning, since a
+      // hard turn at speed goes across it further than any slide
+      const across = -heli.vx * Math.sin(heli.yaw) + heli.vy * Math.cos(heli.yaw);
+      const sliding =
+        !landed() &&
+        across * (controls.strafe ?? 0) > 0 &&
+        Math.abs(across) > HELICOPTER.slideSpeed / 2 &&
+        Math.abs(controls.turn) < 0.1 &&
+        Math.abs(heli.yawRate) < 0.1;
+      if (sliding && !wasSliding) count(happened, 'slid');
+      wasSliding = sliding;
       if (wasSwaying === 0 && game.sway.count > 0) count(happened, 'trees swayed');
       if (wasSwaying > 0 && game.sway.count === 0) count(happened, 'trees settled');
       if (wasLanded && !landed()) count(happened, 'took off');

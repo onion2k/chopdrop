@@ -52,7 +52,7 @@ const TOLERANCE = { maxDiffPixels: 0, threshold: 0.02 };
 /**
  * Two corners put away: the one that counts the milliseconds a frame takes is different every run, and the line that
  * names the keys says nothing about the look. It was in nearly fifty pictures taken at a desk, and a word changed in it
- * moved them all.
+ * moved them all; it has two of its own (`help.png` and `help-pad.png`).
  */
 async function hideStats(page: Page) {
   for (const corner of ['#stats', '#help'])
@@ -1095,6 +1095,30 @@ test.describe('what it looks like', () => {
     expect([now.badge, now.bucket.full, now.mission.level]).toEqual(['full', true, 'west-lake-fire']);
     await expect(page.locator('#hud .goal')).toHaveText('Fly over the flames to drop · 10 burning');
     await expect(page.locator('#view')).toHaveScreenshot('fire-going.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('the line that names the controls: the keys, and a gamepad’s once one is flown by', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => window.game!.step(1));
+    const help = page.locator('#help');
+    // over the page's own dark and not the island, so that nothing of the land is in it
+    await page.locator('#stage').evaluate((el: HTMLElement) => (el.style.visibility = 'hidden'));
+    await expect(help).toHaveScreenshot('help.png', TOLERANCE);
+    await page.evaluate(() => {
+      const pad = {
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, -1, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
+      navigator.getGamepads = () => [pad as unknown as Gamepad, null, null, null];
+      dispatchEvent(new Event('gamepadconnected'));
+      window.game!.step(1);
+    });
+    await expect(help).toHaveScreenshot('help-pad.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
 

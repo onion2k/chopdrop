@@ -10,8 +10,9 @@ import { SLOW, sweep } from './slow';
 
 describe('the fuzzer', () => {
   it('plays a seed through without breaking a rule, and does everything a player can', () => {
-    // long enough to try every action once, which the run's first, a seed's own level, makes room for
-    const r = fuzz(1, 6000);
+    // long enough to try every action once, which the run's first, a seed's own level, makes room for: of the first twelve
+    // seeds the slowest has tried them all by 10,000 frames
+    const r = fuzz(1, 12_000);
     expect(r.failure, JSON.stringify(r.failure)).toBe(null);
     for (const action of [
       'fly',
@@ -26,6 +27,7 @@ describe('the fuzzer', () => {
       'pad landing',
       'forest run',
       'touch fly',
+      'pad fly',
       'wanted pad',
       'to a start',
       'show the way',
@@ -52,6 +54,7 @@ describe('the fuzzer', () => {
     for (let seed = 1; seed <= 12; seed++) for (const key of Object.keys(fuzz(seed, 5000).happened)) seen.add(key);
     for (const happening of [
       'took off',
+      'slid',
       'landed',
       'met rising land',
       'reached the ceiling',

@@ -61,9 +61,11 @@ the first commit keeps it as the model to copy from.
 
 ## How it is played
 
-**W** and **S** fly forward and back, **A** and **D** turn, **Space** climbs
-and **Shift** comes down fast; the arrows do what W A S D do. Let go of
-both and it hangs where it is. Coming down, it eases over the last few
+**W** and **S** fly forward and back, **A** and **D** turn, **Q** and **E**
+slide left and right without turning, **Space** climbs and **Shift** comes
+down fast; the arrows do what W A S D do. A tap of a turn or a slide is a
+nudge, and held a moment it is all of it. Let go of everything and it hangs
+where it is. Coming down, it eases over the last few
 metres and settles onto the ground. It starts landed on the home
 pad, climbs to a ceiling of 220, above every peak, and sets down on
 whatever land is under it: a pad, a field, or a hillside that rises to meet
@@ -75,6 +77,11 @@ up wherever the thumb lands, flies forward and back and turns; a lever under
 the right, slid anywhere on that side, climbs above the middle, holds the
 height at its stop in the middle, and comes down below it, faster the further
 it is slid, and stays where it is left. A key pressed goes back to the keys.
+
+With a gamepad, the left stick flies and turns, the right slides, the
+triggers climb and come down, and A or B (cross or circle) puts the bucket
+out and takes it in. It takes over when it is used, and a key or a finger takes back. The
+panel is still worked by a key, a click or a tap.
 
 ## What is here
 
@@ -115,8 +122,12 @@ is fixed, and no baseline is moved to make it green.
     src/autopilot.ts   a careful pilot that flies the level, which the gates play the game by
     src/helicopter.ts  the player's machine: how it flies over the ground, and its size
     src/main.ts        the page: the frame drawn
-    src/input.ts       the keyboard or touch, whichever was used last, as the helicopter's controls
+    src/input.ts       the keyboard, touch or a gamepad, whichever was used last, as the helicopter's controls
+    src/keys.ts        a key as a stick: on over a moment, off sooner, so a tap is a nudge
     src/touch.ts       the touch stick and lever: fingers in, controls out
+    src/pad.ts         a gamepad's sticks, triggers and buttons: the browser's list in, controls out
+    src/stick.ts       a thumb's push made gentle near the middle, on the glass and on a gamepad
+    src/clock.ts       how many steps a frame is taken in, so a slow one is not one long stride
     src/touch-view.ts  the touch controls as the page draws and feeds them
     src/chase.ts       the camera that follows it, above the ground and the treetops, and off the bridge and the towers
     src/canopy.ts      the crowns over a point: the camera keeps out of them as they lean, the autopilot over them

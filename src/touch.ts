@@ -7,6 +7,7 @@
  * the page, so it is tried headless. Without it a phone can only watch.
  */
 import { HOVER_LIFT, type Controls } from './helicopter';
+import { soften } from './stick';
 
 /** How the stick and the lever answer. Sizes are CSS pixels. */
 export const TOUCH = {
@@ -116,15 +117,16 @@ export class TouchControls {
     this.version++;
   }
 
-  /** The controls as the thumbs have them, written into `out`, which is returned. */
+  /** The controls as the thumbs have them, written into `out`, which is returned. There is no slide on the glass. */
   read(out: Controls): Controls {
     const { knobX, knobY } = this.stick;
     const push = Math.hypot(knobX, knobY) / TOUCH.reach;
-    // beyond the dead zone the push runs from nothing to one, along the way the knob is pushed
+    // beyond the dead zone the push runs from nothing to one, along the way the knob is pushed, the turn gentler near the middle
     const scale = push <= TOUCH.dead ? 0 : (push - TOUCH.dead) / (1 - TOUCH.dead) / (push * TOUCH.reach);
     out.forward = -knobY * scale || 0;
-    out.turn = -knobX * scale || 0;
+    out.turn = soften(-knobX * scale) || 0;
     out.lift = this.lever;
+    out.strafe = 0;
     return out;
   }
 

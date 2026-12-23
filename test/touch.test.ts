@@ -19,7 +19,7 @@ function touch(width = W, height = H, travel = TRAVEL) {
   t.layout(width, height, travel);
   return t;
 }
-const read = (t: TouchControls): Controls => t.read({ forward: 9, turn: 9, lift: 9 });
+const read = (t: TouchControls): Controls => t.read({ forward: 9, turn: 9, lift: 9, strafe: 9 });
 
 /** A stick put down at a point well inside its side, and pushed by (dx, dy). */
 function pushed(dx: number, dy: number) {
@@ -43,7 +43,26 @@ describe('the stick', () => {
     expect(half.forward).toBeCloseTo(0.5, 9);
     const diagonal = pushed(reach * 0.6, -reach * 0.6);
     expect(Math.hypot(diagonal.forward, diagonal.turn)).toBeLessThanOrEqual(1 + 1e-9);
-    expect(diagonal.forward).toBeCloseTo(-diagonal.turn, 9);
+  });
+
+  it('flies and turns at once, pushed into a corner: as far each way, and the turn the gentler of the two', () => {
+    const corner = pushed(-reach, -reach);
+    expect(corner.forward).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(corner.turn).toBeCloseTo(0.566, 3);
+  });
+
+  it('turns gently near the middle and all the way at its reach, where flying is in proportion', () => {
+    const at = (push: number) => pushed(-reach * (dead + (1 - dead) * push), 0).turn;
+    expect(at(0.25)).toBeLessThan(0.2);
+    expect(at(0.5)).toBeLessThan(0.4);
+    expect(at(1)).toBe(1);
+    for (let push = 0.1; push < 0.95; push += 0.1) expect(at(push)).toBeLessThan(at(push + 0.1));
+    // the same either way
+    expect(pushed(reach * 0.6, 0).turn).toBeCloseTo(-pushed(-reach * 0.6, 0).turn, 12);
+  });
+
+  it('has no slide in it, whatever was in what it is read into', () => {
+    expect(pushed(-reach, 0).strafe).toBe(0);
   });
 
   it('holds its knob to its ring, however far the thumb goes', () => {
@@ -172,7 +191,7 @@ describe('two thumbs, and more fingers', () => {
     t.down(2, 330, 700);
     t.move(1, 120, 600 - reach);
     t.move(2, 330, 700 - TRAVEL / 2);
-    expect(read(t)).toEqual({ forward: 1, turn: 0, lift: 1 });
+    expect(read(t)).toEqual({ forward: 1, turn: 0, lift: 1, strafe: 0 });
   });
 
   it('pays no heed to a third finger, nor a second on the same side', () => {
@@ -185,7 +204,7 @@ describe('two thumbs, and more fingers', () => {
     t.move(4, 300, 900);
     t.up(3);
     t.up(4);
-    expect(read(t)).toEqual({ forward: 0, turn: 0, lift: 0 });
+    expect(read(t)).toEqual({ forward: 0, turn: 0, lift: 0, strafe: 0 });
     // and the first two still answer
     t.move(1, 120 - reach, 600);
     expect(read(t).turn).toBe(1);
@@ -198,11 +217,11 @@ describe('two thumbs, and more fingers', () => {
     t.move(1, 120, 600 - reach);
     t.move(2, 330, 700 - TRAVEL / 4);
     t.release();
-    expect(read(t)).toEqual({ forward: 0, turn: 0, lift: 0.5 });
+    expect(read(t)).toEqual({ forward: 0, turn: 0, lift: 0.5, strafe: 0 });
     // a finger that was let go of answers no more
     t.move(1, 120, 600 + reach);
     t.move(2, 330, 700);
-    expect(read(t)).toEqual({ forward: 0, turn: 0, lift: 0.5 });
+    expect(read(t)).toEqual({ forward: 0, turn: 0, lift: 0.5, strafe: 0 });
   });
 });
 

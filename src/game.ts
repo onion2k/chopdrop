@@ -97,7 +97,7 @@ export type BoardState = WinchState;
 /** How far back from its first opening a helicopter put at a level's start hovers, on the opening's axis. */
 export const START_BACK = 30;
 
-/** How little of a pour is left to be the end of it: a hair, since a pour is not a whole number of steps of any size. */
+/** How little of a pour is left to be the end of it: a hair, which rounding can leave of one that is a whole number of steps. */
 const POUR_END = 1e-9;
 
 export interface GameOptions {
@@ -615,7 +615,6 @@ export class Game {
     }
     for (const fire of this.fires) this.pouredOut += fire.douse(h.x, h.y);
     this.pour -= dt;
-    // a step is a sixtieth of a second and a pour is not a whole number of them, so a hair under nothing is the end
     if (this.pour > POUR_END) return;
     this.pour = 0;
     this.events.doused?.(this.pouringOn, this.pouredOut);
