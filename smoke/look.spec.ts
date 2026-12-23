@@ -10,6 +10,10 @@
  * another one will draw them a little differently, so the pictures are not
  * worth arguing with from elsewhere.
  *
+ * The pictures of the page's own things, the panel, the toasts and the touch
+ * controls, are taken over one flat colour in place of the island
+ * (`plainCanvas`), so that they move when those do and not with every tree.
+ *
  *   npm run look               the scenes against the pictures
  *   npm run look:update        the pictures written again, after a change meant to alter them
  *
@@ -52,6 +56,19 @@ const TOLERANCE = { maxDiffPixels: 0, threshold: 0.02 };
 /** The corner that counts the milliseconds a frame takes is different every run, and says nothing about the look. */
 async function hideStats(page: Page) {
   await page.locator('#stats').evaluate((el: HTMLElement) => (el.hidden = true));
+}
+
+/** The colour behind the panel, the toasts and the touch controls in their pictures: near the meadow's green, which they are mostly seen over, and light enough that what they let through shows. */
+const PLAIN = '#6aa84f';
+
+/**
+ * The island taken from behind the page, and `PLAIN` put there. The canvas is only made clear, so the game goes on
+ * being drawn and everything over it is laid out as a player sees it. What these pictures no longer hold is the blur
+ * behind the panel and a toast, which one flat colour cannot show.
+ */
+async function plainCanvas(page: Page) {
+  await page.locator('#stage').evaluate((el: HTMLElement, colour) => (el.style.background = colour), PLAIN);
+  await page.locator('#view').evaluate((el: HTMLElement) => (el.style.opacity = '0'));
 }
 
 /**
@@ -196,24 +213,17 @@ const openingOf = (id: string) => COLLECTIBLES.find((c) => c.id === id)!.opening
 /** The structures a picture of the collected look has collected: a pair, a bridge and a pair, as the mock showed them. */
 const SOME = { best: {}, collected: ['shoulder-towers', 'gorge-bridge', 'lakeside-towers'] };
 
-/**
- * The towers `id` flown through from 25 short of their opening by the controls, until they are collected, the toast up;
- * and the camera then parked over them, `radius` away, so the collar that has just gone on is in the picture with the
- * toast, which the chase camera, with the helicopter between the towers, does not show.
- */
-async function collecting(page: Page, id: string, radius = 140) {
-  const gate = openingOf(id);
-  await before(page, gate, 25);
+/** The towers `id` flown through from 25 short of their opening by the controls, until they are collected, the toast up. */
+async function collecting(page: Page, id: string) {
+  await before(page, openingOf(id), 25);
   await page.evaluate(
-    ([id, hover, x, y, radius]) => {
+    ([id, hover]) => {
       const g = window.game!;
       g.fly(1, 0, hover);
       for (let f = 0; f < 300 && !g.state().collected.includes(id); f += 5) g.step(5);
       g.release();
-      g.look(x, y, { azimuth: -2.3, polar: 1.1, radius });
-      g.step(1);
     },
-    [id, HOVER_LIFT, gate.x, gate.y, radius] as const,
+    [id, HOVER_LIFT] as const,
   );
   await expect(page.locator('#hud .toast h2')).toHaveText('Collected');
 }
@@ -261,19 +271,17 @@ async function hoverBy(page: Page, p: { x: number; y: number }, back: number, up
   );
 }
 
-/** The helicopter let down on the ground 6 m from a package, by the lift held down, and the camera parked over the place. */
-async function findingPackage(page: Page, p: { x: number; y: number }, radius = 50) {
+/** The helicopter let down on the ground 6 m from a package, by the lift held down, the toast up. */
+async function findingPackage(page: Page, p: { x: number; y: number }) {
   await page.evaluate(
-    ([x, y, radius]) => {
+    ([x, y]) => {
       const g = window.game!;
       g.teleport(x - 6, y, 8, 0);
       g.fly(0, 0, -1);
       for (let f = 0; f < 300 && !g.state().helicopter.landed; f += 5) g.step(5);
       g.release();
-      g.look(x, y, { azimuth: -2.2, polar: 1.0, radius });
-      g.step(1);
     },
-    [p.x, p.y, radius] as const,
+    [p.x, p.y] as const,
   );
   await expect(page.locator('#hud .toast h2')).toHaveText('Package found');
 }
@@ -542,6 +550,7 @@ test.describe('what it looks like', () => {
     await delivered(page);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state().toast))!).toMatch(/^Delivered! 0:\d\d ★ New best$/);
+    await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('toast.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -668,7 +677,7 @@ test.describe('what it looks like', () => {
     expect(problems).toEqual([]);
   });
 
-  test('the panel over the island dimmed: two done, the third going', async ({ page }) => {
+  test('the panel over a plain canvas dimmed: two done, the third going', async ({ page }) => {
     const problems = watch(page);
     await start(page, { seed: 11, paused: true, save: TWO_DONE });
     await page.evaluate(() => {
@@ -678,6 +687,7 @@ test.describe('what it looks like', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#panel')).toBeVisible();
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('panel.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -716,12 +726,13 @@ test.describe('what it looks like', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a structure just collected: the toast over the pair, its collars just on', async ({ page }) => {
+  test('a structure just collected: the toast that says which and how many', async ({ page }) => {
     const problems = watch(page);
     await start(page, { seed: 11, paused: true });
     await collecting(page, 'lakeside-towers');
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).toast).toBe('Collected the lakeside towers · 1 of 7');
+    await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('collected-toast.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -735,6 +746,7 @@ test.describe('what it looks like', () => {
     await page.locator('#panel .sheet').evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(page.locator('#panel .structures h3')).toBeInViewport();
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('panel-structures.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -779,13 +791,14 @@ test.describe('what it looks like', () => {
     expect(problems).toEqual([]);
   });
 
-  test('a package just found: the toast over the clearing, its crate gone', async ({ page }) => {
+  test('a package just found: the toast that says how many', async ({ page }) => {
     const problems = watch(page);
     await start(page, { seed: 11, paused: true });
     await findingPackage(page, INLAND);
     await hideStats(page);
     const found = await page.evaluate(() => window.game!.state());
     expect([found.toast, found.crates]).toEqual(['Package found · 1 of 10', 9]);
+    await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('found-toast.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -799,6 +812,7 @@ test.describe('what it looks like', () => {
     await page.locator('#panel .sheet').evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(page.locator('#panel .packs h3')).toBeInViewport();
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('panel-packages.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -929,6 +943,7 @@ test.describe('what it looks like', () => {
     );
     await hideStats(page);
     await expect(page.locator('#hud .toast h2')).toHaveText('Rescued!');
+    await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('rescue-toast.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1189,6 +1204,7 @@ for (const [name, viewport] of [
       expect(lever, 'the lever at its stop').toBe(HOVER_LIFT);
       await hideStats(page);
       await expect(page.locator('#view')).toBeVisible();
+      await plainCanvas(page);
       await expect(page).toHaveScreenshot(`touch-${name}.png`, TOLERANCE);
       expect(problems).toEqual([]);
     });
@@ -1198,15 +1214,21 @@ for (const [name, viewport] of [
 test.describe('the first level on a phone, upright', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('carrying, and the toast', async ({ page }) => {
+  test('carrying the parcel, its beacon ahead', async ({ page }) => {
     const problems = watch(page);
     await start(page, { seed: 11, paused: true, save: { best: {} } });
     await carrying(page);
     await hideStats(page);
     await expect(page).toHaveScreenshot('level-phone-carrying.png', TOLERANCE);
-    await page.evaluate(() => window.game!.home());
+    expect(problems).toEqual([]);
+  });
+
+  test('delivered: the toast on the phone', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
     await delivered(page);
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page).toHaveScreenshot('toast-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1249,15 +1271,17 @@ test.describe('the first level on a phone, upright', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#panel')).toBeVisible();
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page).toHaveScreenshot('panel-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
 
-  test('collected: the toast on the phone, over the pair with its collars', async ({ page }) => {
+  test('collected: the toast on the phone', async ({ page }) => {
     const problems = watch(page);
     await start(page, { seed: 11, paused: true });
     await collecting(page, 'lakeside-towers');
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page).toHaveScreenshot('collected-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1269,6 +1293,7 @@ test.describe('the first level on a phone, upright', () => {
     await expect(page.locator('#panel')).toBeVisible();
     await page.locator('#panel .sheet').evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page).toHaveScreenshot('panel-structures-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1280,6 +1305,7 @@ test.describe('the first level on a phone, upright', () => {
     await expect(page.locator('#panel')).toBeVisible();
     await page.locator('#panel .sheet').evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await hideStats(page);
+    await plainCanvas(page);
     await expect(page).toHaveScreenshot('panel-packages-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
