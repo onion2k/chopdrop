@@ -7,7 +7,7 @@ import { TREE_GIVE, TREE_KINDS, theIsland } from '../src/arena';
 import type { Canopy, CanopyKind } from '../src/canopy';
 import { DOWNWASH } from '../src/downwash';
 import { Game } from '../src/game';
-import type { Ground } from '../src/helicopter';
+import { HOVER_LIFT, type Ground } from '../src/helicopter';
 import type { Level } from '../src/mission';
 import { TREE_STRIDE } from '../src/island';
 import { treeSize } from '../src/meshes';
@@ -18,6 +18,23 @@ export const DT = 1 / 60;
 
 export function newGame(seed = 1) {
   return { game: new Game({ random: seeded(seed) }) };
+}
+
+/**
+ * Flown straight on, holding its height, until its middle is `past` beyond the opening at (x, y) facing `yaw`, whichever
+ * way it is going through. How long that takes is the flight's to say: tests that flew ninety frames and looked were
+ * tests of how fast it gets going, and one that says nothing happens on the way through passed by never having got
+ * there. So one that has not got there in ten seconds is a failure, and says so.
+ */
+export function flyPast(game: Game, opening: { x: number; y: number; yaw: number }, past = 3): void {
+  const h = game.helicopter;
+  const way = Math.cos(h.yaw - opening.yaw) < 0 ? -1 : 1;
+  const ax = Math.cos(opening.yaw) * way,
+    ay = Math.sin(opening.yaw) * way;
+  const along = () => (h.x - opening.x) * ax + (h.y - opening.y) * ay;
+  for (let f = 0; f < 600 && along() < past; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+  if (along() < past)
+    throw new Error(`flown at the opening for ten seconds, and still ${past - along()} short of past it`);
 }
 
 /** Ground that is level at `height` over a square 200 across, big enough to fly about on and still meet its edge. */

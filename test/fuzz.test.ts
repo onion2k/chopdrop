@@ -1,10 +1,11 @@
 /** The monkey itself: it gets about, and a clean seed is clean. `npm run fuzz` is the long form. */
 import { describe, expect, it } from 'vitest';
-import { beginAtStart, fuzz } from '../scripts/fuzzer';
+import { beginAtStart, framesToCover, fuzz } from '../scripts/fuzzer';
 import { FIRES, LEVELS, RESCUE_SPOTS } from '../src/arena';
 import { Game } from '../src/game';
-import { HOVER_LIFT } from '../src/helicopter';
+import { HELICOPTER, HOVER_LIFT, Helicopter } from '../src/helicopter';
 import { seeded } from '../src/random';
+import { DT, flatGround } from './helpers';
 import { SLOW, sweep } from './slow';
 
 describe('the fuzzer', () => {
@@ -137,6 +138,23 @@ describe('the fuzzer', () => {
     expect(r.failure).toBeNull();
     expect(Object.keys(r.happened).filter((key) => key.startsWith('started '))).toEqual([]);
     expect(Object.keys(fuzz(3, 1, 'ring-trial').happened)).toContain('started ring-trial');
+  });
+
+  it('times a run at an opening by the flight as it is: just long enough to cover it, flown flat out from a hover', () => {
+    const covered = (frames: number) => {
+      const h = new Helicopter(flatGround());
+      h.place(-60, 0, 20, 0);
+      for (let f = 0; f < frames; f++) h.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+      return h.x + 60;
+    };
+    for (const distance of [5, 25, 44, 100]) {
+      const n = framesToCover(distance);
+      expect(covered(n), `${distance}`).toBeGreaterThanOrEqual(distance);
+      expect(covered(n - 1), `${distance}, a frame sooner`).toBeLessThan(distance);
+    }
+    // a flight that never gets there is said so, and not waited on for ever
+    const { maxSpeed } = HELICOPTER;
+    expect(() => framesToCover(maxSpeed * 61)).toThrow(/does not cover/);
   });
 
   it('plays the same way twice from a seed', () => {

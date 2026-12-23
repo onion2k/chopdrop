@@ -8,10 +8,10 @@ import { COLLECTIBLES, LEVELS, type Collectible } from '../src/arena';
 import { Autopilot } from '../src/autopilot';
 import { Collection } from '../src/collection';
 import { Game } from '../src/game';
-import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
+import { HELICOPTER } from '../src/helicopter';
 import { Progress, memoryStore } from '../src/progress';
 import { seeded } from '../src/random';
-import { DT } from './helpers';
+import { DT, flyPast } from './helpers';
 
 const gorge = COLLECTIBLES.find((c) => c.id === 'gorge-bridge')!;
 const towers = COLLECTIBLES.find((c) => c.id === 'shoulder-towers')!;
@@ -24,17 +24,13 @@ function putAt(game: Game, c: Collectible, back: number, across = 0, facing = 0)
   game.helicopter.place(o.x + ax * back - ay * across, o.y + ay * back + ax * across, o.z - middle, o.yaw + facing);
 }
 
-/** Flown straight on from `back` before the opening for `frames` frames, holding its height; what was collected, in order. */
-function flownThrough(game: Game, c: Collectible, from: 'front' | 'behind', frames = 90): string[] {
+/** Flown straight on from 15 before the opening until it is through and past, holding its height; what it has collected by then, in order. */
+function flownThrough(game: Game, c: Collectible, from: 'front' | 'behind'): string[] {
   const sign = from === 'behind' ? -1 : 1;
   putAt(game, c, sign * 15, 0, from === 'behind' ? 0 : Math.PI);
-  const told: string[] = [];
   game.step(DT);
-  for (let f = 0; f < frames; f++) {
-    game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
-    for (const id of game.collection.ids) if (!told.includes(id)) told.push(id);
-  }
-  return told;
+  flyPast(game, c.opening);
+  return [...game.collection.ids];
 }
 
 const newGame = (collected: string[] = []) =>
@@ -96,22 +92,23 @@ describe('the collection', () => {
   it('collects nothing by flying round the structure, or over it', () => {
     const game = newGame();
     const o = towers.opening;
-    // along the opening's axis but wide of it, past the towers' outer faces
-    putAt(game, towers, -15, o.width / 2 + 30);
+    // along the opening's axis but wide of it, past the outer face of the tower on the open side: on the other the hill
+    // comes up to meet it, and sets it down short of the towers
+    putAt(game, towers, -15, -(o.width / 2 + 30));
     game.step(DT);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, o);
     // and along it, but above the opening's top
     putAt(game, towers, -15, 0);
     game.helicopter.place(game.helicopter.x, game.helicopter.y, o.z + o.height + 6, o.yaw);
     game.step(DT);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, o);
     expect(game.collection.count).toBe(0);
     // under the bridge's deck is its opening; over the deck is not
     const d = gorge.opening;
     putAt(game, gorge, -15, 0);
     game.helicopter.place(game.helicopter.x, game.helicopter.y, d.z + d.height + 20, d.yaw);
     game.step(DT);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, d);
     expect(game.collection.has('gorge-bridge')).toBe(false);
   });
 

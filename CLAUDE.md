@@ -25,9 +25,11 @@ helicopter hangs 1.5 m over the surface. The bucket is put out and taken in
 by the player (B, or the badge beside the radar), filled by being let down
 into a lake or the sea, and emptied by itself over a fire; the fires burn
 in flames and smoke drawn by the renderer's particles, blown by a wind that
-gusts and turns once round in six minutes. Every part of the plan
-(`~/.claude/plans/glimmering-shimmying-wigderson.md`) has landed, and there
-is no physics. The template's stub, a sled
+gusts and turns once round in six minutes. The plan the game was first
+built by has all landed, and there is no physics. What is being built now,
+the handling, the look and the wash made better, is in
+`~/.claude/plans/expressive-jumping-waterfall-of-5fc72fa8-7302-45e4-8110-d7c9b8d242c0.md`,
+its milestones ticked as they land. The template's stub, a sled
 shoving balls into a hole, was taken out in the second commit. The first commit, `eda26d8`, has the
 stub and every gate that held it: it is the model to copy from, and
 `git show eda26d8:<path>` reads any of it.
@@ -465,7 +467,8 @@ its `package.json` script, its place in `npm run check` and its unit tests:
 
 ## Definition of done
 
-The house's nine points, in `~/.claude/CLAUDE.md`. Here, they mean: unit
+The nine points of the guardrails kit, under _Definition of done_ in
+`~/projects/guardrails/GUARDRAILS.md`. Here, they mean: unit
 tests in `test/`, a test in `smoke/` through the test API, the perf figures
 before and after in the report and within budget, `measureFrame` in any
 other scene touched, and a picture in `smoke/look.spec.ts`. An action in

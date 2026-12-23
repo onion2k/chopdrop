@@ -97,18 +97,30 @@ test('flies by the keyboard', async ({ page }) => {
   expect(built.y).toBe(home.y);
   expect(built.z, 'on the top of the pad').toBeCloseTo(home.z, 3);
 
-  await page.keyboard.down('Space');
-  await step(60);
-  await page.keyboard.up('Space');
-  const climbed = await state();
-  expect(climbed.height, 'Space climbs').toBeGreaterThan(3);
+  type State = Awaited<ReturnType<typeof state>>;
+  // held until it has done what the key is for, and for no longer than ten seconds: how soon it does is the flight's own
+  // business, and its unit tests'
+  const until = async (done: (now: State) => boolean) => {
+    let now = await state();
+    for (let frames = 0; !done(now) && frames < 600; frames += 5) {
+      await step(5);
+      now = await state();
+    }
+    return now;
+  };
 
+  // high enough that coming down again gets up to the speed it comes down at, before it is eased onto the ground
+  await page.keyboard.down('Space');
+  const climbed = await until((now) => now.height > 20);
+  await page.keyboard.up('Space');
+  expect(climbed.height, 'Space climbs').toBeGreaterThan(20);
+
+  const along = (now: State) =>
+    (now.x - climbed.x) * Math.cos(climbed.yaw) + (now.y - climbed.y) * Math.sin(climbed.yaw);
   await page.keyboard.down('w');
-  await step(60);
+  const flown = await until((now) => along(now) > 5);
   await page.keyboard.up('w');
-  const flown = await state();
-  const along = (flown.x - climbed.x) * Math.cos(climbed.yaw) + (flown.y - climbed.y) * Math.sin(climbed.yaw);
-  expect(along, 'W moves it along its heading').toBeGreaterThan(5);
+  expect(along(flown), 'W moves it along its heading').toBeGreaterThan(5);
 
   await page.keyboard.down('a');
   await step(30);

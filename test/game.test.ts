@@ -10,7 +10,7 @@ import { TREE_STRIDE } from '../src/island';
 import { Progress, memoryStore } from '../src/progress';
 import { DROP, SCOOP } from '../src/water';
 import { seeded } from '../src/random';
-import { DT, newGame } from './helpers';
+import { DT, flyPast, newGame } from './helpers';
 
 const RING_TRIAL = LEVELS.find((l) => l.id === 'ring-trial')!;
 const VALLEY = LEVELS.find((l) => l.id === 'up-the-valley')!;
@@ -191,7 +191,7 @@ describe('the levels in play', () => {
     for (const pad of [3, 7, 2]) sitOn(game, pad, DELIVERY.load + 2);
     const ring = startRing(RING_TRIAL);
     before(game, ring, 12);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, ring);
     // it went through the opening, and began nothing
     const across =
       (game.helicopter.x - ring.x) * Math.cos(ring.yaw) + (game.helicopter.y - ring.y) * Math.sin(ring.yaw);
@@ -204,7 +204,7 @@ describe('the levels in play', () => {
   it('begins the ring trial by that same flight through its start ring when nothing is going', () => {
     const { game, told } = played();
     before(game, startRing(RING_TRIAL), 12);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, startRing(RING_TRIAL));
     expect(game.mission.level?.id).toBe('ring-trial');
     expect(told).toEqual(['started ring-trial', 'passed 1 6']);
   });
@@ -212,7 +212,7 @@ describe('the levels in play', () => {
   it('begins the course by flying between the towers, and tells it through between the towers', () => {
     const { game, told } = played();
     before(game, COURSE.steps[0] as Gate, 14);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, COURSE.steps[0] as Gate);
     expect(game.mission.level?.id).toBe('under-and-between');
     expect(told).toEqual(['started under-and-between', 'through between the towers']);
   });
@@ -222,7 +222,7 @@ describe('the levels in play', () => {
     const ring = startRing(RING_TRIAL);
     const [ax, ay] = [Math.cos(ring.yaw), Math.sin(ring.yaw)];
     game.helicopter.place(ring.x + ax * 12, ring.y + ay * 12, ring.z - HELICOPTER.size.middle, ring.yaw + Math.PI);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, ring);
     expect(told).toEqual([]);
     // at the tube a tube's width to the side, and knocked back
     const side = ring.opening + RING.tube;
@@ -601,7 +601,7 @@ describe('the structures collected, in the game', () => {
   const through = (game: Game, c: Collectible) => {
     before(game, c.opening, 15);
     game.step(DT);
-    for (let f = 0; f < 90; f++) game.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+    flyPast(game, c.opening);
   };
 
   it('tells what was collected, how many are collected now and of how many there are, once each', () => {

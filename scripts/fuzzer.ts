@@ -28,7 +28,7 @@
  */
 import { Game } from '../src/game';
 import { BOARD, WINCH, type Step } from '../src/mission';
-import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, IDLE, type Controls } from '../src/helicopter';
+import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, Helicopter, IDLE, type Controls } from '../src/helicopter';
 import { ChaseCamera } from '../src/chase';
 import { checkCamera, checkInvariants } from '../src/invariants';
 import { TREE_STRIDE } from '../src/island';
@@ -73,6 +73,26 @@ export function beginAtStart(game: Game, id: string): void {
   game.moveToStart(id);
   game.begin(id);
 }
+
+/**
+ * How many frames the helicopter takes to cover `distance` flown flat out from a hover, found by flying one: so a run at
+ * an opening is as long as the flight as it is now needs to be through it, and not as long as it once did.
+ */
+export function framesToCover(distance: number): number {
+  const far = 1e6;
+  const heli = new Helicopter({ bounds: { minX: -far, minY: -far, maxX: far, maxY: far }, heightAt: () => 0 });
+  heli.place(0, 0, 50, 0);
+  let n = 0;
+  for (; heli.x < distance; n++) {
+    if (n > 60 * 60) throw new Error(`the helicopter does not cover ${distance} in a minute, flown flat out`);
+    heli.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+  }
+  return n;
+}
+
+/** The furthest before an opening it is lined up from, and how long a run from there takes to be through it and well on past. */
+const LINED_UP = 25;
+const RUN_THROUGH = framesToCover(LINED_UP + 19);
 
 /**
  * Play `frames` frames of the game at random from `seed`, flying free from home; with the level named `level` begun at
@@ -256,12 +276,12 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     const downOnWantedPad = (): boolean => downOnPad(game.mission.target);
     /**
      * Lined up on `step` if it is a ring or an opening, before it on its axis, at its height and a little off its middle,
-     * and flown at it, as a player who has it right does; whether it was one to line up on. From rest it covers 18 in
-     * a second and a half and 44 in two and a half: through, and on past it.
+     * and flown at it, as a player who has it right does, for as long as it takes to be through and on past it; whether
+     * it was one to line up on.
      */
     const lineUpOn = (step: Step | undefined): boolean => {
       if (step?.kind !== 'ring' && step?.kind !== 'gate') return false;
-      const back = between(10, 25);
+      const back = between(10, LINED_UP);
       const ax = Math.cos(step.yaw),
         ay = Math.sin(step.yaw);
       const [off, up] =
@@ -275,7 +295,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         step.yaw,
       );
       controls = { forward: 1, turn: 0, lift: HOVER_LIFT };
-      hold.busy = 150;
+      hold.busy = RUN_THROUGH;
       hold.at = game.mission.next;
       return true;
     };
@@ -286,7 +306,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     const lineUpOnStructure = (): void => {
       const { opening } = COLLECTIBLES[Math.floor(random() * COLLECTIBLES.length)];
       const side = random() < 0.5 ? 1 : -1;
-      const back = between(10, 25);
+      const back = between(10, LINED_UP);
       const [ax, ay] = [Math.cos(opening.yaw), Math.sin(opening.yaw)];
       const off = between(-opening.width / 6, opening.width / 6);
       const up = between(-opening.height / 8, opening.height / 8);
@@ -297,7 +317,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         opening.yaw + (side > 0 ? Math.PI : 0),
       );
       controls = { forward: 1, turn: 0, lift: HOVER_LIFT };
-      hold.busy = 150;
+      hold.busy = RUN_THROUGH;
     };
     /**
      * Over the person at `spot`, `up` over the ground there and `aside` from them in any direction, hovering as it is
