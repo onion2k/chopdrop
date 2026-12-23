@@ -221,8 +221,9 @@ says why. Look at every picture.
   rig, stepped with the game so the pictures repeat. It is carried along by
   the helicopter's own speed, so that what it eases is the view and not the
   flying: it swings round behind the nose and aims into the turn, falls back
-  with the nose down and closes with it up, and low and slow, with room all
-  round it (`roomRound`), it falls back and aims lower, to show the ground under
+  with the nose down, and with it up falls back and aims lower (`flare`), or the
+  tail it takes down was off the bottom of the screen as it stopped, and low and
+  slow, with room all round it (`roomRound`), it falls back and aims lower, to show the ground under
   the skids and still what is ahead: it is not raised or brought nearer, which
   put the helicopter's own body over that ground, and it takes a climb slowly
   for one, so a height held by taps does not shake the view. It gives the page the lens as well, leaned by a share of

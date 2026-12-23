@@ -10,6 +10,7 @@ import { CHASE, ChaseCamera, fovFor, type Distances, type Followed, type Heights
 import { LEVELS, PACKAGES, STRUCTURES } from '../src/arena';
 import { HELICOPTER, HOVER_LIFT, Helicopter, IDLE, type Controls } from '../src/helicopter';
 import { TREE_STRIDE } from '../src/island';
+import { placeFrame } from '../src/matrix';
 import { helicopterBody, helicopterDark, helicopterGlass, helicopterTrim } from '../src/meshes';
 import type { Game } from '../src/game';
 import type { Gate } from '../src/mission';
@@ -147,7 +148,10 @@ const between = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a
 const facing = (cam: ChaseCamera) => Math.atan2(cam.target[1] - cam.position[1], cam.target[0] - cam.position[0]);
 
 /** Where a point is drawn on a wide screen, right and up from its middle in halves of it, by the renderer's own camera set as the page sets it. */
-function onScreen(cam: ChaseCamera, q: Point): { x: number; y: number } {
+const onScreen = (cam: ChaseCamera, q: Point) => screenOf(cam)(q);
+
+/** The same for any number of points, seen as the camera is now. */
+function screenOf(cam: ChaseCamera): (q: Point) => { x: number; y: number } {
   const lens = new Camera();
   lens.position = cam.position;
   lens.target = cam.target;
@@ -156,8 +160,8 @@ function onScreen(cam: ChaseCamera, q: Point): { x: number; y: number } {
   lens.roll = cam.roll;
   lens.update();
   const m = lens.viewProjection;
-  const at = (row: number) => m[row] * q[0] + m[row + 4] * q[1] + m[row + 8] * q[2] + m[row + 12];
-  return { x: at(0) / at(3), y: at(1) / at(3) };
+  const at = (row: number, q: Point) => m[row] * q[0] + m[row + 4] * q[1] + m[row + 8] * q[2] + m[row + 12];
+  return (q) => ({ x: at(0, q) / at(3, q), y: at(1, q) / at(3, q) });
 }
 
 /** How far up the camera looks, in degrees: less than nothing looking down. */
@@ -297,22 +301,67 @@ describe('how it is flown, shown', () => {
     near(cam.position, settled({ yaw: -Math.PI + 0.05 }).position, 0.1);
   });
 
-  it('falls back as the nose goes down for speed, and closes as it comes up to stop', () => {
+  it('falls back as the nose goes down for speed, and as it comes up to stop', () => {
     const { vx, still } = { vx: 15, still: 0 };
     const at = (how: Partial<Followed>) => behind(settled(how), flown(how));
     expect(at({ vx, pitch: 0.28 })).toBeCloseTo(at({ vx }) + CHASE.surge * 0.28, 9);
-    expect(at({ vx, pitch: -0.28 })).toBeCloseTo(at({ vx }) - CHASE.surge * 0.28, 9);
-    // a tilt that is not moving it yet moves nothing
+    expect(at({ vx, pitch: -0.28 })).toBeCloseTo(at({ vx }) + CHASE.flare * 0.28, 9);
+    // a nose put down that is not moving it yet moves nothing, and one that is up does, since it takes the tail down
     expect(at({ vx: still, pitch: 0.28 })).toBeCloseTo(CHASE.back, 9);
-    // and flown: off from the hover it is left behind a little, and coming to a stop it closes to where it was
+    expect(at({ vx: still, pitch: -0.28 })).toBeCloseTo(CHASE.back + CHASE.flare * 0.28, 9);
+    // and flown: off from the hover it is left behind a little, and once stopped it is where it was
     const { heli, cam, fly } = flying();
     expect(behind(cam, heli)).toBeCloseTo(CHASE.back, 9);
     fly(4, { forward: 1 });
     const cruising = behind(cam, heli);
     expect(cruising).toBeGreaterThan(CHASE.back + 3);
     expect(cruising).toBeLessThan(CHASE.back + 6);
-    fly(1, { forward: -1 });
-    expect(behind(cam, heli)).toBeLessThan(cruising - 2);
+    fly(8, {});
+    expect(behind(cam, heli)).toBeCloseTo(CHASE.back, 1);
+  });
+
+  it.each([
+    [26, -1],
+    [26, 0],
+    [18, -1],
+    [12, -1],
+    [12, 0],
+    [6, -1],
+    [0, -1],
+  ])('keeps the whole tail on a wide screen as it stops from %d, the stick at %d', (from, forward) => {
+    // the nose comes up by as much as 28 degrees to stop it, and takes the tail down: with the camera closing in as well
+    // the tail was off the bottom of the screen for over a second, held back or only let go of
+    const { heli, cam, fly } = flying();
+    for (let n = 0; n < 600 && heli.speed < from - 0.5; n++) fly(DT, { forward: 1 });
+    const { tailRotorAt: hub, tailRotorRadius } = HELICOPTER.size;
+    // every corner of the body behind its middle, and the disc its tail rotor's blades go round in
+    const tail = BODY.flat().filter((q) => q[0] < 0);
+    for (let k = 0; k < 16; k++) {
+      const round = (k * Math.PI) / 8;
+      tail.push([hub[0] + Math.cos(round) * tailRotorRadius, hub[1], hub[2] + Math.sin(round) * tailRotorRadius]);
+    }
+    const frame = new Float32Array(16);
+    let [nose, lowest] = [0, 1];
+    fly(3, { forward }, () => {
+      placeFrame(frame, 0, heli.x, heli.y, heli.z, heli.yaw, heli.pitch, heli.roll);
+      const drawn = screenOf(cam);
+      for (const q of tail) {
+        const at = [0, 1, 2].map((k) => frame[k] * q[0] + frame[4 + k] * q[1] + frame[8 + k] * q[2] + frame[12 + k]);
+        lowest = Math.min(lowest, drawn(at as Point).y);
+      }
+      nose = Math.min(nose, heli.pitch);
+    });
+    expect(nose, 'the nose came up').toBeLessThan(-0.2);
+    expect(lowest).toBeGreaterThan(-1);
+  });
+
+  it('looks down after the tail as the nose comes up, and no further for being low as well', () => {
+    const plain = settled({ vx: 15 }).target[2];
+    const up = settled({ vx: 15, pitch: -0.4 }).target[2];
+    expect(up).toBeCloseTo(plain - CHASE.flareAim * 0.4, 9);
+    expect(settled({ vx: 15, pitch: 0.4 }).target[2], 'the nose down').toBeCloseTo(plain, 9);
+    const low = settled({ height: 2 }).target[2];
+    expect(settled({ height: 2, pitch: -0.1 }).target[2]).toBeCloseTo(low, 9);
   });
 
   it('keeps up at top speed, with no more behind it than it settles at', () => {

@@ -11,9 +11,9 @@
  *
  * It shows how the helicopter is being flown. It swings round behind the
  * nose and looks into the turn, so the player sees where they are going and
- * not where they were; it falls back as the nose goes down for speed and
- * closes as it comes up to stop; low and slow, and on the way down, it looks
- * lower, so the ground under the skids is seen; and it takes a share of the
+ * not where they were; it falls back as the nose goes down for speed, and as
+ * it comes up to stop, which takes the tail down; low and slow, and on the
+ * way down, it looks lower, so the ground under the skids is seen; and it takes a share of the
  * bank on the horizon, and widens at speed, unless it is told to be calm.
  *
  * It is stepped with the game's own steps and nothing else, so the same
@@ -89,10 +89,18 @@ export const CHASE = {
   fast: 24,
   backFast: 3,
   aheadFast: 3,
-  /** How far it falls back for each radian the nose is down, and closes for each it is up, all of it once it is moving so fast. */
+  /** How far it falls back for each radian the nose is down, all of it once it is moving so fast. */
   surge: 6,
   surgeFrom: 1,
   surgeFull: 8,
+  /**
+   * How far it falls back for each radian the nose is up, moving or not, and how much lower it aims. The nose comes up by
+   * as much as 28 degrees to stop it or to back it away, which takes the tail down and off the bottom of a wide screen,
+   * where it was for over a second when the camera closed in instead. Falling back alone would take over 20, which is a
+   * long way off: the two of them keep all of the tail and its rotor in view, from any speed and from a hover.
+   */
+  flare: 12,
+  flareAim: 7,
   /**
    * The share of a climb it is carried up with at once, the rest eased after; how far up it aims, in seconds of it, and
    * the most up and down; and how quickly it takes a climb for one, so that a tap of the lift to hold a height, which is
@@ -126,6 +134,13 @@ export const CHASE = {
   wideEase: 2,
   /** How near the camera draws, its near plane: what is nearer than this is cut away. */
   near: 2,
+  /**
+   * How far it sees. The island is 1,500 across and the sea runs on to the horizon past it, so this is far: the haze has
+   * taken the sea and the sky to one colour well before it, and the end of the world, where the sea's plane is cut, is never
+   * seen as an edge. Raising it to 30,000 with a sea to match was tried, and the shallows, a quarter of a unit over that plane,
+   * were lost in the distance, so it stays.
+   */
+  far: 8000,
   /** The lowest it goes above the ground under it, so it never looks up from under the land. */
   minHeight: 1.5,
   /** How far over the treetops it keeps: more than its near plane, so a crown under it is never cut open. */
@@ -221,14 +236,14 @@ export class ChaseCamera {
     let back = this.backFrom(f);
     p[0] += Math.cos(this.bearing) * back;
     p[1] += Math.sin(this.bearing) * back;
-    t[2] -= this.aimUp();
+    t[2] -= this.aimUp(f);
     this.bearing = f.yaw - wrap(f.yaw - this.bearing) * Math.exp(-C.swing * dt);
     this.climb = ease(this.climb, vz, C.climbEase * dt);
     this.over = ease(this.over, this.overFor(f), C.overEase * dt);
     back = this.backFrom(f);
     p[0] -= Math.cos(this.bearing) * back;
     p[1] -= Math.sin(this.bearing) * back;
-    t[2] += this.aimUp();
+    t[2] += this.aimUp(f);
     this.roll = ease(this.roll, this.rollFor(f), C.horizonEase * dt);
     this.wide = ease(this.wide, this.wideFor(f), C.wideEase * dt);
     this.close(f, C.ease * dt, C.aimEase * dt);
@@ -260,28 +275,30 @@ export class ChaseCamera {
     const ahead = C.ahead + C.aheadFast * smooth(C.slow, C.fast, speedOf(f));
     t[0] = ease(t[0], f.x + Math.cos(aim) * ahead, aimBy);
     t[1] = ease(t[1], f.y + Math.sin(aim) * ahead, aimBy);
-    t[2] = ease(t[2], f.z + C.lookUp + this.aimUp(), aimBy);
+    t[2] = ease(t[2], f.z + C.lookUp + this.aimUp(f), aimBy);
     this.drawIn(f);
     p[2] = Math.max(this.lowestAt(p[0], p[1]), p[2]);
     this.keepInView(f);
   }
 
   /**
-   * How far up or down it aims, over the point it looks at in level flight: up in a climb, and down in a descent or when
-   * low, whichever is the lower and not both, so that it looks no lower the lower it comes, and still sees ahead.
+   * How far up or down it aims, over the point it looks at in level flight: up in a climb, and down in a descent, when
+   * low or with the nose up, whichever is the lowest and not all of them, so that it looks no lower the lower it comes,
+   * and still sees ahead.
    */
-  private aimUp(): number {
+  private aimUp(f: Followed): number {
     const C = CHASE;
     const climb = this.calm ? 0 : clamp(this.climb * C.climbLook, -C.descentMost, C.climbMost);
-    const low = C.overAim * this.over;
+    const low = Math.max(C.overAim * this.over, C.flareAim * -(f.pitch ?? 0));
     return climb > 0 ? climb - low : Math.min(climb, -low);
   }
 
-  /** How far behind `f` it settles: further at speed, with the nose down and when low, and nearer with the nose up. */
+  /** How far behind `f` it settles: further at speed, with the nose down or up, and when low. */
   private backFrom(f: Followed): number {
     const C = CHASE;
     const speed = speedOf(f);
-    const push = C.surge * (f.pitch ?? 0) * smooth(C.surgeFrom, C.surgeFull, speed);
+    const pitch = f.pitch ?? 0;
+    const push = pitch > 0 ? C.surge * pitch * smooth(C.surgeFrom, C.surgeFull, speed) : -C.flare * pitch;
     return C.back + C.backFast * smooth(C.slow, C.fast, speed) + push + C.overBack * this.over;
   }
 
