@@ -9,6 +9,8 @@ import {
   type Controls,
   type Ground,
 } from '../src/helicopter';
+import { placeFrame } from '../src/matrix';
+import { helicopterDark } from '../src/meshes';
 import { RING, type Ring } from '../src/mission';
 import { seeded } from '../src/random';
 import { Solids, type Block } from '../src/solids';
@@ -21,11 +23,40 @@ const TURN = Math.PI * 2;
 /** Level at the sea, which is what most of these are flown over: the island's slopes come after. */
 const FLAT = flatGround();
 
+/** The same with its edge a kilometre off, for what takes room: a turn at speed, or a stop from it. */
+const WIDE: Ground = { ...FLAT, bounds: { minX: -1000, minY: -1000, maxX: 1000, maxY: 1000 } };
+
 /** A helicopter in the air, at the middle of the ground unless told, facing +x so a flight has room. */
 function airborne(x = 0, y = 0, z = 10, yaw = 0) {
   const h = new Helicopter(FLAT);
   h.place(x, y, z, yaw);
   return h;
+}
+
+/** A helicopter flown up to `speed` along +x, with all the room it wants, so that it has the tilt that goes with it. */
+function atSpeed(speed: number, z = 40) {
+  const h = new Helicopter(WIDE);
+  h.place(0, 0, z, 0);
+  const seconds = until(h, level(1, 0), (h) => h.speed >= speed);
+  expect(seconds, `up to ${speed}`).toBeLessThan(10);
+  return h;
+}
+
+/** Flown so until `done`, or for a minute; the seconds it took. */
+function until(h: Helicopter, controls: Controls, done: (h: Helicopter) => boolean, each?: (h: Helicopter) => void) {
+  let frames = 0;
+  for (; frames < 3600 && !done(h); frames++) {
+    h.step(DT, controls);
+    each?.(h);
+  }
+  return frames * DT;
+}
+
+/** How far it slips: the angle between the way it is going and the way it faces, in degrees. */
+function slipOf(h: Helicopter) {
+  const along = h.vx * Math.cos(h.yaw) + h.vy * Math.sin(h.yaw);
+  const across = -h.vx * Math.sin(h.yaw) + h.vy * Math.cos(h.yaw);
+  return (Math.abs(Math.atan2(across, along)) * 180) / Math.PI;
 }
 
 /**
@@ -35,18 +66,9 @@ function airborne(x = 0, y = 0, z = 10, yaw = 0) {
 const level = (forward: number, turn: number): Controls => ({ forward, turn, lift: HOVER_LIFT });
 
 /** Brought down by the lift held down until it lands: how long that took, and how fast it was going as the skids touched. */
-function comeDown(h: Helicopter, limit = 3000) {
-  let frames = 0;
-  let speed = 0;
-  for (let before = h.vz; frames < limit; frames++) {
-    before = h.vz;
-    h.step(DT, { forward: 0, turn: 0, lift: -1 });
-    if (h.landed) {
-      speed = -before;
-      break;
-    }
-  }
-  return { seconds: frames * DT, speed };
+function comeDown(h: Helicopter) {
+  const seconds = until(h, { forward: 0, turn: 0, lift: -1 }, (h) => h.landed);
+  return { seconds, speed: h.touchDown };
 }
 
 /** Fly `seconds` of the stick as given, calling `each` after every frame. */
@@ -68,6 +90,7 @@ describe('the helicopter at rest', () => {
     expect(h.landed).toBe(true);
     expect(h.floor).toBe(0);
     expect(h.rotorSpeed).toBe(H.rotorIdle);
+    expect(h.thrust).toBe(0);
   });
 
   it('starts landed at the start it is given, on the ground there and not at the sea', () => {
@@ -89,17 +112,19 @@ describe('the helicopter at rest', () => {
 });
 
 describe('climbing and landing', () => {
-  it('climbs at the climb speed with lift held', () => {
+  const up: Controls = { forward: 0, turn: 0, lift: 1 };
+  const down: Controls = { forward: 0, turn: 0, lift: -1 };
+
+  it('climbs at the climb speed with lift held, and no faster', () => {
     const h = new Helicopter(FLAT);
-    fly(h, { forward: 0, turn: 0, lift: 1 }, 1);
-    expect(h.vz).toBeCloseTo(H.climbSpeed, 9);
-    expect(h.z).toBeGreaterThan(3);
+    fly(h, up, 3, (h) => expect(h.vz).toBeLessThanOrEqual(H.climbSpeed));
+    expect(h.vz).toBeGreaterThan(H.climbSpeed * 0.99);
     expect(h.landed).toBe(false);
   });
 
   it('reaches the ceiling exactly, and stops there however long lift is held', () => {
     const h = new Helicopter(FLAT);
-    fly(h, { forward: 0, turn: 0, lift: 1 }, 24, (h) => expect(h.z).toBeLessThanOrEqual(H.ceiling));
+    fly(h, up, 24, (h) => expect(h.z).toBeLessThanOrEqual(H.ceiling));
     expect(h.z).toBe(H.ceiling);
     expect(h.vz).toBe(0);
   });
@@ -115,85 +140,92 @@ describe('climbing and landing', () => {
 
   it('holds its height at the ceiling with nothing held, and does not drift off the world on the sea', () => {
     const h = new Helicopter(FLAT);
-    fly(h, { forward: 0, turn: 0, lift: 1 }, 24);
+    fly(h, up, 24);
     expect(h.z).toBe(H.ceiling);
     fly(h, IDLE, 3);
     expect(h.z).toBe(H.ceiling);
   });
 
-  it('lands from thirty metres by Shift within four seconds, and no slower than the old way down', () => {
+  it('lands from thirty metres by Shift in three to four seconds', () => {
     const h = airborne(0, 0, 30);
     const { seconds } = comeDown(h);
     expect(h.landed).toBe(true);
-    // the old way down, a straight 12 m/s with no settle, took 2.9 s from here: the settle may cost under half a second
+    expect(seconds).toBeGreaterThan(3);
     expect(seconds).toBeLessThan(4);
-    expect(seconds).toBeLessThanOrEqual(2.9 + 0.5);
   });
 
-  it('touches down no faster than the landing speed, from any height', () => {
-    for (const z of [3, 5, 12, 30, 100]) {
-      const h = airborne(0, 0, z);
-      const { speed } = comeDown(h);
-      expect(h.landed, `from ${z}`).toBe(true);
-      expect(speed, `from ${z}`).toBeLessThanOrEqual(H.landSpeed + 1e-9);
+  it('touches down at the landing speed and no faster, from any height, and does not hang over the ground', () => {
+    for (const z of [0.5, 3, 5, 12, 30, 100]) {
+      const { speed, seconds } = comeDown(airborne(0, 0, z));
+      expect(speed, `from ${z}`).toBeLessThanOrEqual(H.landSpeed * 1.2);
+      expect(speed, `from ${z}`).toBeGreaterThan(H.landSpeed * 0.7);
+      expect(seconds, `from ${z}`).toBeLessThan(1.5 + z / (0.75 * H.climbSpeed));
     }
   });
 
-  it('is eased over the last of the way down: at full speed above the settle, held to the landing speed within it', () => {
+  it('touches as softly let down gently, as a lever or a trigger does, as with the lift held right down', () => {
+    for (const lift of [-0.1, -0.2, -0.3, -0.4, -0.5, -0.8, -1])
+      for (const z of [0.3, 0.75, 1, 1.76, 3, 5, 10, 30]) {
+        const h = airborne(0, 0, z);
+        until(h, { forward: 0, turn: 0, lift }, (h) => h.landed);
+        expect(h.landed).toBe(true);
+        expect(h.touchDown, `lift ${lift} from ${z}`).toBeLessThanOrEqual(H.landSpeed * 1.2);
+      }
+  });
+
+  it('comes down at the climb speed, and is cushioned over the last of the way: slower the lower it is', () => {
     const h = airborne(0, 0, 100);
     let fastest = 0;
-    fly(h, { forward: 0, turn: 0, lift: -1 }, 20, (h) => {
-      if (h.height > H.settle + 1) fastest = Math.min(fastest, h.vz);
-      if (h.height < 0.2 && !h.landed) expect(h.vz).toBeGreaterThanOrEqual(-H.landSpeed - 1e-9);
-    });
-    expect(fastest).toBe(-H.climbSpeed);
-    expect(h.landed).toBe(true);
+    let last = Infinity;
+    until(
+      h,
+      down,
+      (h) => h.landed,
+      (h) => {
+        fastest = Math.min(fastest, h.vz);
+        if (h.landed || h.height > 6) return;
+        expect(-h.vz, `at ${h.height.toFixed(2)}`).toBeLessThan(last);
+        last = -h.vz;
+      },
+    );
+    expect(fastest).toBeGreaterThanOrEqual(-H.climbSpeed);
+    expect(fastest).toBeLessThan(-0.99 * H.climbSpeed);
+    // half a metre up it is already nearly down to a walk
+    const low = airborne(0, 0, 100);
+    until(low, down, (h) => h.height < 0.5);
+    expect(-low.vz).toBeLessThan(4);
   });
 
-  it('can brake from the climb speed to the landing speed inside the settle', () => {
-    const brake = (H.climbSpeed ** 2 - H.landSpeed ** 2) / (2 * H.climbAccel);
-    expect(brake).toBeLessThan(H.settle);
+  it('has the climb in hand to brake at the cushion', () => {
+    expect(H.cushion).toBeLessThan(H.climbAccel);
   });
 
-  it('is not slowed by the settle above it, nor when a gentler descent is asked for', () => {
-    const h = airborne(0, 0, H.settle + 20);
-    fly(h, { forward: 0, turn: 0, lift: -1 }, 1);
-    expect(h.vz).toBe(-H.climbSpeed);
-    const slow = airborne(0, 0, 2);
-    fly(slow, { forward: 0, turn: 0, lift: -0.1 }, 0.3);
-    expect(slow.vz).toBeCloseTo(-0.1 * H.climbSpeed, 9);
+  it('is not slowed when a gentler descent is asked for than the cushion would hold it to', () => {
+    const h = airborne(0, 0, 4);
+    fly(h, { forward: 0, turn: 0, lift: -0.1 }, 1.2);
+    expect(h.vz).toBeCloseTo(-0.1 * H.climbSpeed, 1);
   });
 
-  it('settles at the floor over a hill and not at the sea', () => {
+  it('is cushioned at the floor over a hill and not at the sea', () => {
     const h = new Helicopter(landscape(() => 40));
     h.place(0, 0, 60, 0);
-    const { speed } = comeDown(h, 600);
+    const { speed } = comeDown(h);
     expect(h.z).toBe(40);
-    expect(speed).toBeLessThanOrEqual(H.landSpeed + 1e-9);
+    expect(speed).toBeLessThanOrEqual(H.landSpeed * 1.2);
   });
 
-  it('comes up and off the ground at the climb speed, the settle in no way holding it', () => {
+  it('let go mid-climb, rises a few metres more as it stops, and never sinks back, then holds exactly', () => {
     const h = new Helicopter(FLAT);
-    fly(h, { forward: 0, turn: 0, lift: 1 }, 1);
-    expect(h.vz).toBe(H.climbSpeed);
-  });
-
-  it('comes down at the climb speed with lift down', () => {
-    const h = airborne(0, 0, 100);
-    fly(h, { forward: 0, turn: 0, lift: -1 }, 2);
-    expect(h.vz).toBe(-H.climbSpeed);
-  });
-
-  it('let go mid-climb, rises no further than the climb takes to stop, then holds', () => {
-    const h = new Helicopter(FLAT);
-    fly(h, { forward: 0, turn: 0, lift: 1 }, 3);
-    expect(h.vz).toBe(H.climbSpeed);
+    fly(h, up, 4);
     const z = h.z;
-    let top = z;
-    fly(h, IDLE, 4, (h) => (top = Math.max(top, h.z)));
-    expect(top - z).toBeLessThanOrEqual(H.climbSpeed ** 2 / (2 * H.climbAccel) + 0.25);
+    let last = z;
+    fly(h, IDLE, 4, (h) => {
+      expect(h.z).toBeGreaterThan(last - 0.001);
+      last = h.z;
+    });
+    expect(h.z - z).toBeGreaterThan(2);
+    expect(h.z - z).toBeLessThan(7);
     expect(h.vz).toBe(0);
-    expect(h.z).toBeCloseTo(top, 9);
   });
 
   it('holds its height exactly at the hover lift, which is the middle of the line', () => {
@@ -206,18 +238,21 @@ describe('climbing and landing', () => {
     // settled at each lift, it climbs or comes down as one straight line says, with no step anywhere in it
     for (const lift of [1, 0.75, 0.5, 0.25, 1e-6, 0, -1e-6, -0.25, -0.5, -1]) {
       const at = airborne(0, 0, 150);
-      fly(at, { forward: 0, turn: 0, lift }, 3);
-      expect(at.vz, `lift ${lift}`).toBeCloseTo(lift * H.climbSpeed, 3);
+      fly(at, { forward: 0, turn: 0, lift }, 4);
+      expect(at.vz, `lift ${lift}`).toBeCloseTo(lift * H.climbSpeed, 2);
     }
   });
 
   it('lands with lift down, and stays on the ground', () => {
     const h = airborne(0, 0, 12);
-    fly(h, { forward: 0, turn: 0, lift: -1 }, 3);
+    comeDown(h);
     expect(h.z).toBe(0);
     expect(h.vz).toBe(0);
     expect(h.landed).toBe(true);
-    fly(h, { forward: 0, turn: 0, lift: -1 }, 1, (h) => expect(h.vz).toBe(0));
+    fly(h, down, 1, (h) => {
+      expect(h.vz).toBe(0);
+      expect(h.landed).toBe(true);
+    });
   });
 
   it('clamps a stick pushed past its range', () => {
@@ -230,42 +265,275 @@ describe('climbing and landing', () => {
   });
 });
 
+describe('lifting off', () => {
+  const up: Controls = { forward: 0, turn: 0, lift: 1 };
+
+  it('waits for the rotor to pull before the skids leave the ground, and not for long', () => {
+    const h = new Helicopter(FLAT);
+    const seconds = until(
+      h,
+      up,
+      (h) => !h.landed,
+      (h) => {
+        if (h.landed) expect([h.z, h.vz]).toEqual([0, 0]);
+      },
+    );
+    expect(seconds).toBeGreaterThan(0.2);
+    expect(seconds).toBeLessThan(0.45);
+    expect(h.thrust).toBeGreaterThanOrEqual(H.liftOff);
+  });
+
+  it('goes up at once with the rotor still pulling from having just come down', () => {
+    const h = airborne(0, 0, 12);
+    h.thrust = 1;
+    comeDown(h);
+    expect(until(h, up, (h) => !h.landed)).toBeLessThan(0.05);
+  });
+
+  it('is a share of its pull, nothing at rest and all of it in the air, and dies away when it is landed and let be', () => {
+    const h = new Helicopter(FLAT);
+    const within = (h: Helicopter) => {
+      expect(h.thrust).toBeGreaterThanOrEqual(0);
+      expect(h.thrust).toBeLessThanOrEqual(1);
+    };
+    fly(h, IDLE, 1, within);
+    expect(h.thrust).toBe(0);
+    fly(h, up, 3, within);
+    expect(h.thrust).toBeGreaterThan(0.99);
+    // held in the air with nothing asked, it is still held up by it
+    fly(h, IDLE, 3, within);
+    expect(h.thrust).toBeGreaterThan(0.99);
+    comeDown(h);
+    fly(h, IDLE, 3, within);
+    expect(h.thrust).toBeLessThan(0.01);
+  });
+
+  it('tapped too short to lift off, stays where it is', () => {
+    const h = new Helicopter(FLAT);
+    fly(h, up, 0.1);
+    fly(h, IDLE, 1, (h) => expect(h.landed).toBe(true));
+    expect(h.z).toBe(0);
+  });
+});
+
+describe('touching down', () => {
+  const down: Controls = { forward: 0, turn: 0, lift: -1 };
+
+  it('says so on the one step it does, with how fast it came down and went across', () => {
+    const h = airborne(-60, 0, 8, 0);
+    h.vx = 20;
+    let times = 0;
+    fly(h, { forward: 1, turn: 0, lift: -1 }, 6, (h) => {
+      if (!h.touched) return;
+      times++;
+      expect(h.landed).toBe(true);
+      expect(h.touchDown).toBeGreaterThan(H.landSpeed * 0.7);
+      expect(h.touchDown).toBeLessThanOrEqual(H.landSpeed * 1.2);
+      expect(h.touchAcross).toBeGreaterThan(8);
+      expect(h.touchAcross).toBeLessThanOrEqual(H.maxSpeed);
+    });
+    expect(times).toBe(1);
+    const straight = airborne(0, 0, 8);
+    comeDown(straight);
+    expect([straight.touched, straight.touchAcross]).toEqual([true, 0]);
+  });
+
+  it('is not said of one at rest on the ground, put there, sliding on it or lifting off it, nor over water', () => {
+    const h = new Helicopter(FLAT);
+    expect(h.touched).toBe(false);
+    fly(h, down, 1, (h) => expect(h.touched).toBe(false));
+    h.vx = 10;
+    fly(h, IDLE, 1, (h) => expect(h.touched).toBe(false));
+    fly(h, { forward: 0, turn: 0, lift: 1 }, 1, (h) => expect(h.touched).toBe(false));
+    comeDown(h);
+    expect(h.touched).toBe(true);
+    h.place(0, 0, 0, 0);
+    expect(h.touched).toBe(false);
+    const wet = new Helicopter({ ...FLAT, surfaceAt: () => 0 });
+    wet.place(0, 0, 10, 0);
+    fly(wet, down, 5, (h) => expect(h.touched).toBe(false));
+  });
+
+  it('is said of land that rises to meet it, with the speed it was going across', () => {
+    const h = new Helicopter(landscape((x) => Math.max(0, x) * 0.8));
+    h.place(-60, 0, 6, 0);
+    until(h, level(1, 0), (h) => h.touched);
+    expect(h.landed).toBe(true);
+    expect(h.touchDown).toBe(0);
+    expect(h.touchAcross).toBeGreaterThan(15);
+  });
+
+  it('at speed, slides on, slowing, and comes to a dead stop', () => {
+    const h = airborne(-60, 0, 4, 0);
+    h.vx = 25;
+    until(h, { forward: 1, turn: 0, lift: -1 }, (h) => h.landed);
+    const from = h.x;
+    let last = h.speed;
+    until(
+      h,
+      IDLE,
+      (h) => h.speed === 0,
+      (h) => {
+        expect(h.speed).toBeLessThan(last);
+        last = h.speed;
+      },
+    );
+    expect(h.x - from).toBeGreaterThan(6);
+    expect(h.x - from).toBeLessThan(18);
+    expect([h.vx, h.vy]).toEqual([0, 0]);
+  });
+});
+
 describe('flying forward and back', () => {
   it('reaches top speed along its heading', () => {
-    const h = airborne(-25, -25, 10, Math.PI / 4);
-    fly(h, level(1, 0), 2.5);
-    expect(h.speed).toBeCloseTo(H.maxSpeed, 6);
-    expect(h.vx).toBeCloseTo(H.maxSpeed * Math.cos(Math.PI / 4), 6);
-    expect(h.vy).toBeCloseTo(H.maxSpeed * Math.sin(Math.PI / 4), 6);
+    const h = airborne(-60, -60, 10, Math.PI / 4);
+    fly(h, level(1, 0), 5);
+    expect(h.speed).toBeGreaterThan(H.maxSpeed * 0.99);
+    expect(h.vx).toBeCloseTo(h.speed * Math.cos(Math.PI / 4), 6);
+    expect(h.vy).toBeCloseTo(h.speed * Math.sin(Math.PI / 4), 6);
     expect(h.yaw).toBeCloseTo(Math.PI / 4, 12);
   });
 
+  it('gathers way as something heavy does: gently at first, and nine tenths of its speed in two to three seconds', () => {
+    const h = airborne(-90);
+    fly(h, level(1, 0), 0.1);
+    expect(h.speed).toBeLessThan(1);
+    const seconds = 0.1 + until(h, level(1, 0), (h) => h.speed >= 0.9 * H.maxSpeed);
+    expect(seconds).toBeGreaterThan(2);
+    expect(seconds).toBeLessThan(3);
+  });
+
+  it('has the weight that was chosen for it, flown on four feels and this one picked, 23 December 2026', () => {
+    // each to a twentieth: near enough for a tidying of the sums, and not for another feel to pass for it
+    const near = (value: number, chosen: number, what: string) => {
+      expect(value, what).toBeGreaterThan(chosen * 0.95);
+      expect(value, what).toBeLessThan(chosen * 1.05);
+    };
+    const flatOut = (seconds = 15) => {
+      const h = new Helicopter(WIDE);
+      h.place(-900, 0, 60, 0);
+      fly(h, level(1, 0), seconds);
+      return h;
+    };
+    const off = airborne(-90);
+    near(
+      until(off, level(1, 0), (h) => h.speed >= 0.9 * H.maxSpeed),
+      2.42,
+      'to nine tenths of its speed, seconds',
+    );
+    for (const [forward, chosen] of [
+      [0, 39.3],
+      [-0.5, 33.5],
+      [-1, 28.8],
+    ]) {
+      const h = flatOut();
+      const { x } = h;
+      until(h, level(forward, 0), (h) => h.vx <= 0.1);
+      near(h.x - x, chosen, `stopped with the stick at ${forward}, metres`);
+    }
+    const turned = flatOut();
+    const { yaw } = turned;
+    near(
+      until(turned, level(1, 1), (h) => h.yaw < yaw - 0.01),
+      4.25,
+      'half way round, seconds',
+    );
+    near(turned.y, 64, 'and how wide, metres');
+  });
+
+  it('let go, coasts a long way and stops dead', () => {
+    const h = atSpeed(0.99 * H.maxSpeed);
+    const { x, y } = h;
+    until(h, IDLE, (h) => h.speed === 0);
+    expect(Math.hypot(h.x - x, h.y - y)).toBeGreaterThan(32);
+    expect(Math.hypot(h.x - x, h.y - y)).toBeLessThan(46);
+    fly(h, IDLE, 2, (h) => expect(h.speed).toBe(0));
+    expect([h.pitch, h.roll].map((a) => Math.abs(a) < 0.002)).toEqual([true, true]);
+  });
+
+  it('held back, always stops sooner and shorter than let go, from any speed', () => {
+    for (const speed of [5, 10, 15, 20, 25]) {
+      const stop = (forward: number) => {
+        const h = atSpeed(speed);
+        const x = h.x;
+        const seconds = until(h, level(forward, 0), (h) => h.vx <= 0.5);
+        return { seconds, far: h.x - x };
+      };
+      const [braked, half, coasted] = [stop(-1), stop(-0.5), stop(0)];
+      expect(braked.far, `from ${speed}`).toBeLessThan(coasted.far);
+      expect(braked.seconds, `from ${speed}`).toBeLessThan(coasted.seconds);
+      // and pulled half back it is between the two, so that a pad or a thumb can brake by as much as it wants
+      expect(half.far, `from ${speed}`).toBeLessThanOrEqual(coasted.far);
+      expect(half.far, `from ${speed}`).toBeGreaterThanOrEqual(braked.far);
+      if (speed === 25) {
+        expect(braked.far).toBeGreaterThan(22);
+        expect(braked.far).toBeLessThan(35);
+      }
+    }
+  });
+
+  it('held back to a stop, stands a moment before it backs, so that a stop is a stop', () => {
+    const h = atSpeed(15);
+    until(h, level(-1, 0), (h) => h.vx < 0.5);
+    let stood = 0;
+    until(
+      h,
+      level(-1, 0),
+      (h) => h.vx < -1,
+      (h) => {
+        if (Math.abs(h.vx) < 0.5) stood += DT;
+      },
+    );
+    expect(stood).toBeGreaterThan(0.3);
+    expect(stood).toBeLessThan(1);
+    // from rest there is no stop to make, and it backs at once
+    const still = airborne();
+    expect(until(still, level(-1, 0), (h) => h.vx < -1)).toBeLessThan(0.7);
+  });
+
+  it('stands afresh each time it is stopped, and not at all for a stand left over from before', () => {
+    const wait = (h: Helicopter) => until(h, level(-1, 0), (h) => h.vx < -0.5);
+    const fresh = wait(airborne());
+    // held back at speed, and then put down somewhere else, or flown on, or landed, before it had stood
+    const placed = atSpeed(10);
+    fly(placed, level(-1, 0), 0.1);
+    placed.place(0, 0, 40, 0);
+    expect(wait(placed), 'put somewhere else').toBeCloseTo(fresh, 6);
+    const again = atSpeed(10);
+    until(again, level(-1, 0), (h) => h.vx <= 0.1);
+    fly(again, level(0, 0), 2);
+    expect(wait(again), 'let go, and held back again').toBeCloseTo(fresh, 1);
+    // the pause itself, from when it has all but stopped to when it goes back: what was chosen, near enough
+    const stopped = atSpeed(10);
+    until(stopped, level(-1, 0), (h) => h.vx < 0.5);
+    const pause = wait(stopped);
+    expect(pause, 'held back all along').toBeGreaterThan(0.45);
+    expect(pause, 'held back all along').toBeLessThan(0.58);
+  });
+
+  it('backing, turns the way it is asked as fast as at the hover, and goes round the bend tail first', () => {
+    for (const way of [1, -1]) {
+      const h = airborne();
+      fly(h, level(-1, 0), 4);
+      fly(h, level(-1, way), 2, (h) => expect(Math.abs(h.yawRate)).toBeLessThan(H.turnRate + 1e-9));
+      expect(h.yawRate * way).toBeGreaterThan(0.95 * H.turnRate);
+      expect(180 - slipOf(h), 'tail first').toBeLessThan(8);
+    }
+  });
+
   it('backs at the back speed, against its heading', () => {
-    const h = airborne(20, 0, 10, 0);
-    fly(h, level(-1, 0), 2);
-    expect(h.vx).toBeCloseTo(-H.backSpeed, 6);
+    const h = airborne(60, 0, 10, 0);
+    fly(h, level(-1, 0), 6);
+    expect(h.vx).toBeLessThan(-0.98 * H.backSpeed);
+    expect(h.vx).toBeGreaterThan(-H.backSpeed * 1.01);
     expect(h.vy).toBeCloseTo(0, 9);
-  });
-
-  it('gets to speed no faster than it accelerates', () => {
-    const h = airborne(0, 0, 10, 0);
-    fly(h, level(1, 0), 0.5);
-    expect(h.speed).toBeCloseTo(H.accel * 0.5, 6);
-  });
-
-  it('halves its speed in about 0.43 seconds with nothing asked', () => {
-    const h = airborne(0, 0, 10, 0);
-    h.vx = H.maxSpeed;
-    fly(h, IDLE, 0.4333);
-    expect(h.speed).toBeGreaterThan(H.maxSpeed * 0.49);
-    expect(h.speed).toBeLessThan(H.maxSpeed * 0.51);
   });
 
   it('lets a drift across its heading die away', () => {
     const h = airborne(0, 0, 10, 0);
     h.vy = 8;
-    fly(h, IDLE, 2);
-    expect(Math.abs(h.vy)).toBeLessThan(0.05);
+    fly(h, IDLE, 5);
+    expect(h.vy).toBe(0);
   });
 
   it('never goes past top speed in a hard turn at full speed', () => {
@@ -277,6 +545,22 @@ describe('flying forward and back', () => {
       fly(h, level(1, turn), 1.5, (h) => expect(h.speed).toBeLessThanOrEqual(H.maxSpeed + 1e-9));
     }
   });
+
+  it('is flown the same however the time is cut', () => {
+    const [whole, halves] = [airborne(-60), airborne(-60)];
+    const flight: [Controls, number][] = [
+      [level(1, 0), 2],
+      [{ forward: 1, turn: 1, lift: 0.5 }, 2],
+      [level(-1, -0.5), 1.5],
+      [{ ...IDLE, lift: -1 }, 1],
+    ];
+    for (const [controls, seconds] of flight) {
+      fly(whole, controls, seconds);
+      for (let f = 0; f < Math.round(seconds * 120); f++) halves.step(1 / 120, controls);
+    }
+    expect(Math.hypot(whole.x - halves.x, whole.y - halves.y)).toBeLessThan(1);
+    expect(Math.abs(whole.z - halves.z)).toBeLessThan(0.3);
+  });
 });
 
 describe('sliding', () => {
@@ -287,7 +571,7 @@ describe('sliding', () => {
     for (const way of [1, -1]) {
       const h = airborne(0, 0, 10, Math.PI / 6);
       // no faster than the most, on the way there or once it is
-      fly(h, across(way), 3, (h) => expect(h.speed).toBeLessThanOrEqual(H.slideSpeed + 1e-9));
+      fly(h, across(way), 5, (h) => expect(h.speed).toBeLessThan(H.slideSpeed * 1.01));
       const left = -h.vx * Math.sin(h.yaw) + h.vy * Math.cos(h.yaw);
       expect(left * way).toBeGreaterThan(H.slideSpeed * 0.99);
       expect(h.vx * Math.cos(h.yaw) + h.vy * Math.sin(h.yaw)).toBeCloseTo(0, 6);
@@ -295,30 +579,65 @@ describe('sliding', () => {
     }
   });
 
-  it('is most of the way to that speed inside a second, and slower for a stick pushed less', () => {
+  it('is most of the way to that speed inside two seconds, and slower for a stick pushed less', () => {
     const h = airborne();
-    // gathering way, and not at it in a stride
+    // it leans first and gathers way after, and is not at it in a stride
     fly(h, across(1), 0.25);
-    expect(h.vy).toBeGreaterThan(H.slideSpeed * 0.4);
-    expect(h.vy).toBeLessThan(H.slideSpeed * 0.6);
-    fly(h, across(1), 0.75);
-    expect(h.vy).toBeGreaterThan(H.slideSpeed * 0.9);
+    expect(h.vy).toBeGreaterThan(0);
+    expect(h.vy).toBeLessThan(H.slideSpeed * 0.3);
+    fly(h, across(1), 1.75);
+    expect(h.vy).toBeGreaterThan(H.slideSpeed * 0.8);
     const half = airborne();
-    fly(half, across(0.5), 3);
-    expect(half.vy).toBeCloseTo(H.slideSpeed / 2, 2);
+    fly(half, across(0.5), 6);
+    expect(half.vy).toBeCloseTo(H.slideSpeed / 2, 1);
   });
 
-  it('slides as it flies forward and as it climbs, and does both as well as it did', () => {
-    const forward = airborne();
-    fly(forward, across(1, 1), 2);
-    // the two share its top speed, so a little is lost of each
-    expect(forward.vx).toBeGreaterThan(H.maxSpeed * 0.9);
-    expect(forward.vy).toBeGreaterThan(H.slideSpeed * 0.8);
-    expect(forward.roll, 'banked into it').toBeLessThan(-0.2);
+  it('slides without turning, whether it goes forward, creeps or backs, from the hover and at speed', () => {
+    for (const forward of [1, 0.5, 0.3, -1])
+      for (const strafe of [1, -0.5])
+        for (const h of [airborne(-80), atSpeed(0.95 * H.maxSpeed)]) {
+          const { yaw } = h;
+          fly(h, across(strafe, forward), 4);
+          expect(h.yaw, `forward ${forward}, slid ${strafe}`).toBeCloseTo(yaw, 9);
+        }
+  });
+
+  it('stops for S as it turns and slides, and backs, and flown forward so is never carried backward', () => {
+    const alongOf = (h: Helicopter) => h.vx * Math.cos(h.yaw) + h.vy * Math.sin(h.yaw);
+    for (const way of [1, -1])
+      for (const [turn, strafe] of [
+        [1, 1],
+        [1, -1],
+        [0.5, 0.5],
+      ]) {
+        for (const h of [atSpeed(0.95 * H.maxSpeed), atSpeed(6)]) {
+          fly(h, across(strafe * way, -1, turn * way), 8);
+          expect(alongOf(h), `held back, turn ${turn}, slid ${strafe}`).toBeLessThan(0.5);
+        }
+        const let_ = atSpeed(0.95 * H.maxSpeed);
+        fly(let_, across(strafe * way, 0, turn * way), 10);
+        expect(Math.abs(alongOf(let_)), `let go, turn ${turn}, slid ${strafe}`).toBeLessThan(2);
+        const on = new Helicopter(WIDE);
+        on.place(0, 0, 40, 0);
+        fly(on, across(strafe * way, 1, turn * way), 8, (h) => expect(alongOf(h)).toBeGreaterThan(-1));
+        expect(alongOf(on), `flown on, turn ${turn}, slid ${strafe}`).toBeGreaterThan(2);
+      }
+  });
+
+  it('slides as it flies forward, half as fast at speed, and as it climbs', () => {
+    const forward = atSpeed(0.95 * H.maxSpeed);
+    let most = 0;
+    fly(forward, across(1, 1), 2, (h) => {
+      most = Math.max(most, -h.vx * Math.sin(h.yaw) + h.vy * Math.cos(h.yaw));
+      expect(h.speed).toBeGreaterThan(H.maxSpeed * 0.9);
+    });
+    expect(most).toBeGreaterThan(H.slideSpeed * 0.4);
+    expect(most).toBeLessThan(H.slideSpeed * 0.6);
+    expect(forward.y).toBeGreaterThan(5);
     const [climbing, only] = [airborne(), airborne()];
-    fly(climbing, { ...across(1), lift: 1 }, 1);
-    fly(only, { ...IDLE, lift: 1 }, 1);
-    expect(climbing.vy).toBeGreaterThan(H.slideSpeed * 0.9);
+    fly(climbing, { ...across(1), lift: 1 }, 2);
+    fly(only, { ...IDLE, lift: 1 }, 2);
+    expect(climbing.vy).toBeGreaterThan(H.slideSpeed * 0.8);
     expect(climbing.z).toBe(only.z);
   });
 
@@ -329,15 +648,13 @@ describe('sliding', () => {
     expect(turning.roll).toBeLessThan(straight.roll - 0.1);
   });
 
-  it('let go, dies away as any drift across its heading does', () => {
-    const [slid, drifting] = [airborne(), airborne()];
-    fly(slid, across(1), 1);
-    drifting.vy = slid.vy;
-    fly(slid, IDLE, 0.5);
-    fly(drifting, IDLE, 0.5);
-    expect(slid.vy).toBe(drifting.vy);
-    fly(slid, IDLE, 2);
-    expect(Math.abs(slid.vy)).toBeLessThan(0.05);
+  it('let go, dies away to nothing, leaning out of it to do it', () => {
+    const h = airborne();
+    fly(h, across(1), 2);
+    let most = 0;
+    fly(h, IDLE, 5, (h) => (most = Math.max(most, h.roll)));
+    expect(most, 'leans against it').toBeGreaterThan(0.1);
+    expect([h.vx, h.vy]).toEqual([0, 0]);
   });
 
   it('left out is none: a flight with no slide in it is the same to the last bit as one that asks for none', () => {
@@ -355,15 +672,15 @@ describe('sliding', () => {
     }
   });
 
-  it('banks into the slide, the left side down going left, and comes level when it is let go', () => {
+  it('banks into the slide as it gets going, the left side down going left, and comes level when it is let go', () => {
     const left = airborne();
-    fly(left, across(1), 1);
+    fly(left, across(1), 0.5);
     expect(left.roll).toBeLessThan(-0.15);
     const right = airborne();
-    fly(right, across(-1), 1);
+    fly(right, across(-1), 0.5);
     expect(right.roll).toBeGreaterThan(0.15);
-    fly(right, IDLE, 2);
-    expect(Math.abs(right.roll)).toBeLessThan(0.001);
+    fly(right, IDLE, 5);
+    expect(Math.abs(right.roll)).toBeLessThan(0.002);
   });
 
   it('never banks past the most nor goes past top speed, slid into a hard turn flat out, nor for a stick past its range', () => {
@@ -379,7 +696,7 @@ describe('sliding', () => {
         expect(Math.abs(h.roll)).toBeLessThanOrEqual(H.maxRoll + 1e-9);
         expect(h.speed).toBeLessThanOrEqual(H.maxSpeed + 1e-9);
       });
-      if (turn === 0) expect(Math.abs(h.vy)).toBeLessThanOrEqual(H.slideSpeed + 1e-9);
+      if (turn === 0) expect(slipOf(h)).toBeLessThan(10);
     }
   });
 
@@ -391,14 +708,14 @@ describe('sliding', () => {
   });
 
   it('stops on the edge of the world slid at it, and over water slides at the hover', () => {
-    const h = airborne(0, 80, 10, 0);
-    fly(h, across(1), 6);
+    const h = airborne(0, 70, 10, 0);
+    fly(h, across(1), 8);
     expect(h.y).toBe(h.bounds.maxY);
     expect(h.vy).toBe(0);
     const { lake } = waterSpots();
     const game = new Game({ random: seeded(1) });
     game.helicopter.placeAbove(lake.x, lake.y, 0, 0);
-    for (let f = 0; f < 60; f++) game.step(DT, across(1));
+    for (let f = 0; f < 90; f++) game.step(DT, across(1));
     expect(game.helicopter.y).toBeGreaterThan(lake.y + 3);
     expect([game.helicopter.landed, game.helicopter.overWater]).toEqual([false, true]);
     expect(game.helicopter.z).toBeCloseTo(lake.level + HOVER_OVER_WATER, 6);
@@ -427,49 +744,312 @@ describe('turning and tilting', () => {
     });
   });
 
-  it('banks the left side down in a left turn while moving, and the right in a right', () => {
-    const left = airborne();
-    fly(left, level(1, 1), 1.5);
-    expect(left.roll).toBeLessThan(-0.1);
-    const right = airborne();
-    fly(right, level(1, -1), 1.5);
-    expect(right.roll).toBeGreaterThan(0.1);
+  it('is turned at speed by its bank, round a bend and not on the spot, slipping hardly at all, the same either way', () => {
+    const turns = [1, -1].map((way) => {
+      const h = atSpeed(0.99 * H.maxSpeed);
+      let slip = 0;
+      let last = h.yaw;
+      let turned = 0;
+      const seconds = until(
+        h,
+        level(1, way),
+        () => Math.abs(turned) >= Math.PI,
+        (h) => {
+          slip = Math.max(slip, slipOf(h));
+          turned += Math.atan2(Math.sin(h.yaw - last), Math.cos(h.yaw - last));
+          last = h.yaw;
+        },
+      );
+      expect(Math.sign(turned)).toBe(way);
+      expect(slip, 'slip').toBeLessThan(5);
+      expect(seconds, 'half a turn').toBeGreaterThan(3);
+      expect(seconds, 'half a turn').toBeLessThan(5);
+      const [bank, radius] = [(-way * h.roll * 180) / Math.PI, h.speed / Math.abs(h.yawRate)];
+      expect(bank).toBeGreaterThan(30);
+      expect(bank).toBeLessThan(42);
+      expect(radius).toBeGreaterThan(20);
+      expect(radius).toBeLessThan(40);
+      // the bend is tightened by going slower, and so it does, but most of the speed is kept
+      expect(h.speed).toBeGreaterThan(0.75 * H.maxSpeed);
+      // rolled out again, it goes the way it faces
+      fly(h, level(1, 0), 2, (h) => expect(slipOf(h)).toBeLessThan(5));
+      expect(Math.abs(h.yawRate)).toBeLessThan(0.05);
+      return { seconds, bank };
+    });
+    expect(turns[0].seconds).toBeCloseTo(turns[1].seconds, 6);
+    expect(turns[0].bank).toBeCloseTo(turns[1].bank, 6);
+  });
+
+  it('answers the stick at once at speed, in a tenth of a second, for all that it must bank to turn', () => {
+    const h = atSpeed(0.99 * H.maxSpeed);
+    fly(h, level(1, 1), 0.1);
+    expect(h.yawRate).toBeGreaterThan(0.05);
+    expect(h.roll).toBeLessThan(-0.05);
+  });
+
+  it('turns tighter the slower it goes', () => {
+    const radius = (forward: number) => {
+      const h = new Helicopter(WIDE);
+      h.place(0, 0, 40, 0);
+      fly(h, level(forward, 0), 6);
+      fly(h, level(forward, 1), 3);
+      return h.speed / h.yawRate;
+    };
+    const [slow, half, fast] = [radius(0.2), radius(0.5), radius(1)];
+    expect(slow).toBeLessThan(half);
+    expect(half).toBeLessThan(fast);
+    expect(slow).toBeLessThan(6);
   });
 
   it('does not bank in a turn when it is not moving', () => {
     const h = airborne();
     fly(h, level(0, 1), 2);
     expect(Math.abs(h.roll)).toBeLessThan(0.01);
+    expect(h.speed).toBe(0);
   });
 
-  it('pitches nose down flying forward and nose up backing, never past the limits', () => {
-    const forward = airborne(-20, 0, 10, 0);
-    fly(forward, level(1, 0), 1.5);
-    expect(forward.pitch).toBeGreaterThan(0.2);
-    const back = airborne(20, 0, 10, 0);
-    fly(back, level(-1, 0), 1.5);
-    expect(back.pitch).toBeLessThan(-0.2);
-    for (const [h, sign] of [
-      [forward, 1],
-      [back, -1],
-    ] as const)
-      fly(h, level(sign, 1), 3, (h) => {
+  it('is pushed by its tilt and nothing else: the tilt is always the one that goes with how its speed is changing', () => {
+    const h = new Helicopter(WIDE);
+    h.place(0, 0, 60, 0);
+    const flight: [number, number, number][] = [
+      [1, 0, 2.5],
+      [1, 1, 2],
+      [1, -1, 2],
+      [0, 0, 1.5],
+      [1, 0.5, 2],
+      [-1, 0, 3],
+      [-1, 0, 2],
+      [0.4, 1, 2],
+      [0, 0, 3],
+    ];
+    let [vx, vy, wrong, hard, turned] = [0, 0, 0, 0, 0];
+    for (const [forward, turn, seconds] of flight)
+      fly(h, level(forward, turn), seconds, (h) => {
+        const [ax, ay] = [(h.vx - vx) / DT, (h.vy - vy) / DT];
+        [vx, vy] = [h.vx, h.vy];
+        const [c, s] = [Math.cos(h.yaw), Math.sin(h.yaw)];
+        const [ahead, left] = [ax * c + ay * s, -ax * s + ay * c];
+        // speeding up hard with the nose up, or slowing hard with it well down, and the same across
+        if (Math.abs(ahead) > 3) {
+          hard++;
+          if (ahead * h.pitch < 0 && !(ahead < 0 && h.pitch < 0.2)) wrong++;
+        }
+        if (Math.abs(left) > 3) {
+          turned++;
+          if (left * h.roll > 0) wrong++;
+        }
+        // and never thrown about: no push past what its rotor could give, tilted as far as it goes, and the air
+        expect(Math.hypot(ax, ay)).toBeLessThan(30);
+      });
+    expect(hard).toBeGreaterThan(200);
+    expect(turned).toBeGreaterThan(200);
+    expect(wrong / (hard + turned)).toBeLessThan(0.01);
+  });
+
+  it('leans hard to get going, and only as much as holds its speed once it has it', () => {
+    const h = airborne(-90);
+    let most = 0;
+    fly(h, level(1, 0), 1.5, (h) => (most = Math.max(most, h.pitch)));
+    expect(most).toBeGreaterThan(0.4);
+    const cruising = atSpeed(0.99 * H.maxSpeed);
+    fly(cruising, level(1, 0), 3);
+    expect(cruising.pitch).toBeGreaterThan(0.1);
+    expect(cruising.pitch).toBeLessThan(most * 0.65);
+    // and the nose comes up to stop
+    let up = 0;
+    fly(cruising, level(-1, 0), 1.5, (h) => (up = Math.min(up, h.pitch)));
+    expect(up).toBeLessThan(-0.3);
+  });
+
+  it('never tilts past its limits, whatever is asked', () => {
+    const random = seeded(3);
+    const h = new Helicopter(WIDE);
+    h.place(0, 0, 60, 0);
+    for (let k = 0; k < 200; k++) {
+      const any = () => random() * 2 - 1;
+      fly(h, { forward: any() * 2, turn: any() * 2, lift: any(), strafe: any() * 2 }, random(), (h) => {
         expect(Math.abs(h.pitch)).toBeLessThanOrEqual(H.maxPitch + 1e-9);
         expect(Math.abs(h.roll)).toBeLessThanOrEqual(H.maxRoll + 1e-9);
       });
+    }
   });
 
   it('comes level again once it has landed', () => {
     const h = airborne(-20, 0, 10, 0);
     fly(h, { forward: 1, turn: 1, lift: 0 }, 1.5);
-    fly(h, { forward: 0, turn: 0, lift: -1 }, 4);
+    comeDown(h);
+    fly(h, IDLE, 2);
     expect(h.landed).toBe(true);
     expect(Math.abs(h.pitch)).toBeLessThan(0.001);
     expect(Math.abs(h.roll)).toBeLessThan(0.001);
   });
 });
 
+describe('tilted near the ground', () => {
+  const metal = helicopterDark();
+  const frame = new Float32Array(16);
+  /** How far the lowest of its skids, as they are drawn, is over ground at `ground`: under nothing, it is in it. */
+  const clearance = (h: Helicopter, ground = 0) => {
+    placeFrame(frame, 0, h.x, h.y, h.z, h.yaw, h.pitch, h.roll);
+    let least = Infinity;
+    for (let k = 0; k < metal.positions.length; k += 3) {
+      const [x, y, z] = [metal.positions[k], metal.positions[k + 1], metal.positions[k + 2]];
+      least = Math.min(least, frame[2] * x + frame[6] * y + frame[10] * z + frame[14] - ground);
+    }
+    return least;
+  };
+
+  it('has its tilt taken off it over the last of the way down, so that its skids never dig in', () => {
+    // brought down every way a player might: flat out, braking, turning hard, slid and thrown about
+    const ways: Controls[] = [
+      { forward: 1, turn: 0, lift: -1 },
+      { forward: -1, turn: 0, lift: -1 },
+      { forward: 1, turn: 1, lift: -1 },
+      { forward: -1, turn: -1, lift: -1, strafe: 1 },
+      { forward: 0, turn: 0, lift: -1, strafe: -1 },
+      { forward: 1, turn: 0.5, lift: -0.4 },
+    ];
+    for (const from of [4, 8, 15, 30])
+      for (const [k, controls] of ways.entries()) {
+        const h = atSpeed(22, from);
+        until(
+          h,
+          controls,
+          (h) => h.landed,
+          (h) => expect(clearance(h), `from ${from}, way ${k}, at ${h.height.toFixed(2)}`).toBeGreaterThan(-0.08),
+        );
+        fly(h, controls, 1, (h) => expect(clearance(h), `from ${from}, way ${k}, landed`).toBeGreaterThan(-0.08));
+      }
+  });
+
+  it('puts a skid no more than a hand into the ground, however it is thrown at it', () => {
+    const random = seeded(5);
+    const way = () => Math.floor(random() * 3) - 1;
+    for (let run = 0; run < 200; run++) {
+      const h = new Helicopter(WIDE);
+      h.place(0, 0, 1 + random() * 15, 0);
+      h.vx = random() * H.maxSpeed;
+      const controls = { forward: way(), turn: way() * random(), lift: 0.3, strafe: way() };
+      fly(h, controls, 0.5 + random());
+      const over = { ...controls, forward: way(), turn: way(), lift: -random() - 0.05 };
+      until(
+        h,
+        over,
+        (h) => h.landed,
+        (h) => expect(clearance(h), `run ${run}`).toBeGreaterThan(-0.12),
+      );
+    }
+  });
+
+  it('lifts off with the stick held hard over without a skid going in', () => {
+    for (const controls of [
+      { forward: 1, turn: 0, lift: 1 },
+      { forward: 1, turn: 1, lift: 1 },
+      { forward: -1, turn: 0, lift: 0.3, strafe: 1 },
+    ]) {
+      const h = new Helicopter(WIDE);
+      fly(h, controls, 3, (h) => expect(clearance(h)).toBeGreaterThan(-0.08));
+      expect(h.landed).toBe(false);
+    }
+  });
+
+  it('has all of its tilt from a few metres up, and at the hover over water most of it', () => {
+    const most = (h: Helicopter) => {
+      let most = 0;
+      fly(h, level(1, 0), 1.5, (h) => (most = Math.max(most, h.pitch)));
+      return most;
+    };
+    const [high, low, inches] = [40, 3, 0.4].map((z) => most(airborne(-90, 0, z)));
+    expect(low).toBeCloseTo(high, 6);
+    expect(inches).toBeLessThan(0.3 * high);
+    const wet = new Helicopter({ ...FLAT, surfaceAt: () => 0 });
+    wet.place(-90, 0, 0, 0);
+    expect(most(wet)).toBeGreaterThan(0.6 * high);
+  });
+
+  it('an inch over the ground still creeps the way it is asked to go, and is not held there', () => {
+    for (const [forward, strafe] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+    ]) {
+      const h = airborne(0, 0, 0.02);
+      fly(h, { forward, turn: 0, lift: HOVER_LIFT, strafe }, 3);
+      expect(h.landed).toBe(false);
+      expect(Math.hypot(h.x, h.y)).toBeGreaterThan(2);
+    }
+  });
+
+  it('is stopped by S as short just over the ground as high up, where its tilt cannot be had', () => {
+    const stop = (z: number, forward: number, speed = 8, strafe = 0) => {
+      const h = new Helicopter(WIDE);
+      h.place(0, 0, z, 0);
+      h.vx = speed;
+      until(h, { ...level(forward, 0), strafe }, (h) => h.vx <= 0.1);
+      expect(h.landed).toBe(false);
+      return h.x;
+    };
+    for (const speed of [4, 8, 12])
+      for (const z of [0.1, 0.25, 0.5, 1, 1.5]) {
+        expect(stop(z, -1, speed), `${z} up at ${speed}`).toBeLessThan(1.2 * stop(40, -1, speed));
+        expect(stop(z, -1, speed), `${z} up at ${speed}, let go`).toBeLessThan(0.95 * stop(z, 0, speed));
+      }
+    // and a drift to the side is stopped so too
+    const drift = (z: number) => {
+      const h = new Helicopter(WIDE);
+      h.place(0, 0, z, 0);
+      h.vy = 6;
+      until(h, level(0, 0), (h) => h.vy <= 0.1);
+      return h.y;
+    };
+    for (const z of [0.1, 0.25, 0.5, 1]) expect(drift(z), `drifting, ${z} up`).toBeLessThan(1.2 * drift(40));
+    // but it does not gather way there any faster for it, with no tilt to do it by
+    const creeping = airborne(-90, 0, 0.25);
+    fly(creeping, level(1, 0), 2);
+    expect(creeping.speed).toBeLessThan(0.4 * H.maxSpeed);
+  });
+
+  it('turned hard at speed just over the ground, turns no harder than the tilt it may have, and still does not skid', () => {
+    const h = new Helicopter(WIDE);
+    h.place(0, 0, 1, 0);
+    h.vx = 20;
+    fly(h, level(1, 1), 3, (h) => expect(slipOf(h)).toBeLessThan(10));
+    expect(h.yaw).toBeGreaterThan(0.3);
+  });
+});
+
 describe('on the ground', () => {
+  it('met by a slope as it climbs and then let go, slides a little way up and stops there, however the time is cut', () => {
+    const gone: number[] = [];
+    for (const rate of [60, 144])
+      for (const degrees of [15, 25, 35]) {
+        const rise = Math.tan((degrees * Math.PI) / 180);
+        // rising from x = 20, and level again 30 on
+        for (const top of [Infinity, 50]) {
+          const ground = landscape((x) => Math.max(0, Math.min(x, top) - 20) * rise);
+          const h = new Helicopter({ ...ground, bounds: WIDE.bounds });
+          h.place(0, 0, 1.5, 0);
+          const step = (controls: Controls, seconds: number) => {
+            for (let f = 0; f < seconds * rate; f++) h.step(1 / rate, controls);
+          };
+          for (let f = 0; f < 10 * rate && !h.landed; f++) h.step(1 / rate, level(1, 0));
+          expect(h.landed).toBe(true);
+          step({ forward: 1, turn: 0, lift: 1 }, 0.4);
+          for (let f = 0; f < 10 * rate && !h.landed; f++) h.step(1 / rate, { forward: 1, turn: 0, lift: 1 });
+          if (!h.landed) continue;
+          const { x } = h;
+          // from the step after it is let go, it is down: what climb it had is over
+          h.step(1 / rate, IDLE);
+          expect(h.vz, `${degrees} degrees at ${rate}, let go`).toBe(0);
+          step(IDLE, 4);
+          expect([h.landed, h.vz, h.speed], `${degrees} degrees at ${rate}`).toEqual([true, 0, 0]);
+          expect(h.x - x, `${degrees} degrees at ${rate}`).toBeLessThan(20);
+          gone.push(h.x - x);
+        }
+      }
+    expect(gone.length).toBeGreaterThan(3);
+  });
+
   it('cannot fly forward or back, or turn', () => {
     const h = new Helicopter(FLAT);
     fly(h, { forward: 1, turn: 1, lift: 0 }, 2);
@@ -480,15 +1060,15 @@ describe('on the ground', () => {
     expect(h.yaw).toBeCloseTo(Math.PI / 2, 12);
   });
 
-  it('slides to a stop when it is moving', () => {
+  it('slides to a dead stop when it is moving', () => {
     const h = new Helicopter(FLAT);
     h.vx = 10;
     h.vy = 4;
     fly(h, IDLE, 0.5);
     expect(h.x).toBeGreaterThan(0);
-    expect(h.speed).toBeLessThan(0.3);
-    fly(h, IDLE, 3);
-    expect(h.speed).toBeLessThan(1e-6);
+    expect(h.speed).toBeLessThan(8);
+    fly(h, IDLE, 1.5);
+    expect(h.speed).toBe(0);
   });
 
   it('stops pushing forward the moment it lands', () => {
@@ -517,7 +1097,7 @@ describe('the edge of the world', () => {
       const north = airborne(0, 0, z, Math.PI / 2);
       const west = airborne(0, 0, z, Math.PI);
       const south = airborne(0, 0, z, -Math.PI / 2);
-      for (const h of [east, north, west, south]) fly(h, level(1, 0), 6);
+      for (const h of [east, north, west, south]) fly(h, level(1, 0), 10);
       expect(east.x).toBe(east.bounds.maxX);
       expect(north.y).toBe(north.bounds.maxY);
       expect(west.x).toBe(west.bounds.minX);
@@ -529,10 +1109,9 @@ describe('the edge of the world', () => {
 
   it('slides along an edge it meets at an angle', () => {
     const h = airborne(new Helicopter(FLAT).bounds.maxX - 0.5, 0, 10, Math.PI / 4);
-    fly(h, level(1, 0), 0.5);
-    expect(h.x).toBe(h.bounds.maxX);
+    until(h, level(1, 0), (h) => h.x === h.bounds.maxX);
     const y = h.y;
-    fly(h, level(1, 0), 0.5);
+    fly(h, level(1, 0), 1);
     expect(h.x).toBe(h.bounds.maxX);
     expect(h.y).toBeGreaterThan(y + 1);
   });
@@ -600,14 +1179,14 @@ describe('on land that is not flat', () => {
   it('is set on land that rises to meet it in the air, and loses its thrust on it', () => {
     const h = new Helicopter(ramp(0.8), { x: 0, y: 0, yaw: 0 });
     h.place(0, 0, 6, 0);
-    fly(h, level(1, 0), 3, (h) => {
+    fly(h, level(1, 0), 4, (h) => {
       expect(h.z).toBeGreaterThanOrEqual(h.floor);
       expect(h.vz).toBeGreaterThanOrEqual(0);
     });
     expect(h.landed).toBe(true);
     expect(h.x).toBeGreaterThan(4);
-    // on the slope with the stick forward it is dragging its skids, and is slowing, not flying up it
-    expect(h.speed).toBeLessThan(H.maxSpeed / 2);
+    // on the slope with the stick forward it is dragging its skids, and has stopped, not flown up it
+    expect(h.speed).toBe(0);
   });
 
   it('flies over a ridge if it climbs, and is never in the ground', () => {
@@ -702,15 +1281,74 @@ describe('the rotor', () => {
   });
 });
 
+describe('knocked off something solid', () => {
+  /** A wall across x = 20, which throws it straight back at half the speed it came. */
+  const wall = {
+    bounce: 0.5,
+    holds: () => false,
+    collide(body: { x: number; vx: number }) {
+      if (body.x <= 20) return false;
+      body.x = 20;
+      body.vx = -0.5 * Math.abs(body.vx);
+      return true;
+    },
+  };
+
+  it('rocks the way it was thrown, and settles', () => {
+    const h = new Helicopter(WIDE, { x: 0, y: 0, yaw: 0 }, wall);
+    h.place(-20, 0, 20, 0);
+    until(h, level(1, 0), (h) => h.vx < 0);
+    const struck = h.pitch;
+    let least = struck;
+    fly(h, IDLE, 0.3, (h) => (least = Math.min(least, h.pitch)));
+    expect(least, 'the nose is thrown up').toBeLessThan(struck - 0.1);
+    fly(h, IDLE, 5);
+    expect(Math.abs(h.pitch)).toBeLessThan(0.002);
+    expect(h.speed).toBe(0);
+  });
+
+  it('rolls the way it was thrown by one at its side, by no more than the most however hard, and not on the ground', () => {
+    /** Going at the wall sideways, its left or its right side to it, at `speed` from `z` up, until it has just been struck. */
+    const struck = (left: boolean, speed: number, z = 20) => {
+      const h = new Helicopter(WIDE, { x: 0, y: 0, yaw: 0 }, wall);
+      h.place(19.9, 0, z, left ? -Math.PI / 2 : Math.PI / 2);
+      h.vx = speed;
+      until(h, IDLE, (h) => h.vx < 0);
+      return h;
+    };
+    // its left side to the wall, it is thrown to its right, and leans that way
+    expect(struck(true, 8).rollRate).toBeGreaterThan(0.5);
+    expect(struck(false, 8).rollRate).toBeLessThan(-0.5);
+    expect(struck(true, H.maxSpeed).rollRate).toBeLessThanOrEqual(H.knockMost + 0.5);
+    const down = struck(true, 5, 0);
+    expect([down.landed, down.rollRate, down.pitchRate]).toEqual([true, 0, 0]);
+  });
+
+  it('is never tilted past its limits by one, however hard', () => {
+    for (const yaw of [0, 0.8, Math.PI / 2]) {
+      const h = new Helicopter(WIDE, { x: 0, y: 0, yaw: 0 }, wall);
+      h.place(15, 0, 20, yaw);
+      h.vx = H.maxSpeed;
+      fly(h, level(1, 0.5), 3, (h) => {
+        expect(Math.abs(h.pitch)).toBeLessThanOrEqual(H.maxPitch + 1e-9);
+        expect(Math.abs(h.roll)).toBeLessThanOrEqual(H.maxRoll + 1e-9);
+      });
+    }
+  });
+});
+
 describe('placing it', () => {
   it('puts it where asked, stopped and level, and leaves the rotor alone', () => {
     const h = airborne(-20, 0, 10, 0);
     fly(h, { forward: 1, turn: 1, lift: 1 }, 1);
-    const rotor = h.rotor;
+    const { rotor, rotorSpeed, thrust } = h;
     h.place(5, 6, 7, 1);
     expect([h.x, h.y, h.z, h.yaw]).toEqual([5, 6, 7, 1]);
     expect([h.vx, h.vy, h.vz, h.yawRate, h.pitch, h.roll]).toEqual([0, 0, 0, 0, 0, 0]);
-    expect(h.rotor).toBe(rotor);
+    expect([h.rotor, h.rotorSpeed, h.thrust]).toEqual([rotor, rotorSpeed, thrust]);
+    // and nothing it was in the middle of goes on: let be, it stays just where it was put
+    fly(h, IDLE, 1);
+    expect([h.x, h.y, h.z, h.yaw, h.pitch, h.roll]).toEqual([5, 6, 7, 1, 0, 0]);
   });
 
   it('keeps it inside the bounds and between the ground and the ceiling', () => {
@@ -759,14 +1397,14 @@ describe('over water', () => {
     for (const from of [20, 60, 200]) {
       const h = new Helicopter(bay());
       h.place(50, 0, from, 0);
-      let touched = Infinity;
-      for (let f = 0; f < 60 * 30 && touched === Infinity; f++) {
+      let reached = Infinity;
+      for (let f = 0; f < 60 * 30 && reached === Infinity; f++) {
         const before = h.vz;
         h.step(DT, { forward: 0, turn: 0, lift: -1 });
-        if (h.z === h.floor) touched = -before;
+        if (h.z === h.floor) reached = -before;
       }
       expect(h.z).toBeCloseTo(HOVER_OVER_WATER, 9);
-      expect(touched, `from ${from}`).toBeLessThanOrEqual(H.landSpeed + 1e-9);
+      expect(reached, `from ${from}`).toBeLessThanOrEqual(H.landSpeed * 1.2);
     }
   });
 
@@ -775,7 +1413,7 @@ describe('over water', () => {
     h.place(50, 0, 20, 0);
     fly(h, { forward: 0, turn: 0, lift: -1 }, 10);
     const yaw = h.yaw;
-    fly(h, { forward: 1, turn: 1, lift: -1 }, 1);
+    fly(h, { forward: 1, turn: 1, lift: -1 }, 1.5);
     expect(h.yaw).not.toBe(yaw);
     expect(h.speed).toBeGreaterThan(5);
     expect(h.z).toBeCloseTo(HOVER_OVER_WATER, 9);

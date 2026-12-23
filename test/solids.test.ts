@@ -41,6 +41,20 @@ describe('the solids', () => {
     }
   });
 
+  it('leave alone a body anywhere on a ring’s axis, whichever way the ring faces, in its middle and well before and past it', () => {
+    const s = solids();
+    for (let k = 0; k < 360; k++) {
+      const ring = { ...RING_AT, x: 91.3, y: -37.7, z: 41.9, yaw: (k * Math.PI) / 180, opening: 10 };
+      s.set([ring]);
+      for (let d = -20; d <= 20; d += 0.37) {
+        const b = body(ring.x + Math.cos(ring.yaw) * d, ring.y + Math.sin(ring.yaw) * d, ring.z, 5, 0, 0);
+        const was = { ...b };
+        expect(s.collide(b), `${d} along, facing ${k}`).toBe(false);
+        expect(b).toEqual(was);
+      }
+    }
+  });
+
   it('push a body out of a tube to just touching it', () => {
     const s = solids();
     // its middle on the tube's top, inside it

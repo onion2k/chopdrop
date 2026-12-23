@@ -8,7 +8,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
 import type { Gate } from '../src/mission';
-import { fingers, finish, leverTravel, start, watch } from './game';
+import { events, fingers, finish, leverTravel, start, watch } from './game';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
 const step = (page: Page, frames: number) => page.evaluate((n) => window.game!.step(n), frames);
@@ -58,7 +58,7 @@ test('the course by the keys: begun between the towers, the bridge gone over and
   await page.keyboard.down('w');
   for (let f = 0; f < 300 && !(await state(page)).mission.level; f += 5) await step(page, 5);
   await page.keyboard.up('w');
-  expect(await page.evaluate(() => window.game!.events())).toEqual([
+  expect(await events(page)).toEqual([
     'started under-and-between',
     'through between the towers',
     'collected shoulder-towers 1 7',
@@ -74,7 +74,7 @@ test('the course by the keys: begun between the towers, the bridge gone over and
   const deck = (await page.evaluate(() => window.game!.content().structures)).find((b) => b.kind === 'deck')!;
   const over = deck.z + deck.height + HELICOPTER.size.rotorRadius + 3 - bridge.z + HELICOPTER.size.middle;
   await before(page, bridge, 20, over);
-  await forward(page, 120);
+  await forward(page, 180);
   expect(await along(page, bridge)).toBeGreaterThan(10);
   expect((await state(page)).mission.next).toBe(1);
   await expect(page.locator('#hud .goal')).toHaveText('Fly under the bridge');
@@ -90,7 +90,7 @@ test('the course by the keys: begun between the towers, the bridge gone over and
   let last = await along(page, bridge);
   let furthest = last;
   let knocked = false;
-  for (let f = 0; f < 120; f += 5) {
+  for (let f = 0; f < 180; f += 5) {
     await step(page, 5);
     const now = await along(page, bridge);
     if (now < last - 0.05) knocked = true;
@@ -105,12 +105,9 @@ test('the course by the keys: begun between the towers, the bridge gone over and
 
   // and under it
   await before(page, bridge, 20);
-  await forward(page, 120);
+  await forward(page, 180);
   // the course collects the gorge bridge on its way, whatever the level is doing; the deck gone over and struck did not
-  expect(await page.evaluate(() => window.game!.events())).toEqual([
-    'through under the bridge',
-    'collected gorge-bridge 2 7',
-  ]);
+  expect(await events(page)).toEqual(['through under the bridge', 'collected gorge-bridge 2 7']);
   expect((await state(page)).collected).toEqual(['shoulder-towers', 'gorge-bridge']);
   await expect(page.locator('#hud .goal')).toHaveText('Fly through ring 1 of 3');
 
@@ -119,7 +116,7 @@ test('the course by the keys: begun between the towers, the bridge gone over and
   const end = await state(page);
   expect([end.screen, end.mission.level]).toEqual(['flying', null]);
   await expect(page.locator('#hud .toast h2')).toHaveText('Course complete!');
-  const told = await page.evaluate(() => window.game!.events());
+  const told = await events(page);
   expect(told.slice(0, 4)).toEqual(['passed 1 3', 'passed 2 3', 'passed 3 3', 'landed 6']);
   expect(told[4]).toMatch(/^finished under-and-between \d+\.\d\d best$/);
   await step(page, 120);
@@ -149,7 +146,7 @@ test.describe('on a phone', () => {
     for (let f = 0; f < 300 && !(await state(page)).mission.level; f += 5) await step(page, 5);
     await hand.up(1);
     await hand.up(2);
-    expect(await page.evaluate(() => window.game!.events())).toEqual([
+    expect(await events(page)).toEqual([
       'started under-and-between',
       'through between the towers',
       'collected shoulder-towers 1 7',

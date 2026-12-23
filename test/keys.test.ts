@@ -112,8 +112,8 @@ describe('a tap of a key', () => {
     return { turned: (h.yaw * 180) / Math.PI, slid: Math.hypot(h.x, h.y) };
   };
 
-  it('turns about 3 degrees in a tenth of a second at the hover, where a key all or nothing turned 11', () => {
-    expect(tapped(0.1, false).turned).toBeCloseTo(10.9, 0);
+  it('turns about 3 degrees in a tenth of a second at the hover, where a key all or nothing would turn 10', () => {
+    expect(tapped(0.1, false).turned).toBeCloseTo(9.7, 0);
     expect(tapped(0.1, true).turned).toBeGreaterThan(3);
     expect(tapped(0.1, true).turned).toBeLessThan(4);
   });

@@ -275,7 +275,7 @@ describe('the levels in play', () => {
     expect(game.last).toEqual({ id: 'first-delivery', seconds, best: true });
     expect(told.at(-1)).toBe(`finished first-delivery ${seconds.toFixed(2)} best`);
     expect(game.progress.best.get('first-delivery')).toBe(seconds);
-    expect(JSON.parse(store.json!)).toEqual({ best: { 'first-delivery': seconds }, collected: [], found: [] });
+    expect(JSON.parse(store.json!)).toMatchObject({ best: { 'first-delivery': seconds }, collected: [], found: [] });
     expect(game.mission.level).toBeNull();
     expect(seconds).toBeGreaterThan(1 + DELIVERY.load);
   });
@@ -290,7 +290,7 @@ describe('the levels in play', () => {
     expect(game.last!.seconds).toBeGreaterThan(first);
     expect(told.at(-1)).toBe(`finished first-delivery ${game.last!.seconds.toFixed(2)}`);
     expect(game.progress.best.get('first-delivery')).toBe(first);
-    expect(JSON.parse(store.json!)).toEqual({ best: { 'first-delivery': first }, collected: [], found: [] });
+    expect(JSON.parse(store.json!)).toMatchObject({ best: { 'first-delivery': first }, collected: [], found: [] });
     // a faster run lowers it
     liftOff(game, 0.5);
     deliver(game, 'first-delivery', 0.2);
@@ -652,7 +652,11 @@ describe('the structures collected, in the game', () => {
     expect(store.json).toBeNull();
     through(game, gorge);
     through(game, towers);
-    expect(JSON.parse(store.json!)).toEqual({ best: {}, collected: ['gorge-bridge', 'shoulder-towers'], found: [] });
+    expect(JSON.parse(store.json!)).toMatchObject({
+      best: {},
+      collected: ['gorge-bridge', 'shoulder-towers'],
+      found: [],
+    });
     const again = new Game({ random: seeded(1), progress: new Progress(memoryStore(store.json)) });
     expect(again.collection.count).toBe(2);
     expect(again.collection.has('gorge-bridge')).toBe(true);
@@ -719,7 +723,7 @@ describe('the packages found, in the game', () => {
     expect(store.json).toBeNull();
     landAt(game, two, 2);
     landAt(game, one, 2);
-    expect(JSON.parse(store.json!)).toEqual({ best: {}, collected: [], found: [two.id, one.id] });
+    expect(JSON.parse(store.json!)).toMatchObject({ best: {}, collected: [], found: [two.id, one.id] });
     const again = new Game({ random: seeded(1), progress: new Progress(memoryStore(store.json)) });
     expect(again.finds.count).toBe(2);
     expect(again.finds.has(two.id)).toBe(true);

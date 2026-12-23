@@ -174,6 +174,7 @@ describe('the column', () => {
       y: WEST.y,
       z: fireZ(WEST) + 40 - HELICOPTER.size.mastTop,
       rotorSpeed: HELICOPTER.rotorFull,
+      thrust: 1,
     };
     const hub = source.z + HELICOPTER.size.mastTop;
     const blown = puffsOf(column, column.step(8, views, source));

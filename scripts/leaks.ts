@@ -37,6 +37,8 @@ export const WATCH: Partial<Record<string, { ceiling: number; steady?: boolean }
   'trees moving': { ceiling: SWAY.capacity },
   // a time for each level the game has, and those a save brought with it, which is cut short at its own limit
   'best times kept': { ceiling: LEVELS.length + SAVE.kept },
+  // the times a save brought from before the helicopter flew as it does, which is all there ever are, cut short the same
+  'earlier times kept': { ceiling: SAVE.kept },
   // a name for each structure the game has, and those a save brought with it, which is cut short at its own limit
   'structures collected': { ceiling: COLLECTIBLES.length + SAVE.kept },
   // a name for each package the game has, and those a save brought with it, which is cut short at its own limit
@@ -54,6 +56,7 @@ export function sizes(game: Game): Record<string, number> {
   return {
     'trees moving': game.sway.count,
     'best times kept': game.progress.best.size,
+    'earlier times kept': game.progress.earlier.size,
     'structures collected': game.progress.collected.length,
     'packages found': game.progress.found.length,
     'rings solid': game.solids.count,

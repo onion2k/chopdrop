@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER } from '../src/helicopter';
+import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, type Controls } from '../src/helicopter';
 import { CHASE, ChaseCamera } from '../src/chase';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS } from '../src/arena';
 import { FIRE, PATCH } from '../src/fire';
 import { DROP, SCOOP } from '../src/water';
 import { BOARD, DELIVERY, RING, WINCH, type Level, type Ring } from '../src/mission';
 import {
+  SLIP,
+  FlightWatch,
   checkCamera,
   checkCollection,
   checkFinds,
@@ -30,6 +32,91 @@ function flown() {
   for (let f = 0; f < 60; f++) game.step(DT, { forward: 1, turn: -0.5, lift: -0.2 });
   return game;
 }
+
+describe('the slip', () => {
+  const FLAT_OUT = { forward: 1, turn: 0, lift: HOVER_LIFT };
+  /** Going at `speed` along a line `degrees` off the way it faces, in open air, watched for `seconds` of `controls`. */
+  const watched = (speed: number, degrees: number, seconds = SLIP.after + 0.5, controls: Controls = FLAT_OUT) => {
+    const { game } = newGame();
+    const h = game.helicopter;
+    const watch = new FlightWatch(game);
+    h.place(0, 0, 150, 0.3);
+    for (let f = 0; f < seconds / DT; f++) {
+      const way = h.yaw + (degrees * Math.PI) / 180;
+      h.vx = speed * Math.cos(way);
+      h.vy = speed * Math.sin(way);
+      watch.step(DT, controls);
+    }
+    return { game, watch };
+  };
+
+  it('is told of a helicopter skidding at speed with nothing to skid off, either way', () => {
+    expect(watched(20, 12).watch.problems().join()).toMatch(/slipping: .* 12\.0 degrees/);
+    expect(watched(20, -30).watch.problems().join()).toMatch(/slipping: .* 30\.0 degrees/);
+    expect(watched(20, 8).watch.problems()).toEqual([]);
+    expect(watched(20, 0).watch.problems()).toEqual([]);
+  });
+
+  it('is let be when it is slow, slid, just knocked, at the edge or on the ground, and for a while after', () => {
+    expect(watched(10, 40).watch.problems(), 'slow').toEqual([]);
+    expect(watched(20, 30, SLIP.after - 0.5).watch.problems(), 'not for long enough').toEqual([]);
+    const slid = { ...FLAT_OUT, strafe: 0.5 };
+    expect(watched(20, 30, 5, slid).watch.problems(), 'slid').toEqual([]);
+    for (const upset of ['touched', 'edge', 'landed'] as const) {
+      const { game, watch } = watched(20, 30);
+      expect(watch.problems()).toHaveLength(1);
+      const h = game.helicopter;
+      const { x, z } = h;
+      if (upset === 'touched') game.solids.touched = true;
+      else if (upset === 'edge') h.x = h.bounds.maxX;
+      else h.z = h.floor;
+      watch.step(DT, FLAT_OUT);
+      expect(watch.problems(), upset).toEqual([]);
+      game.solids.touched = false;
+      [h.x, h.z] = [x, z];
+      watch.step(DT, FLAT_OUT);
+      expect(watch.problems(), `just after ${upset}`).toEqual([]);
+      for (let f = 0; f < SLIP.after / DT + 1; f++) watch.step(DT, FLAT_OUT);
+      expect(watch.problems(), `long after ${upset}`).toHaveLength(1);
+    }
+  });
+
+  it('is told as well of a helicopter that goes on up or down with its skids on the ground and no lift asked, and not as it lifts off', () => {
+    const { game } = newGame();
+    const watch = new FlightWatch(game);
+    const h = game.helicopter;
+    expect(h.landed).toBe(true);
+    const rest = { forward: 0, turn: 0, lift: 0 };
+    watch.step(DT, rest);
+    expect(watch.problems()).toEqual([]);
+    h.vz = 0.7;
+    watch.step(DT, { ...rest, lift: 1 });
+    expect(watch.problems(), 'lifting off').toEqual([]);
+    watch.step(DT, rest);
+    expect(watch.problems().join()).toMatch(/still climbing on the ground: .* 0\.70/);
+    h.vz = 0;
+    watch.step(DT, rest);
+    expect(watch.problems()).toEqual([]);
+  });
+
+  it('is not had by the helicopter as it flies, thrown about at speed', () => {
+    const { game } = newGame();
+    const watch = new FlightWatch(game);
+    const random = seeded(9);
+    game.helicopter.place(0, 0, 200, 0);
+    let fast = 0;
+    for (let k = 0; k < 120; k++) {
+      const controls = { forward: random() < 0.8 ? 1 : -1, turn: Math.floor(random() * 3) - 1, lift: random() - 0.5 };
+      for (let f = 0; f < 20 + random() * 80; f++) {
+        game.step(DT, controls);
+        watch.step(DT, controls);
+        if (game.helicopter.speed > SLIP.speed) fast++;
+        expect(watch.problems()).toEqual([]);
+      }
+    }
+    expect(fast).toBeGreaterThan(1500);
+  });
+});
 
 describe('what must always hold', () => {
   it('holds of a new game, and of one flown a little', () => {
@@ -88,6 +175,23 @@ describe('what must always hold', () => {
     game.helicopter.pitch = 0;
     game.helicopter.roll = -HELICOPTER.maxRoll - 0.1;
     expect(checkInvariants(game).join('\n')).toMatch(/too banked/);
+  });
+
+  it('reports a rotor pulling less than nothing or more than all it has, and a stand longer than one is', () => {
+    const game = flown();
+    for (const thrust of [-0.1, 1.1]) {
+      game.helicopter.thrust = thrust;
+      expect(checkInvariants(game).join('\n')).toMatch(/the rotor pulls/);
+    }
+    game.helicopter.thrust = 1;
+    game.helicopter.standing = HELICOPTER.stand + 0.1;
+    expect(checkInvariants(game).join('\n')).toMatch(/stands for/);
+  });
+
+  it('reports a helicopter told to have touched down that is in the air', () => {
+    const game = flown();
+    game.helicopter.touched = true;
+    expect(checkInvariants(game).join('\n')).toMatch(/touched down/);
   });
 
   it('reports a helicopter sinking through the ground', () => {
@@ -241,10 +345,10 @@ describe('what must always hold', () => {
       return checkCamera(cam, game, canopyKinds()).join('\n');
     };
     expect(from(CHASE.back, CHASE.up)).toBe('');
-    expect(from(29, 6)).toBe('');
+    expect(from(31, 6)).toBe('');
     // it is lifted over trees and cliffs, and that is not running away
     expect(from(15, 40)).toBe('');
-    expect(from(30, 6)).toMatch(/too far: the camera .* is 30.0 from the helicopter across the ground, over 29.6/);
+    expect(from(32, 6)).toMatch(/too far: the camera .* is 32.0 from the helicopter across the ground, over 31.2/);
   });
 
   it('reports a lens leaned further than the bank gives it, wider than speed does or narrower than still, or not a number', () => {
@@ -259,7 +363,7 @@ describe('what must always hold', () => {
     expect(lens(() => (cam.roll = most))).toBe('');
     expect(lens(() => (cam.roll = -most))).toBe('');
     expect(lens(() => (cam.roll = most + 0.001))).toMatch(
-      /leaned too far: the camera .* is leaned 0.1235, over 0.1225/,
+      /leaned too far: the camera .* is leaned 0.2320, over 0.2310/,
     );
     expect(lens(() => (cam.roll = -most - 0.001))).toMatch(/leaned too far/);
     expect(lens(() => (cam.wide = CHASE.wide))).toBe('');

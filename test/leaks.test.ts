@@ -7,8 +7,9 @@ import { describe, expect, it } from 'vitest';
 import { WATCH, grew, leakRun, sizes, trouble } from '../scripts/leaks';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES } from '../src/arena';
 import { PATCH } from '../src/fire';
+import { Game } from '../src/game';
 import { RINGS } from '../src/mission';
-import { SAVE } from '../src/progress';
+import { Progress, SAVE, memoryStore } from '../src/progress';
 import { SWAY } from '../src/sway';
 import { DT, newGame, thickestWood } from './helpers';
 
@@ -37,6 +38,10 @@ describe('what must stay bounded', () => {
     game.progress.record('first-delivery', 40);
     expect(sizes(game)['best times kept']).toBe(1);
     expect(WATCH['best times kept']!.ceiling).toBe(LEVELS.length + SAVE.kept);
+    // and the times set aside that a save brought, which is cut short at its own limit
+    const back = memoryStore(JSON.stringify({ best: { 'first-delivery': 17, 'ring-trial': 26 } }));
+    expect(sizes(new Game({ progress: new Progress(back) }))['earlier times kept']).toBe(2);
+    expect(WATCH['earlier times kept']!.ceiling).toBe(SAVE.kept);
     // and a structure collected is counted, under a ceiling of the structures there are and a save's worth more
     expect(sizes(game)['structures collected']).toBe(0);
     game.progress.collect('gorge-bridge');

@@ -21,14 +21,28 @@ const files = readdirSync(DIR)
   .sort();
 const read = (file: string) => readFileSync(new URL(file, DIR), 'utf8');
 
-/** What each save held when it was written, and what loading it must keep: the best time on each level. */
-const KEPT: Record<string, Record<string, number>> = {
+/**
+ * What each save held of the times flown on the first flight, which are set aside, and not shown as the best on this one:
+ * all there were in a save from before the helicopter flew by its tilt.
+ */
+const EARLIER: Record<string, Record<string, number>> = {
   '01-first.json': {},
   '02-best-times.json': { 'first-delivery': 38.4, 'over-the-water': 61.25 },
   '03-collected.json': { 'first-delivery': 38.4 },
   '04-found.json': { 'first-delivery': 38.4 },
   // the beach rescue was retired for the boat rescue: its time is kept, as any level the game does not list is
   '05-retired-level.json': { 'first-delivery': 38.4, 'beach-rescue': 37.5 },
+  '06-handling.json': { 'first-delivery': 17.4, 'ring-trial': 25.8 },
+};
+
+/** The best time on each level as the helicopter flies now, which is what is shown: none in a save from before it did. */
+const KEPT: Record<string, Record<string, number>> = {
+  '01-first.json': {},
+  '02-best-times.json': {},
+  '03-collected.json': {},
+  '04-found.json': {},
+  '05-retired-level.json': {},
+  '06-handling.json': { 'first-delivery': 31.2 },
 };
 
 /** What each save held of the structures collected, in order: none for a shape from before there were any. */
@@ -38,6 +52,7 @@ const COLLECTED: Record<string, string[]> = {
   '03-collected.json': ['gorge-bridge', 'shoulder-towers', 'from-a-later-game'],
   '04-found.json': ['gorge-bridge'],
   '05-retired-level.json': ['gorge-bridge'],
+  '06-handling.json': ['gorge-bridge'],
 };
 
 /** What each save held of the packages found, in order: none for a shape from before there were any. */
@@ -47,6 +62,7 @@ const FOUND: Record<string, string[]> = {
   '03-collected.json': [],
   '04-found.json': ['east-wood', 'west-shore-wood', 'from-a-later-game'],
   '05-retired-level.json': ['east-wood'],
+  '06-handling.json': ['east-wood'],
 };
 
 describe('saves from every shape the game has written', () => {
@@ -56,10 +72,11 @@ describe('saves from every shape the game has written', () => {
 
   for (const file of files) {
     describe(file, () => {
-      it('loads, refusing nothing, with its times kept', () => {
+      it('loads, refusing nothing, with its times kept, and those from before the flight changed set aside', () => {
         const p = new Progress(memoryStore(read(file)));
         expect(p.refused).toBeNull();
         expect(Object.fromEntries(p.best)).toEqual(KEPT[file]);
+        expect(Object.fromEntries(p.earlier)).toEqual(EARLIER[file]);
         expect(p.collected).toEqual(COLLECTED[file]);
         expect(p.found).toEqual(FOUND[file]);
       });
@@ -89,6 +106,7 @@ describe('saves from every shape the game has written', () => {
         before.persist();
         const after = new Progress(memoryStore(store.json));
         expect(Object.fromEntries(after.best)).toEqual(KEPT[file]);
+        expect(Object.fromEntries(after.earlier)).toEqual(EARLIER[file]);
         expect(after.collected).toEqual(COLLECTED[file]);
         expect(after.found).toEqual(FOUND[file]);
       });
@@ -99,18 +117,15 @@ describe('saves from every shape the game has written', () => {
     expect(LEVELS.some((l) => l.id === 'beach-rescue')).toBe(false);
     const store = memoryStore(read('05-retired-level.json'));
     const progress = new Progress(store);
-    expect(progress.best.get('beach-rescue')).toBe(37.5);
+    expect(progress.earlier.get('beach-rescue')).toBe(37.5);
     const game = new Game({ random: seeded(7), progress });
     expect(game.levels.map((l) => l.id)).not.toContain('beach-rescue');
     progress.record('over-the-water', 61.25);
     progress.persist();
     const again = new Progress(memoryStore(store.json));
     expect(again.refused).toBeNull();
-    expect(Object.fromEntries(again.best)).toEqual({
-      'first-delivery': 38.4,
-      'beach-rescue': 37.5,
-      'over-the-water': 61.25,
-    });
+    expect(Object.fromEntries(again.best)).toEqual({ 'over-the-water': 61.25 });
+    expect(Object.fromEntries(again.earlier)).toEqual({ 'first-delivery': 38.4, 'beach-rescue': 37.5 });
   });
 
   it('has the shape the game writes now: a new field means a new file here', () => {

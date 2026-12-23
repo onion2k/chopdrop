@@ -4,9 +4,9 @@
  * writing over it until there is something to keep; what can be read is kept, a level's time only ever lowered.
  */
 import { describe, expect, it } from 'vitest';
-import { KEY, Progress, SAVE, memoryStore } from '../src/progress';
+import { HANDLING, KEY, Progress, SAVE, memoryStore } from '../src/progress';
 
-const saved = (best: Record<string, unknown>) => memoryStore(JSON.stringify({ best }));
+const saved = (best: Record<string, unknown>) => memoryStore(JSON.stringify({ handling: HANDLING, best }));
 
 describe('progress', () => {
   it('is kept under the key given out with the first save', () => {
@@ -41,7 +41,9 @@ describe('progress', () => {
     p.record('over-the-water', 63.75);
     p.persist();
     expect(JSON.parse(store.json!)).toEqual({
+      handling: HANDLING,
       best: { 'first-delivery': 41.5, 'over-the-water': 63.75 },
+      earlier: {},
       collected: [],
       found: [],
     });
@@ -55,7 +57,13 @@ describe('progress', () => {
     expect(store.json).toBe('{"best": {"first-delivery": 40}');
     p.record('first-delivery', 45);
     p.persist();
-    expect(JSON.parse(store.json!)).toEqual({ best: { 'first-delivery': 45 }, collected: [], found: [] });
+    expect(JSON.parse(store.json!)).toEqual({
+      handling: HANDLING,
+      best: { 'first-delivery': 45 },
+      earlier: {},
+      collected: [],
+      found: [],
+    });
   });
 
   it('refuses by name a save that is not JSON, not a table, or whose times are not a table', () => {
@@ -92,7 +100,9 @@ describe('progress', () => {
   });
 
   it("reaches into nothing with a name that would reach into every table's prototype", () => {
-    const p = new Progress(memoryStore('{"best": {"__proto__": {"polluted": 1}, "first-delivery": 40}}'));
+    const p = new Progress(
+      memoryStore('{"handling": 2, "best": {"__proto__": {"polluted": 1}, "first-delivery": 40}}'),
+    );
     expect(Object.fromEntries(p.best)).toEqual({ 'first-delivery': 40 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
@@ -128,6 +138,62 @@ describe('progress', () => {
     expect(p.best.size).toBe(0);
   });
 
+  describe('the times flown on an earlier flight', () => {
+    const load = (save: object) => new Progress(memoryStore(JSON.stringify(save)));
+
+    it('are set aside, and not kept as the best on this one nor lost, whatever the save says was collected and found', () => {
+      const p = load({
+        best: { 'first-delivery': 17.4, 'ring-trial': 25.8 },
+        collected: ['gorge-bridge'],
+        found: ['east-wood'],
+      });
+      expect(p.refused).toBeNull();
+      expect(p.best.size).toBe(0);
+      expect(Object.fromEntries(p.earlier)).toEqual({ 'first-delivery': 17.4, 'ring-trial': 25.8 });
+      expect([p.collected, p.found]).toEqual([['gorge-bridge'], ['east-wood']]);
+      // a slower time is the best yet on this flight
+      expect(p.record('first-delivery', 30)).toBe(true);
+    });
+
+    it('are written back beside the new ones, and set aside only once', () => {
+      const store = memoryStore(JSON.stringify({ best: { 'first-delivery': 17.4 } }));
+      const p = new Progress(store);
+      p.record('first-delivery', 30);
+      p.persist();
+      const again = new Progress(memoryStore(store.json));
+      expect(Object.fromEntries(again.best)).toEqual({ 'first-delivery': 30 });
+      expect(Object.fromEntries(again.earlier)).toEqual({ 'first-delivery': 17.4 });
+    });
+
+    it('are read as carefully as the best are, and spoil nothing else if they cannot be', () => {
+      const p = load({
+        handling: 2,
+        best: { 'first-delivery': 30 },
+        earlier: { 'ring-trial': -4, 'Not A Name': 3, 'up-the-valley': 38 },
+      });
+      expect(Object.fromEntries(p.earlier)).toEqual({ 'up-the-valley': 38 });
+      for (const earlier of [41, [41], 'none', null]) {
+        const q = load({ handling: 2, best: { 'first-delivery': 30 }, earlier });
+        expect([q.refused, q.earlier.size, q.best.size]).toEqual([null, 0, 1]);
+      }
+      const many = Object.fromEntries(Array.from({ length: SAVE.kept * 3 }, (_, k) => [`level-${k}`, 30 + k]));
+      expect(load({ best: many }).earlier.size).toBe(SAVE.kept);
+    });
+
+    it('are any in a save whose handling is not a number a game could have written', () => {
+      for (const handling of [undefined, null, 'two', 1, 0, -2, 1.5, {}])
+        expect(load({ handling, best: { 'first-delivery': 17.4 } }).best.size, JSON.stringify(handling)).toBe(0);
+    });
+
+    it('are none in a save from a later game, which is played on as it is and keeps its number', () => {
+      const store = memoryStore(JSON.stringify({ handling: 7, best: { 'first-delivery': 12 } }));
+      const p = new Progress(store);
+      expect(p.best.get('first-delivery')).toBe(12);
+      p.persist();
+      expect((JSON.parse(store.json!) as { handling: number }).handling).toBe(7);
+    });
+  });
+
   describe('the structures collected', () => {
     const withCollected = (collected: unknown) => new Progress(memoryStore(JSON.stringify({ best: {}, collected })));
 
@@ -159,7 +225,7 @@ describe('progress', () => {
       p.collect('west-bridge');
       p.collect('gorge-bridge');
       p.persist();
-      expect(JSON.parse(store.json!)).toEqual({
+      expect(JSON.parse(store.json!)).toMatchObject({
         best: { 'first-delivery': 41.5 },
         collected: ['west-bridge', 'gorge-bridge'],
         found: [],
@@ -174,7 +240,9 @@ describe('progress', () => {
       ['a table', { 'gorge-bridge': true }],
       ['null', null],
     ])('drops a field that is %s, and reads the rest of the save', (_what, field) => {
-      const p = new Progress(memoryStore(JSON.stringify({ best: { 'first-delivery': 40 }, collected: field })));
+      const p = new Progress(
+        memoryStore(JSON.stringify({ handling: HANDLING, best: { 'first-delivery': 40 }, collected: field })),
+      );
       expect(p.refused).toBeNull();
       expect(p.collected).toEqual([]);
       expect(Object.fromEntries(p.best)).toEqual({ 'first-delivery': 40 });
@@ -259,7 +327,14 @@ describe('progress', () => {
       ['null', null],
     ])('drops a field that is %s, and reads the rest of the save', (_what, field) => {
       const p = new Progress(
-        memoryStore(JSON.stringify({ best: { 'first-delivery': 40 }, collected: ['gorge-bridge'], found: field })),
+        memoryStore(
+          JSON.stringify({
+            handling: HANDLING,
+            best: { 'first-delivery': 40 },
+            collected: ['gorge-bridge'],
+            found: field,
+          }),
+        ),
       );
       expect(p.refused).toBeNull();
       expect(p.found).toEqual([]);

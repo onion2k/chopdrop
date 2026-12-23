@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
 import { TOAST } from '../src/hud';
 import type { Ring } from '../src/mission';
-import { fingers, finish, leverTravel, start, watch } from './game';
+import { events, fingers, finish, leverTravel, start, watch } from './game';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
 const step = (page: Page, frames: number) => page.evaluate((n) => window.game!.step(n), frames);
@@ -52,7 +52,7 @@ test('a ring trial by the keys: begun by its first ring, one missed and gone bac
   await page.keyboard.down('w');
   for (let f = 0; f < 240 && !(await state(page)).mission.level; f += 5) await step(page, 5);
   await page.keyboard.up('w');
-  expect(await page.evaluate(() => window.game!.events())).toEqual(['started ring-trial', 'passed 1 6']);
+  expect(await events(page)).toEqual(['started ring-trial', 'passed 1 6']);
   const rings = await ringsOf(page);
   expect(rings).toHaveLength(6);
   await expect(page.locator('#hud .goal')).toHaveText('Fly through ring 2 of 6');
@@ -64,7 +64,7 @@ test('a ring trial by the keys: begun by its first ring, one missed and gone bac
   // the second, missed: flown past it beside its rim, and still the one wanted, the arrow turned back to it
   await before(page, rings[1], 15, rings[1].opening + 8);
   await page.keyboard.down('w');
-  await step(page, 120);
+  await step(page, 180);
   await page.keyboard.up('w');
   expect(await along(page, rings[1])).toBeGreaterThan(10);
   expect((await state(page)).mission.next).toBe(1);
@@ -76,9 +76,9 @@ test('a ring trial by the keys: begun by its first ring, one missed and gone bac
   // and gone back for
   await before(page, rings[1], 15);
   await page.keyboard.down('w');
-  await step(page, 100);
+  await step(page, 150);
   await page.keyboard.up('w');
-  expect(await page.evaluate(() => window.game!.events())).toEqual(['passed 2 6']);
+  expect(await events(page)).toEqual(['passed 2 6']);
 
   // the third, struck: flown at its tube, knocked back off it, never inside it, and not passed
   await before(page, rings[2], 15, rings[2].opening + 0.8);
@@ -86,7 +86,7 @@ test('a ring trial by the keys: begun by its first ring, one missed and gone bac
   let last = await along(page, rings[2]);
   let furthest = last;
   let knocked = false;
-  for (let f = 0; f < 120; f += 5) {
+  for (let f = 0; f < 180; f += 5) {
     await step(page, 5);
     const now = await along(page, rings[2]);
     if (now < last - 0.05) knocked = true;
@@ -136,7 +136,7 @@ test.describe('on a phone', () => {
     for (let f = 0; f < 300 && !(await state(page)).mission.level; f += 5) await step(page, 5);
     await hand.up(1);
     await hand.up(2);
-    expect(await page.evaluate(() => window.game!.events())).toEqual(['started up-the-valley', 'passed 1 9']);
+    expect(await events(page)).toEqual(['started up-the-valley', 'passed 1 9']);
     await expect(page.locator('#hud .goal')).toHaveText('Fly through ring 2 of 9');
     expect(problems).toEqual([]);
   });

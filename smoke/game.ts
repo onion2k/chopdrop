@@ -17,6 +17,7 @@ import { expect, type Page } from '@playwright/test';
 import type { GameApi } from '../src/debug';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
 import { WINCH_MIDDLE } from '../src/mission';
+import { HANDLING } from '../src/progress';
 
 /**
  * The lift that climbs at 4.48 m/s, a slow rise: the pictures and the frames measured while it rose were taken at the
@@ -58,7 +59,7 @@ export const SAVE_KEY = 'chopdrop-save-v1';
  * run, so everything after is the test's own stepping. `save` is what the
  * player has done, as the game writes it, or a string to be kept as it is,
  * written once before the page first loads, so a reload reads what the game
- * wrote since. Nothing is begun: the game is flying free.
+ * wrote since: times handed in as a table are times flown on the flight as it is now. Nothing is begun: the game is flying free.
  */
 export async function start(
   page: Page,
@@ -76,7 +77,7 @@ export async function start(
         localStorage.setItem(key, json);
         sessionStorage.setItem('chopdrop-test-saved', '1');
       },
-      { key: SAVE_KEY, json: typeof save === 'string' ? save : JSON.stringify(save) },
+      { key: SAVE_KEY, json: typeof save === 'string' ? save : JSON.stringify({ handling: HANDLING, ...save }) },
     );
   const query = new URLSearchParams();
   if (seed !== undefined) query.set('seed', String(seed));
@@ -173,6 +174,13 @@ export function leverTravel(page: Page): Promise<number> {
 }
 
 /**
+ * What the game has told since it was last asked, less the touchdowns: every landing tells one, how hard it was is the
+ * flight's own business, and `game.spec.ts` holds that it is told.
+ */
+export const events = async (page: Page) =>
+  (await page.evaluate(() => window.game!.events())).filter((line) => !line.startsWith('touched '));
+
+/**
  * The level going, finished as a player finishes it: each step still to do, in turn, landed on its pad and waited on,
  * or lined up a short way before its ring or its opening at its height and flown through, a winch held over, a person
  * boarded by being set down beside them. The game must be paused.
@@ -189,7 +197,7 @@ export async function finish(page: Page) {
           const [x, y] = [step.x - ax * 12, step.y - ay * 12];
           g.teleport(x, y, step.z - middle - g.floorAt(x, y), step.yaw);
           g.fly(1, 0, hover);
-          g.step(90);
+          g.step(130);
           g.release();
         } else if (step.kind === 'winch') {
           // held in the middle of the window over the person for longer than the hold

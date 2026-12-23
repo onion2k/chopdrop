@@ -1,9 +1,10 @@
 /** The monkey itself: it gets about, and a clean seed is clean. `npm run fuzz` is the long form. */
 import { describe, expect, it } from 'vitest';
-import { beginAtStart, framesToCover, fuzz } from '../scripts/fuzzer';
+import { beginAtStart, framesToCover, framesToLandFrom, fuzz, saveFor } from '../scripts/fuzzer';
 import { FIRES, LEVELS, RESCUE_SPOTS } from '../src/arena';
 import { Game } from '../src/game';
 import { HELICOPTER, HOVER_LIFT, Helicopter } from '../src/helicopter';
+import { Progress, memoryStore } from '../src/progress';
 import { seeded } from '../src/random';
 import { DT, flatGround } from './helpers';
 import { SLOW, sweep } from './slow';
@@ -157,6 +158,15 @@ describe('the fuzzer', () => {
     for (const { id } of FIRES) expect(started, id).toContain(`started ${id}`);
   });
 
+  it('has best times to beat from the start on most seeds, flown as it flies now, and on some a save from before', () => {
+    const kept = Array.from(
+      { length: 24 },
+      (_, k) => new Progress(memoryStore(JSON.stringify(saveFor(k + 1, seeded(k + 1))))),
+    );
+    expect(kept.filter((p) => p.best.size >= 3).length).toBeGreaterThan(15);
+    expect(kept.filter((p) => p.best.size === 0 && p.earlier.size >= 3).length).toBeGreaterThan(2);
+  });
+
   it('starts flying free at home, with nothing going, unless a level is asked for', () => {
     const r = fuzz(3, 1);
     expect(r.failure).toBeNull();
@@ -179,6 +189,21 @@ describe('the fuzzer', () => {
     // a flight that never gets there is said so, and not waited on for ever
     const { maxSpeed } = HELICOPTER;
     expect(() => framesToCover(maxSpeed * 61)).toThrow(/does not cover/);
+  });
+
+  it('waits out a landing, cushion and all, from any height it lets down from, and hardly longer', () => {
+    for (const height of [0.5, 5, 30, 120]) {
+      const h = new Helicopter(flatGround());
+      h.place(0, 0, height, 0);
+      const n = framesToLandFrom(height);
+      let landed = 0;
+      for (let f = 1; f <= n; f++) {
+        h.step(DT, { forward: 0, turn: 0, lift: -1 });
+        if (h.landed && !landed) landed = f;
+      }
+      expect(landed, `from ${height} up`).toBeGreaterThan(0);
+      expect(n - landed, `from ${height} up`).toBeLessThan(30);
+    }
   });
 
   it('plays the same way twice from a seed', () => {

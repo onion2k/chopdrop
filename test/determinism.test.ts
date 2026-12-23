@@ -151,6 +151,17 @@ describe('the determinism check', () => {
     expect(hashGame(out), 'in again').toBe(was);
   });
 
+  it('hashes how the skids last met the ground', () => {
+    const game = () => new Game({ random: seeded(1) });
+    const was = hashGame(game());
+    for (const change of ['touched', 'touchDown', 'touchAcross'] as const) {
+      const one = game();
+      if (change === 'touched') one.helicopter.touched = true;
+      else one.helicopter[change] += 0.01;
+      expect(hashGame(one), change).not.toBe(was);
+    }
+  });
+
   it('sees the pour, how much of it is left', () => {
     const game = () => new Game({ random: seeded(1) });
     const was = hashGame(game());

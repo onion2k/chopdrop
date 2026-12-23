@@ -34,6 +34,7 @@ const hovering = (x: number, y: number, height: number): WashSource => ({
   y,
   z: ground.heightAt(x, y) + height,
   rotorSpeed: FULL,
+  thrust: 1,
 });
 
 /** The sway stepped for `seconds` from game time `t`, with `fly` moving the source before each step; the time after. */
@@ -152,7 +153,7 @@ describe('the trees in the downwash', () => {
 
   it('presses a tree straight under the hub down, and does not push it aside', () => {
     const tree = 0;
-    const source: WashSource = { x: tx(tree), y: ty(tree), z: tz(tree) + 3, rotorSpeed: FULL };
+    const source: WashSource = { x: tx(tree), y: ty(tree), z: tz(tree) + 3, rotorSpeed: FULL, thrust: 1 };
     const sway = islandSway();
     run(sway, source, 2);
     const k = sway.slot(tree);
@@ -178,13 +179,13 @@ describe('the trees in the downwash', () => {
     let top = -Infinity;
     for (let tree = 0; tree < treeCount; tree++)
       if (Math.hypot(tx(tree) - wood.x, ty(tree) - wood.y) < DOWNWASH.reach) top = Math.max(top, crownAt(tree));
-    run(sway, { x: wood.x, y: wood.y, z: top + DOWNWASH.depth - mastTop, rotorSpeed: FULL }, 3);
+    run(sway, { x: wood.x, y: wood.y, z: top + DOWNWASH.depth - mastTop, rotorSpeed: FULL, thrust: 1 }, 3);
     expect(sway.count).toBe(0);
     // and a little lower, it is felt: the depth is where it stops, not somewhere above it
     const lower = islandSway();
-    run(lower, { x: wood.x, y: wood.y, z: top + DOWNWASH.depth - mastTop - 3, rotorSpeed: FULL }, 0.1);
+    run(lower, { x: wood.x, y: wood.y, z: top + DOWNWASH.depth - mastTop - 3, rotorSpeed: FULL, thrust: 1 }, 0.1);
     expect(lower.count).toBeGreaterThan(0);
-    run(sway, { x: wood.x, y: wood.y, z: HELICOPTER.ceiling, rotorSpeed: FULL }, 1);
+    run(sway, { x: wood.x, y: wood.y, z: HELICOPTER.ceiling, rotorSpeed: FULL, thrust: 1 }, 1);
     expect(sway.count).toBe(0);
   });
 
@@ -330,7 +331,7 @@ describe('the trees in the downwash', () => {
       [minX, maxY],
       [minX - 50, 0],
     ]) {
-      const source: WashSource = { x, y, z: 1, rotorSpeed: FULL };
+      const source: WashSource = { x, y, z: 1, rotorSpeed: FULL, thrust: 1 };
       run(sway, source, 0.5);
       expect(checkSway(sway)).toEqual([]);
     }

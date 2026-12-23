@@ -8,11 +8,10 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { HOVER_LIFT } from '../src/helicopter';
-import { start, watch } from './game';
+import { events, start, watch } from './game';
 import { DROP_HEIGHT, WEST, hoverOver, scoop, settle } from './fire';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
-const events = (page: Page) => page.evaluate(() => window.game!.events());
 const goal = (page: Page) => page.locator('#hud .goal');
 const badge = (page: Page) => page.locator('#hud .bucket');
 

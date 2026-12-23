@@ -10,7 +10,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { fireWords } from '../src/hud';
-import { SAVE_KEY, start, watch } from './game';
+import { SAVE_KEY, events, start, watch } from './game';
 
 /** `frames` frames played, the rules checked after each `every` of them; what is broken, if anything. */
 async function play(page: Page, frames: number, every = 30) {
@@ -66,7 +66,7 @@ test('every level, shown the way from the panel and flown to the end in turn, wi
   const collected: string[] = [];
   const found: string[] = [];
   const hear = async () => {
-    for (const line of await page.evaluate(() => window.game!.events()))
+    for (const line of await events(page))
       (line.startsWith('collected ') ? collected : line.startsWith('found ') ? found : told).push(line);
   };
   /** Played in thirty-frame steps until `done` holds, the rules checked; false if it never did. */

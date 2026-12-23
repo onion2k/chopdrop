@@ -1,10 +1,17 @@
 /**
  * The player's machine: an arcade helicopter, flown with a stick of four
- * axes and nothing else. It climbs with the lift held, hangs where it is
- * with it let go and comes down fast with it pushed down, eased onto the
- * ground at the last, and lands; flies forward and back along its heading, turns, and slides across it; tilts into
- * what it does, for the eye; and spins its rotor. It is not a body to the physics, and
+ * axes and nothing else. It flies by its tilt: the stick asks for a speed,
+ * the speed for a tilt, which takes a moment to come, and the tilt is what
+ * pushes, so it gathers way and stops as something heavy does, and at speed
+ * is turned by its bank. It climbs with the lift held, hangs where it is
+ * with it let go and comes down fast with it pushed down, onto a cushion
+ * over the last of the way, and lands, or at speed slides on; and it waits
+ * on the ground for its rotor to pull before it lifts off. It is not a body to the physics, and
  * it is kept inside the world's edge by its own reach, at any height.
+ *
+ * What it does not have is as much a choice: with nothing held it hangs
+ * exactly where it is, nothing gusts, and neither its speed nor its bank
+ * costs it height, so that a player on keys can hold one.
  *
  * Its height is absolute, above the sea, and it is held between the ground
  * under it and the ceiling. The ground is handed in, a bounds and a height
@@ -82,42 +89,94 @@ const ROTOR_RADIUS = 4.4;
 export const HELICOPTER = {
   /** Where it starts when it is not told: landed, facing north. The game starts it on the home pad. */
   start: { x: 0, y: -18, yaw: Math.PI / 2 },
-  /** Top speed forward along the heading, and backing. */
+  /** Top speed forward along the heading, and backing; and the fastest it slides across it, when it is asked to, at the hover. */
   maxSpeed: 26,
   backSpeed: 8,
-  /** How fast it gets to the speed asked for. */
-  accel: 16,
-  /** How fast it slows with nothing asked: the speed falls by this share of itself a second. */
-  drag: 1.6,
-  /** The fastest it slides across its heading, when it is asked to. */
   slideSpeed: 8,
-  /** How fast a drift across the heading dies away, the same way, and how fast a slide comes on. */
-  sideDrag: 3,
-  /** How fast it slides to a stop on the ground, the same way. */
-  groundFriction: 8,
-  /** The fastest it turns, and how quickly the turn follows the stick. */
-  turnRate: 1.9,
-  turnEase: 6,
-  /** The fastest it climbs or comes down, how fast it gets there, and the highest it can climb to: above the sea, and above every peak. */
-  climbSpeed: 12,
-  climbAccel: 16,
-  ceiling: 220,
   /**
-   * How it is eased onto the ground: coming down within `settle` metres of the floor it is held to `landSpeed`, so a
-   * fast descent brakes over the last of the way and touches down gently and never slams. The brake from the climb
-   * speed to the landing speed at `climbAccel` takes a little over four metres, which the settle has room for.
+   * What a tilt pushes: this much at 45 degrees, and at any other its tangent's share. It is gravity in a game whose
+   * world is small for its speed, and anything hung from the helicopter must swing by it, or it would swing past the
+   * rotor. And the most of it there is for going forward and turning together.
    */
-  settle: 5,
-  landSpeed: 3,
-  /** The most it tilts nose-down or nose-up, and banks; how much of the bank a slide takes; and how quickly the tilt follows. */
-  maxPitch: 0.28,
-  maxRoll: 0.35,
-  slideRoll: 0.28,
+  pull: 26,
+  budget: 20.4,
+  /** What the air takes off its speed, by the speed and by its square. */
+  drag: 0.06,
+  dragSquare: 0.0073,
+  /**
+   * How hard it goes after the speed asked for, for each unit a second it is off it, and with the stick held back; and
+   * the most it pushes to get to a speed, to lose one let go, and to brake with the stick held back. Both are the harder
+   * held back, so that a stop asked for is shorter than one waited for from any speed.
+   */
+  chase: 1.6,
+  chaseBack: 2,
+  push: 12,
+  coast: 11,
+  brake: 16,
+  /** Braked to a stop with the stick held back, it stands this long before it backs, so that a stop is a stop. */
+  stand: 0.4,
+  /** The same across its heading: how hard it goes after a slide, or after none, and the most it pushes for one. */
+  sideChase: 1.8,
+  sidePush: 9,
+  /** The most it pushes across its way to turn, which is what bounds a turn at speed: the faster, the wider. */
+  cornering: 20,
+  /** The fastest it turns, on the spot, and how quickly the nose follows what is asked of it. */
+  turnRate: 1.7,
+  turnEase: 6,
+  /**
+   * From the first of these speeds to the second the turn passes from the tail rotor to the bank, but for a share that
+   * is always the pedals', so that the nose answers at once; and how hard, by its slip, it is blown round into the way
+   * it goes.
+   */
+  bankFrom: 5,
+  bankFull: 14,
+  bankShare: 0.75,
+  vane: 2.5,
+  /** The most it tilts nose-down or nose-up, and banks; and how quickly it comes to a tilt, which it never swings past. */
+  maxPitch: 0.5,
+  maxRoll: 0.66,
+  pitchQuick: 8,
+  rollQuick: 9,
+  /**
+   * Under this height its tilt is taken off it, all of it at the ground, or its toes would be in it: tilted as far as it
+   * goes they are 0.9 lower than its skids. A very little is left it, so that an inch over the ground it still creeps
+   * where it is asked to and does not seem stuck. It is told by the height it will have in this many seconds, since the
+   * tilt takes that long to come off.
+   */
+  tiltRoom: 2,
+  tiltLeast: 0.06,
+  tiltAhead: 0.25,
+  /** How far it is set rocking by a knock, for each unit a second it is thrown back by, and the most. */
+  knock: 0.12,
+  knockMost: 3,
+  /**
+   * The fastest it climbs or comes down, how hard it goes after that and the most it pushes, how far the push lags what
+   * is asked, and the highest it can climb to: above the sea, and above every peak.
+   */
+  climbSpeed: 12,
+  climbChase: 5,
+  climbAccel: 18,
+  climbLag: 0.07,
+  ceiling: 220,
+  /** The cushion under it: how hard it is braked over the last of the way down, so as to touch at the landing speed. */
+  cushion: 10,
+  landSpeed: 0.9,
+  /** Its skids on the ground: a rub that brings it to a dead stop, and one that grows with its speed; and how quickly it leans to the slope. */
+  rub: 6,
+  rubSpeed: 1.2,
   tiltEase: 5,
-  /** The rotor's speed on the ground at rest, and otherwise; how quickly it changes; and the tail rotor's speed against it. */
+  /** The share of its thrust it lifts off at, and how quickly its thrust comes, and goes again on the ground. */
+  liftOff: 0.63,
+  thrustEase: 3.5,
+  thrustFade: 2,
+  /**
+   * The rotor's speed on the ground at rest, and otherwise; how quickly it changes, and how quickly it winds up to lift
+   * off; and the tail rotor's speed against it.
+   */
   rotorIdle: 6,
   rotorFull: 32,
   rotorEase: 2,
+  rotorSpool: 3.5,
   tailRotorRatio: 3,
   /**
    * Its size, in its own frame: x forward, y left, z up, the skids' base at
@@ -186,12 +245,27 @@ export class Helicopter {
   vz = 0;
   /** How fast it is turning, + to the left. */
   yawRate = 0;
-  /** How it is tilted, for the eye: pitch + is nose down, roll + is the left side up. */
+  /** How it is tilted, which in the air is what pushes it: pitch + is nose down, roll + is the left side up; and how fast that is changing. */
   pitch = 0;
   roll = 0;
+  pitchRate = 0;
+  rollRate = 0;
+  /** The push up or down it has now, which lags the one asked for. */
+  climbing = 0;
+  /** The seconds left of the stand at the end of a braking, before it backs; 0 with none. */
+  standing = 0;
   /** The rotor's angle, kept within a turn, and how fast it is spinning. */
   rotor = 0;
   rotorSpeed: number = HELICOPTER.rotorIdle;
+  /**
+   * How much of its pull the rotor gives, from none on the ground at rest to all of it in the air: what lifting off
+   * waits for, and what blows. It is not the rotor's speed, since a rotor may turn fast on the ground and pull nothing.
+   */
+  thrust = 0;
+  /** Whether it touched down on the last step, and how fast it was going down and across as it did, as of the last time it has. */
+  touched = false;
+  touchDown = 0;
+  touchAcross = 0;
   /** Where its middle may go: the ground's edge, drawn in by its reach. */
   readonly bounds: Bounds;
   private readonly ground: Ground;
@@ -272,62 +346,22 @@ export class Helicopter {
     const lift = clamp(controls.lift, -1, 1);
     const strafe = clamp(controls.strafe ?? 0, -1, 1);
 
-    // the rotor idles only when it is resting on the ground, never over water, and winds up the moment the player asks to leave it
-    const rotorTarget = this.landed && lift <= 0 ? H.rotorIdle : H.rotorFull;
-    this.rotorSpeed += (rotorTarget - this.rotorSpeed) * (1 - Math.exp(-H.rotorEase * dt));
+    // the rotor idles and pulls nothing only when it is resting on the ground, never over water, and winds up the
+    // moment the player asks to leave it
+    const resting = this.landed;
+    const pulling = !resting || lift > 0;
+    const spool = resting && pulling ? H.rotorSpool : H.rotorEase;
+    this.rotorSpeed += ((pulling ? H.rotorFull : H.rotorIdle) - this.rotorSpeed) * (1 - Math.exp(-spool * dt));
     this.rotor = wrapTurn(this.rotor + this.rotorSpeed * dt);
+    this.thrust += ((pulling ? 1 : 0) - this.thrust) * (1 - Math.exp(-(pulling ? H.thrustEase : H.thrustFade) * dt));
 
-    // up and down: the speed follows the stick along one straight line, the climb at 1, still at nothing and the way
-    // down at −1, and the ground and the ceiling are hard stops; within the settle of the floor the way down is held
-    // to the landing speed, which the speed is braked to at the same rate it is always changed
-    let climb = lift * H.climbSpeed;
-    if (this.z - this.floor < H.settle) climb = Math.max(climb, -H.landSpeed);
-    this.vz = moveToward(this.vz, climb, H.climbAccel * dt);
+    this.touched = false;
     const began = this.began;
     began.z = this.z;
-    this.z += this.vz * dt;
-    if (this.z <= this.floor) {
-      this.z = this.floor;
-      this.vz = 0;
-    } else if (this.z >= H.ceiling) {
-      this.z = H.ceiling;
-      if (this.vz > 0) this.vz = 0;
-    }
-
-    const tiltK = 1 - Math.exp(-H.tiltEase * dt);
+    let down = this.climb(dt, lift);
     const grounded = this.landed;
-    if (grounded) {
-      // the skids are down: no thrust and no turning, only a slide that dies away, and a lean to the slope
-      this.yawRate = 0;
-      const slide = Math.exp(-H.groundFriction * dt);
-      this.vx *= slide;
-      this.vy *= slide;
-      this.pitch += (this.slopePitch() - this.pitch) * tiltK;
-      this.roll += (this.slopeRoll() - this.roll) * tiltK;
-    } else {
-      this.yawRate += (turn * H.turnRate - this.yawRate) * (1 - Math.exp(-H.turnEase * dt));
-      this.yaw = wrapYaw(this.yaw + this.yawRate * dt);
-
-      // the velocity along the heading is the pilot's, and across it drifts away, to the slide asked for if there is one
-      const cos = Math.cos(this.yaw);
-      const sin = Math.sin(this.yaw);
-      let vf = this.vx * cos + this.vy * sin;
-      let vs = -this.vx * sin + this.vy * cos;
-      if (forward > 0) vf = moveToward(vf, forward * H.maxSpeed, H.accel * dt);
-      else if (forward < 0) vf = moveToward(vf, forward * H.backSpeed, H.accel * dt);
-      else vf *= Math.exp(-H.drag * dt);
-      const slide = strafe * H.slideSpeed;
-      vs = slide + (vs - slide) * Math.exp(-H.sideDrag * dt);
-      this.vx = vf * cos - vs * sin;
-      this.vy = vf * sin + vs * cos;
-      // a hard turn at full speed swings the heading under the velocity, and must never add to it
-      const speed = Math.hypot(this.vx, this.vy);
-      if (speed > H.maxSpeed) {
-        const scale = H.maxSpeed / speed;
-        this.vx *= scale;
-        this.vy *= scale;
-      }
-    }
+    if (grounded) this.rubAlong(dt);
+    else this.fly(dt, forward, turn, strafe);
 
     began.x = this.x;
     began.y = this.y;
@@ -343,18 +377,202 @@ export class Helicopter {
     this.findFloor();
     if (grounded) this.z = this.floor;
     else if (this.z < this.floor) {
-      this.z = this.floor;
-      if (this.vz < 0) this.vz = 0;
+      down = Math.max(down, -this.vz);
+      this.caught();
     }
     // the ground has the last word on its height, and may have moved it from where the solids left it back into one
     if (this.z !== clearAt) this.settle();
+    if (this.landed && !resting) this.touchedAt(down);
+  }
 
-    if (!grounded) {
-      const banking = Math.min(1, this.speed / (0.5 * H.maxSpeed));
-      this.pitch += (H.maxPitch * forward - this.pitch) * tiltK;
-      const bank = -H.maxRoll * (this.yawRate / H.turnRate) * banking - H.slideRoll * strafe;
-      this.roll += (clamp(bank, -H.maxRoll, H.maxRoll) - this.roll) * tiltK;
+  /** Told as its skids meet the ground, coming down at `down`: what the dust, the sound and the skids go by. */
+  private touchedAt(down: number): void {
+    this.touched = true;
+    this.touchDown = down;
+    this.touchAcross = this.speed;
+  }
+
+  /**
+   * Up and down, for a step; how fast it was coming down at the end of it, before the ground stopped it. The climb goes
+   * after what the stick asks along one straight line, the climb at 1, still at nothing and the way down at −1, by a push
+   * that lags a little, so that it swells and dies and does not switch. Over the floor there is a cushion: the way down is
+   * held to what braking at `cushion` would bring to the landing speed by the ground, so that a descent held all the way
+   * is quick, and gentle at the last. The ground and the ceiling are hard stops.
+   */
+  private climb(dt: number, lift: number): number {
+    const H = HELICOPTER;
+    // the skids stay down until the rotor pulls; and with no lift asked they are down, and a climb it had as the land met
+    // it is over, or it slid on up a slope for as long as that took to die
+    if (this.landed && (lift <= 0 || this.thrust < H.liftOff)) {
+      this.vz = this.climbing = 0;
+      return 0;
     }
+    let want = lift * H.climbSpeed;
+    let braking = 0;
+    const soft = -Math.sqrt(H.landSpeed * H.landSpeed + 2 * H.cushion * (this.z - this.floor));
+    if (want < soft) {
+      want = soft;
+      // the cushion's own braking is given outright and only what it is off is gone after, or it would lag the whole way
+      // down and come in hard; by its share, since one hardly moving is not braked, and would hang in the air
+      braking = H.cushion * clamp(this.vz / soft, 0, 1);
+    }
+    const push = clamp(H.climbChase * (want - this.vz), -H.climbAccel, H.climbAccel);
+    this.climbing += (push - this.climbing) * (1 - Math.exp(-dt / H.climbLag));
+    // all but still with nothing asked is still, so that a height held is held exactly
+    if (want === 0 && Math.abs(this.vz) < 0.03 && Math.abs(this.climbing) < 0.6) this.vz = this.climbing = 0;
+    this.vz = clamp(this.vz + (this.climbing + braking) * dt, -H.climbSpeed, H.climbSpeed);
+    this.z += this.vz * dt;
+    const falling = Math.max(0, -this.vz);
+    if (this.z <= this.floor) {
+      this.z = this.floor;
+      this.vz = this.climbing = 0;
+    } else if (this.z >= H.ceiling) {
+      this.z = H.ceiling;
+      this.vz = Math.min(this.vz, 0);
+      this.climbing = Math.min(this.climbing, 0);
+    }
+    return falling;
+  }
+
+  /** On the ground, for a step: the skids are down, with no thrust and no turning, only a slide that is rubbed to a stop, and a lean to the slope. */
+  private rubAlong(dt: number): void {
+    const H = HELICOPTER;
+    this.yawRate = this.pitchRate = this.rollRate = this.standing = 0;
+    const { speed } = this;
+    if (speed > 0) {
+      const left = Math.max(0, speed - (H.rub + H.rubSpeed * speed) * dt) / speed;
+      this.vx *= left;
+      this.vy *= left;
+    }
+    const lean = 1 - Math.exp(-H.tiltEase * dt);
+    this.pitch += (this.slopePitch() - this.pitch) * lean;
+    this.roll += (this.slopeRoll() - this.roll) * lean;
+  }
+
+  /**
+   * Across the ground, in the air, for a step. The stick asks for a speed, and going after it takes a push; a turn asked
+   * for at speed takes one across, and so does a slide, or stopping one. The two pushes, less what the air takes, are a
+   * tilt, which takes a moment to come, and it is the tilt it has that pushes. The nose is the tail rotor's at the hover,
+   * and at speed goes round with the bend the bank makes, blown into the way it goes.
+   */
+  private fly(dt: number, forward: number, turn: number, strafe: number): void {
+    const H = HELICOPTER;
+    const cos = Math.cos(this.yaw),
+      sin = Math.sin(this.yaw);
+    const ahead = this.vx * cos + this.vy * sin;
+    const across = -this.vx * sin + this.vy * cos;
+    const going = Math.abs(ahead);
+    const banked = smooth(H.bankFrom, H.bankFull, going);
+    const pitchMost = H.maxPitch * this.tiltShare();
+    const rollMost = H.maxRoll * this.tiltShare();
+
+    // the turn asked for, no harder than the bank it may have here can make, and the push across that makes it and the slide
+    const cornering = Math.min(H.cornering, H.pull * Math.tan(rollMost));
+    const rate = turn * Math.min(H.turnRate, cornering / Math.max(going, 1e-6));
+    const airAcross = (H.drag + H.dragSquare * Math.abs(across)) * across;
+    const slide = strafe * H.slideSpeed * (1 - 0.5 * banked);
+    const sidePush = clamp(H.sideChase * (slide - across), -H.sidePush, H.sidePush);
+
+    // the speed asked for, and the push that goes after it, of what the turn has left
+    if (forward >= 0) this.standing = 0;
+    else if (ahead > 2) this.standing = H.stand;
+    else if (ahead < 0.5) this.standing = Math.max(0, this.standing - dt);
+    const want = forward > 0 ? forward * H.maxSpeed : this.standing > 0 ? 0 : forward * H.backSpeed;
+    // held back it brakes harder than let go, by as much as it is held back
+    const back = Math.max(0, -forward);
+    const slowing = H.coast + (H.brake - H.coast) * back;
+    const chase = H.chase + (H.chaseBack - H.chase) * back;
+    const airAhead = (H.drag + H.dragSquare * going) * ahead;
+    // turned as it slides, the nose comes round into the slide and makes it a speed ahead, which is to be taken off again
+    const wish =
+      clamp(chase * (want - ahead), -slowing, forward > 0 ? H.push : slowing) + airAhead - slide * this.yawRate;
+    // the turn comes first, then the way ahead, and a slide has what they leave: with the slide before the way ahead there
+    // was too little left to stop it by, turned and slid at once, and it went on for ever with S held
+    const turning = clamp(ahead * rate + airAcross, -H.cornering, H.cornering);
+    const room =
+      strafe === 0
+        ? H.cornering
+        : Math.min(H.cornering, rest(H.budget, Math.min(Math.abs(wish), rest(H.budget, turning))));
+    const side = clamp(ahead * rate + sidePush + airAcross, -room, room);
+    const left = rest(H.budget, side);
+    const push = clamp(wish, -left, left);
+
+    this.tilt(
+      dt,
+      clamp(Math.atan(push / H.pull), -pitchMost, pitchMost),
+      clamp(-Math.atan(side / H.pull), -rollMost, rollMost),
+    );
+    // near the ground it may not tilt to stop itself, so what the tilt it may not have would have done to slow it is given
+    // it outright: without it S did no more than letting go just where a landing wants it, and it skated off the pad. It is
+    // given nothing to gather way by
+    const stop = past(push, H.pull * Math.tan(pitchMost), H.pull * Math.tan(H.maxPitch));
+    const hold = past(side, H.pull * Math.tan(rollMost), H.pull * Math.tan(H.maxRoll));
+    const pushed = H.pull * Math.tan(this.pitch) - airAhead + (stop * ahead < 0 ? stop : 0);
+    const drawn = -H.pull * Math.tan(this.roll) - airAcross + (hold * across < 0 ? hold : 0);
+
+    // the nose: as asked at the hover, and at speed mostly round with the bend it is really flying, and out of its slip
+    const slip = going > 1 ? Math.atan2(across, going) * Math.sign(ahead) : 0;
+    const bend = (drawn * Math.sign(ahead)) / Math.max(going, H.bankFrom) + H.vane * slip;
+    // slid, it is the pedals' alone: a slide is a slip that is asked for, and blown into it the nose never stopped turning
+    const share = strafe === 0 ? banked * H.bankShare : 0;
+    const round = clamp(rate + (bend - rate) * share, -H.turnRate, H.turnRate);
+    this.yawRate += (round - this.yawRate) * (1 - Math.exp(-H.turnEase * dt));
+    this.yaw = wrapYaw(this.yaw + this.yawRate * dt);
+
+    this.vx += (pushed * cos - drawn * sin) * dt;
+    this.vy += (pushed * sin + drawn * cos) * dt;
+    // all but still and level with nothing asked is still, so that it hangs exactly where it is
+    if (forward === 0 && strafe === 0 && this.speed < 0.02 && Math.hypot(this.pitch, this.roll) < 0.002)
+      this.vx = this.vy = 0;
+    this.holdToTopSpeed();
+  }
+
+  /**
+   * How much of its tilt it may have here: all of it from `tiltRoom` over what is under its skids, and hardly any on it. Over
+   * water that is the surface, and not the hover over it that is as low as it goes.
+   */
+  private tiltShare(): number {
+    const H = HELICOPTER;
+    const over = this.height + (this.wet ? HOVER_OVER_WATER : 0) + Math.min(0, this.vz) * H.tiltAhead;
+    // the little left it to creep by is only while it holds its height: come down on, it would put a skid in
+    const least = H.tiltLeast * clamp(1 + this.vz / H.landSpeed, 0, 1);
+    return clamp(over / H.tiltRoom, least, 1);
+  }
+
+  /**
+   * The tilt brought toward (pitch, roll) for a step, as fast as it can be without swinging past. It is worked out exactly
+   * and not a push at a time, so that it is the same however the time is cut, and never runs away.
+   */
+  private tilt(dt: number, pitch: number, roll: number): void {
+    const { pitchQuick, rollQuick, maxPitch, maxRoll } = HELICOPTER;
+    const pitchLeft = Math.exp(-pitchQuick * dt);
+    const pitchOff = this.pitch - pitch;
+    const pitchGoes = (this.pitchRate + pitchQuick * pitchOff) * dt;
+    this.pitch = clamp(pitch + (pitchOff + pitchGoes) * pitchLeft, -maxPitch, maxPitch);
+    this.pitchRate = (this.pitchRate - pitchQuick * pitchGoes) * pitchLeft;
+    const rollLeft = Math.exp(-rollQuick * dt);
+    const rollOff = this.roll - roll;
+    const rollGoes = (this.rollRate + rollQuick * rollOff) * dt;
+    this.roll = clamp(roll + (rollOff + rollGoes) * rollLeft, -maxRoll, maxRoll);
+    this.rollRate = (this.rollRate - rollQuick * rollGoes) * rollLeft;
+  }
+
+  /** Set rocking the way it was thrown, by a knock that has changed its speed by (kx, ky). */
+  private rock(kx: number, ky: number): void {
+    const { knock, knockMost } = HELICOPTER;
+    const cos = Math.cos(this.yaw),
+      sin = Math.sin(this.yaw);
+    this.pitchRate += clamp((kx * cos + ky * sin) * knock, -knockMost, knockMost);
+    this.rollRate -= clamp((-kx * sin + ky * cos) * knock, -knockMost, knockMost);
+  }
+
+  /** Its speed across the ground held to the most it may be, whatever has added to it. */
+  private holdToTopSpeed(): void {
+    const { maxSpeed } = HELICOPTER;
+    const { speed } = this;
+    if (speed <= maxSpeed) return;
+    this.vx *= maxSpeed / speed;
+    this.vy *= maxSpeed / speed;
   }
 
   /**
@@ -379,7 +597,8 @@ export class Helicopter {
       this.riseClear();
     }
     this.yaw = wrapYaw(yaw);
-    this.yawRate = 0;
+    this.yawRate = this.pitchRate = this.rollRate = this.climbing = this.standing = 0;
+    this.touched = false;
     this.pitch = this.landed ? this.slopePitch() : 0;
     this.roll = this.landed ? this.slopeRoll() : 0;
   }
@@ -398,19 +617,24 @@ export class Helicopter {
     this.wet = this.waterAt(this.x, this.y) !== NO_WATER;
   }
 
+  /** Set on ground that has risen to meet it, and falling no longer. */
+  private caught(): void {
+    this.z = this.floor;
+    this.vz = Math.max(this.vz, 0);
+    this.climbing = Math.max(this.climbing, 0);
+  }
+
   /**
    * Out of anything solid it is in, and knocked back off it, and then kept inside the world's edge. A glancing knock
    * turns speed along a solid into speed up or down, which is held to what it can fly.
    */
   private pushOut(): void {
-    const H = HELICOPTER;
+    const { climbSpeed } = HELICOPTER;
+    const { vx, vy } = this;
     if (this.solid?.collide(this)) {
-      this.vz = clamp(this.vz, -H.climbSpeed, H.climbSpeed);
-      const speed = Math.hypot(this.vx, this.vy);
-      if (speed > H.maxSpeed) {
-        this.vx *= H.maxSpeed / speed;
-        this.vy *= H.maxSpeed / speed;
-      }
+      this.vz = clamp(this.vz, -climbSpeed, climbSpeed);
+      this.holdToTopSpeed();
+      if (!this.landed) this.rock(this.vx - vx, this.vy - vy);
     }
     const b = this.bounds;
     if (this.x < b.minX) {
@@ -443,10 +667,7 @@ export class Helicopter {
       }
       this.pushOut();
       this.findFloor();
-      if (this.z < this.floor) {
-        this.z = this.floor;
-        if (this.vz < 0) this.vz = 0;
-      }
+      if (this.z < this.floor) this.caught();
     }
   }
 
@@ -464,7 +685,8 @@ export class Helicopter {
     this.z = Math.max(z, this.floor);
     this.vx = -this.solid!.bounce * vx;
     this.vy = -this.solid!.bounce * vy;
-    this.vz = 0;
+    this.vz = this.climbing = 0;
+    if (!this.landed) this.rock(this.vx - vx, this.vy - vy);
     this.riseClear();
   }
 
@@ -494,13 +716,24 @@ export class Helicopter {
 
 const TAU = Math.PI * 2;
 
+/** What is left across of a push of `all` in some direction, when `one` way takes its part of it. */
+function rest(all: number, one: number): number {
+  return Math.sqrt(Math.max(0, all * all - one * one));
+}
+
+/** How much of `v` is past `may`, either way, counting it as no more than `most`: nothing if it is within. */
+function past(v: number, may: number, most: number): number {
+  return clamp(v, -most, most) - clamp(v, -may, may);
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/** `from` moved toward `to` by at most `by`, and no further than it. */
-function moveToward(from: number, to: number, by: number): number {
-  return from < to ? Math.min(from + by, to) : Math.max(from - by, to);
+/** An easing from nothing at `from` to one at `to`, flat at each end. */
+function smooth(from: number, to: number, at: number): number {
+  const k = clamp((at - from) / (to - from), 0, 1);
+  return k * k * (3 - 2 * k);
 }
 
 /** An angle wrapped into [0, 2π). */

@@ -78,7 +78,7 @@ export class Sway {
   /** How many trees the wash reached when there was no room for them in the pool, all told: none, on this island. */
   missed = 0;
   /** The wash it was last stepped in, copied: what each tree it holds was held for, whatever has moved since. */
-  readonly source: WashSource = { x: 0, y: 0, z: 0, rotorSpeed: 0 };
+  readonly source: WashSource = { x: 0, y: 0, z: 0, rotorSpeed: 0, thrust: 0 };
   private readonly slots: Int32Array;
   /** The trees sorted into squares of `SWAY.cell`, so those in the wash are found without looking at the rest. */
   private readonly grid: TreeGrid;
@@ -125,7 +125,8 @@ export class Sway {
     this.source.y = source.y;
     this.source.z = source.z;
     this.source.rotorSpeed = source.rotorSpeed;
-    if (washStrength(source.rotorSpeed) > 0) this.takeIn(source);
+    this.source.thrust = source.thrust;
+    if (washStrength(source) > 0) this.takeIn(source);
     const { trees, stride, give } = this.trees;
     const w = this.wash;
     const pull = OMEGA * OMEGA;

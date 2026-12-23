@@ -9,6 +9,15 @@ describe('the subtitle', () => {
     expect(panelSubtitle([{ best: null }])).toBe('0 of 1 done · land on a crate or fly a start, anywhere');
     expect(panelSubtitle([{ best: 3 }, { best: 4 }])).toBe('2 of 2 done · land on a crate or fly a start, anywhere');
   });
+
+  it('tells a player back with times from before the helicopter flew by its tilt why there are none, until there is one', () => {
+    const none = [{ best: null }, { best: null }];
+    expect(panelSubtitle(none, 2)).toBe('0 of 2 done · it flies differently now, so best times start afresh');
+    expect(panelSubtitle([{ best: 17 }, { best: null }], 2)).toBe(
+      '1 of 2 done · land on a crate or fly a start, anywhere',
+    );
+    expect(panelSubtitle(none, 0)).toBe('0 of 2 done · land on a crate or fly a start, anywhere');
+  });
 });
 
 describe('the structures section', () => {

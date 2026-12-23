@@ -30,14 +30,14 @@ import { Game } from '../src/game';
 import { BOARD, WINCH, type Step } from '../src/mission';
 import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, Helicopter, IDLE, type Controls } from '../src/helicopter';
 import { ChaseCamera } from '../src/chase';
-import { checkCamera, checkInvariants } from '../src/invariants';
+import { FlightWatch, checkCamera, checkInvariants } from '../src/invariants';
 import { TREE_STRIDE } from '../src/island';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS, TREE_KINDS } from '../src/arena';
 import { treeSize } from '../src/meshes';
-import { Progress, memoryStore } from '../src/progress';
+import { HANDLING, Progress, memoryStore } from '../src/progress';
 import { PATCH } from '../src/fire';
 import { NO_WATER, SCOOP } from '../src/water';
-import { seeded } from '../src/random';
+import { seeded, type Random } from '../src/random';
 
 const DT = 1 / 60;
 /** How many frames between checks, when nothing has just been done. */
@@ -94,6 +94,41 @@ export function framesToCover(distance: number): number {
   return n;
 }
 
+/**
+ * The save a seed's player comes back with: some levels done, any of them as chance says, none or all, their times flown
+ * on the helicopter as it is or, on every fifth seed, on the one before, which are set aside; some structures collected
+ * and packages found, any of them, and now and then one a later game has that this one does not.
+ */
+export function saveFor(seed: number, random: Random) {
+  return {
+    ...(seed % 5 === 0 ? {} : { handling: HANDLING }),
+    best: Object.fromEntries(LEVELS.flatMap((l, k) => (random() < 0.5 ? [[l.id, 40 + 20 * k]] : []))),
+    collected: [
+      ...COLLECTIBLES.flatMap((c) => (random() < 0.3 ? [c.id] : [])),
+      ...(random() < 0.2 ? ['from-a-later-game'] : []),
+    ],
+    found: [
+      ...PACKAGES.flatMap((p) => (random() < 0.25 ? [p.id] : [])),
+      ...(random() < 0.2 ? ['from-a-later-game'] : []),
+    ],
+  };
+}
+
+/**
+ * How many frames it takes to land from `height` over the ground with the lift held down, and a few over, found by
+ * letting one down: the last of the way is on the cushion, and takes as long as the flight as it is now makes it.
+ */
+export function framesToLandFrom(height: number): number {
+  const heli = new Helicopter({ bounds: { minX: -9, minY: -9, maxX: 9, maxY: 9 }, heightAt: () => 0 });
+  heli.place(0, 0, height, 0);
+  let n = 0;
+  for (; !heli.landed; n++) {
+    if (n > 60 * 60) throw new Error(`the helicopter does not land from ${height} in a minute, let down`);
+    heli.step(DT, { forward: 0, turn: 0, lift: -1 });
+  }
+  return n + 20;
+}
+
 /** The furthest before an opening it is lined up from, and how long a run from there takes to be through it and well on past. */
 const LINED_UP = 25;
 const RUN_THROUGH = framesToCover(LINED_UP + 19);
@@ -124,21 +159,8 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
   });
 
   try {
-    // a player back for another go, with some levels done, any of them as chance says, none or all
     if (level !== undefined && !LEVELS.some((l) => l.id === level)) throw new Error(`there is no level "${level}"`);
-    // and with some structures collected, any of them, and now and then one a later game has that this one does not
-    const save = {
-      best: Object.fromEntries(LEVELS.flatMap((l, k) => (random() < 0.5 ? [[l.id, 40 + 20 * k]] : []))),
-      collected: [
-        ...COLLECTIBLES.flatMap((c) => (random() < 0.3 ? [c.id] : [])),
-        ...(random() < 0.2 ? ['from-a-later-game'] : []),
-      ],
-      // and some packages found, any of them, and now and then one a later game has
-      found: [
-        ...PACKAGES.flatMap((p) => (random() < 0.25 ? [p.id] : [])),
-        ...(random() < 0.2 ? ['from-a-later-game'] : []),
-      ],
-    };
+    const save = saveFor(seed, random);
     // how many frames the current thing is still held for, whether it is a landing, which ends when the skids touch,
     // the rhythm the lift is tapped at, frames on and frames in all, if it is a hover, and whether it is a run of
     // openings, each lined up on as the last is passed, and the step it is at; and the action it goes on to when this one is done,
@@ -200,6 +222,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     }
     // the camera as the page has it, over the ground and the treetops, put behind the helicopter wherever it is put
     const rig = new ChaseCamera(game.island.ground, game.crown, game.solids);
+    const watch = new FlightWatch(game);
     rig.snap(heli);
     const sizes = TREE_KINDS.map(treeSize);
     const { bounds } = heli;
@@ -220,7 +243,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     const touchingEdge = () =>
       heli.x === bounds.minX || heli.x === bounds.maxX || heli.y === bounds.minY || heli.y === bounds.maxY;
     /** How many frames it takes to come down from its height at full tilt, and a second to spare, but not a whole mountain's worth. */
-    const framesToLand = () => Math.min(300, Math.ceil((heli.height / HELICOPTER.climbSpeed) * 60) + 60);
+    const framesToLand = () => Math.min(360, framesToLandFrom(heli.height));
     /** Somewhere over dry land, if a few tries find any: half the island is sea, and the hills are what the monkey is for. */
     const somewhereOnLand = (): [number, number] => {
       let x = 0,
@@ -1056,6 +1079,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       const wasAtEdge = touchingEdge();
       const wasSwaying = game.sway.count;
       game.step(DT, controls);
+      watch.step(DT, controls);
       rig.step(DT, heli);
       if (game.solids.touched) {
         // the solid touched: a structure, if the nearest is within its reach of its middle, and a ring if not
@@ -1103,7 +1127,12 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         }
       }
       if (frame % CHECK_EVERY === 0) {
-        const problems = [...checkInvariants(game), ...checkCamera(rig, game, sizes), ...startProblems];
+        const problems = [
+          ...checkInvariants(game),
+          ...watch.problems(),
+          ...checkCamera(rig, game, sizes),
+          ...startProblems,
+        ];
         // what is collected only grows within a game, which needs the count from the last check
         if (game.collection.count < collectedAt)
           problems.push(

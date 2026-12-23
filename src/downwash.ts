@@ -1,8 +1,8 @@
 /**
  * The wash under the main rotor: the air it drives down, which spreads out
  * across the ground when it meets it. What it does at a point is worked out
- * here, from where the helicopter is and how fast its rotor turns, and
- * nothing else; what that point is (a tree now, a delivery later) is the
+ * here, from where the helicopter is, how fast its rotor turns and how hard
+ * it pulls, and nothing else; what that point is (a tree now, a delivery later) is the
  * caller's. Without it nothing on the island could feel the helicopter go
  * over, and each thing that did would work the air out for itself.
  *
@@ -26,12 +26,16 @@ export const DOWNWASH = {
   floor: 0.1,
 };
 
-/** Where the wash comes from: the helicopter's middle, its skids' height above the sea, and how fast its rotor turns. */
+/**
+ * Where the wash comes from: the helicopter's middle, its skids' height above the sea, how fast its rotor turns, and how
+ * much of its pull the rotor gives, from nothing to one.
+ */
 export interface WashSource {
   x: number;
   y: number;
   z: number;
   rotorSpeed: number;
+  thrust: number;
 }
 
 /**
@@ -44,10 +48,14 @@ export interface Wash {
   down: number;
 }
 
-/** How strong the wash of a rotor turning at `rotorSpeed` is, from nothing to one: as the square of the speed, as a rotor's thrust is, and nothing under the floor. */
-export function washStrength(rotorSpeed: number): number {
+/**
+ * How strong the wash of a rotor turning at `rotorSpeed` and giving `thrust` of its pull is, from nothing to one: as the
+ * square of the speed, by the share it pulls, since a rotor turning flat on a pad blows nothing however fast it turns;
+ * and nothing under the floor.
+ */
+export function washStrength({ rotorSpeed, thrust }: Readonly<Pick<WashSource, 'rotorSpeed' | 'thrust'>>): number {
   const share = Math.min(1, rotorSpeed / HELICOPTER.rotorFull);
-  const strength = share * share;
+  const strength = share * share * thrust;
   return strength < DOWNWASH.floor ? 0 : strength;
 }
 
@@ -56,7 +64,7 @@ export function washAt(source: Readonly<WashSource>, x: number, y: number, z: nu
   out.x = 0;
   out.y = 0;
   out.down = 0;
-  const strength = washStrength(source.rotorSpeed);
+  const strength = washStrength(source);
   if (strength === 0) return out;
   const dx = x - source.x,
     dy = y - source.y;

@@ -9,8 +9,10 @@
  * is refused, with the reason, and play starts fresh; it is written over only
  * once there is something to keep. A time that is not a time, or a name that is
  * not a level's, is dropped, and the rest kept. A level the game does not
- * list is kept too, as a later game's save would have one. Without it a
- * player would lose their times on every visit.
+ * list is kept too, as a later game's save would have one. Times flown
+ * before the helicopter flew as it does now are set aside, and not shown as
+ * the best nor thrown away. Without it a player would lose their times on
+ * every visit.
  */
 
 /** The key the save is kept under in the browser: given out with the first save, so kept. */
@@ -26,14 +28,26 @@ export const SAVE = {
 };
 
 /**
+ * The number of the flight the best times are flown on: one more each time the helicopter is made to fly so differently
+ * that a time from before cannot be set beside one from after. The first, which no save says, went where its stick
+ * pointed; the second flies by its tilt, and takes about a fifth longer round a course. The times set aside in a save of the
+ * second are therefore all of the first's: when this is raised again they are to be kept apart from the second's, which
+ * read into the same place would write over them.
+ */
+export const HANDLING = 2;
+
+/**
  * What a level's name may be, and a structure's: words in small letters and figures, joined by hyphens, as
  * `first-delivery` and `gorge-bridge`.
  */
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** The save as it is written: the best time on each level, in seconds, by its name. */
+/** The save as it is written: the best time on each level, in seconds, by its name, and the flight they were flown on. */
 export interface SaveShape {
+  handling: number;
   best: Record<string, number>;
+  /** The best times flown before that flight, set aside: kept, and shown nowhere. */
+  earlier: Record<string, number>;
   /** The structures collected, by name, in the order they were. */
   collected: string[];
   /** The packages found, by name, in the order they were. */
@@ -85,8 +99,15 @@ function isTime(seconds: unknown): seconds is number {
 }
 
 export class Progress {
-  /** The best time on each level, in seconds, by its name. */
+  /** The best time on each level, in seconds, by its name, on the helicopter as it flies now. */
   readonly best = new Map<string, number>();
+  /**
+   * The best times from before it flew so, by the same names. They were flown on a quicker machine, so held up as the
+   * best they could not be beaten; and they are the player's, so they are not thrown away.
+   */
+  readonly earlier = new Map<string, number>();
+  /** The flight the best times were flown on: this one, unless the save is a later game's, whose number is kept. */
+  private handling = HANDLING;
   /**
    * The structures collected, by name, in the order they were. Public so that the game's rules can read it; it is
    * added to only through `collect`, which keeps it free of names that are not names and of any twice.
@@ -131,7 +152,13 @@ export class Progress {
 
   /** The save as it is written. */
   toJSON(): SaveShape {
-    return { best: Object.fromEntries(this.best), collected: [...this.collected], found: [...this.found] };
+    return {
+      handling: this.handling,
+      best: Object.fromEntries(this.best),
+      earlier: Object.fromEntries(this.earlier),
+      collected: [...this.collected],
+      found: [...this.found],
+    };
   }
 
   /** The save written to its store. */
@@ -148,18 +175,31 @@ export class Progress {
       return 'it is not JSON';
     }
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'it is not a table';
-    this.readNames((raw as Record<string, unknown>).collected, this.collected);
-    this.readNames((raw as Record<string, unknown>).found, this.found);
-    const best = (raw as Record<string, unknown>).best;
+    const { handling, best, earlier, collected, found } = raw as Record<string, unknown>;
+    this.readNames(collected, this.collected);
+    this.readNames(found, this.found);
+    this.readTimes(earlier, this.earlier);
     // a save from before there were times, the template's own, has none, and is a fresh start and not a broken save
     if (best === undefined) return null;
     if (typeof best !== 'object' || best === null || Array.isArray(best)) return 'its best times are not a table';
-    // read as its own entries, so a name like `__proto__` is a name like any other, and is not a level's
-    for (const [id, seconds] of Object.entries(best)) {
-      if (this.best.size >= SAVE.kept) break;
-      if (NAME.test(id) && isTime(seconds)) this.best.set(id, seconds);
-    }
+    // times flown on an earlier flight, which a save that does not say is, are set aside
+    const flown = Number.isSafeInteger(handling) ? (handling as number) : 1;
+    this.handling = Math.max(HANDLING, flown);
+    this.readTimes(best, flown < HANDLING ? this.earlier : this.best);
     return null;
+  }
+
+  /**
+   * The times in a table in a save, by the levels' names, what can be read of them: a field that is not a table is
+   * dropped, and in a table each time that is not one, each name that is not one, and each past the limit.
+   */
+  private readTimes(field: unknown, into: Map<string, number>): void {
+    if (typeof field !== 'object' || field === null || Array.isArray(field)) return;
+    // read as its own entries, so a name like `__proto__` is a name like any other, and is not a level's
+    for (const [id, seconds] of Object.entries(field)) {
+      if (into.size >= SAVE.kept) break;
+      if (NAME.test(id) && isTime(seconds)) into.set(id, seconds);
+    }
   }
 
   /**

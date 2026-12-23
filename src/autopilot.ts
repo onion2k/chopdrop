@@ -49,8 +49,11 @@ export const PILOT = {
   /** The heading it must be within of the pad, in radians, before it pushes forward; and how hard it turns toward it. */
   aimed: 0.35,
   steer: 2.5,
-  /** How it comes in: the speed it may have at a distance is what braking at `brake` would shed by the pad. */
-  brake: 9,
+  /**
+   * How it comes in: the speed it may have at a distance is what braking at `brake` would shed by the pad. It is well
+   * under what the helicopter brakes at, since its tilt takes a moment to come round.
+   */
+  brake: 7,
   /** How near the pad's middle it must be, and how slow, to come down onto it. */
   over: 2.5,
   slow: 1.5,
@@ -58,13 +61,15 @@ export const PILOT = {
   hold: 0.25,
   /**
    * How it flies a ring: onto its axis this far before it, at its height, where it is wide of it; on past it once within
-   * `line` of its face; through at `through`; and beside a ring it has missed, this far out past its rim before it goes
-   * round behind it again.
+   * `line` of its face; through at `through`, as fast as leaves it room to bank round to the next; and beside a ring it
+   * has missed, this far out past its rim before it goes round behind it again.
    */
   lead: 25,
   line: 2,
-  through: 16,
+  through: 13,
   beside: 18,
+  /** How fast it comes to the ring's axis from wide of it, to turn onto it. */
+  corner: 8,
   /** How wide a cone behind a ring, about its axis, it flies straight at the ring's middle from: a tan of 45 degrees. */
   cone: 1,
   /**
@@ -76,6 +81,8 @@ export const PILOT = {
   near: 10,
   /** How near its rotor may come to a block on its way before it goes round or over. */
   margin: 3,
+  /** With a way to go it is never lower than this over the ground: down there it may hardly tilt, and it is its tilt that takes it anywhere. */
+  room: 1.5,
 };
 
 /**
@@ -102,7 +109,7 @@ export const FIGHT = {
   far: 80,
   through: 16,
   dive: 3,
-  slope: 0.8,
+  slope: 0.6,
   above: 9,
   gate: 8,
   samples: 8,
@@ -314,7 +321,7 @@ export class Autopilot {
     // up to its cruise and held there, and never lower while it has a way to go; and off the ground first, which it
     // cannot move across: a detour that holds the height it is at, as the way out from under a deck does, asks for
     // no climb, and a helicopter that had settled on the ground there would sit pressing forward for ever
-    c.lift = h.landed ? 1 : clamp(HOVER_LIFT + (cruise - h.z) * PILOT.hold, -1, 1);
+    c.lift = this.tooLow() ? 1 : clamp(HOVER_LIFT + (cruise - h.z) * PILOT.hold, -1, 1);
     return c;
   }
 
@@ -481,8 +488,14 @@ export class Autopilot {
     const speed = far > FIGHT.far ? HELICOPTER.maxSpeed : FIGHT.through;
     if (Math.abs(off) < PILOT.aimed && ready) c.forward = clamp((speed - along) / 4, -1, 1);
     else if (along > 1) c.forward = -1;
-    c.lift = h.landed ? 1 : this.hold(want);
+    c.lift = this.tooLow() ? 1 : this.hold(want);
     return c;
+  }
+
+  /** Whether it is on the ground, or so near it that it may hardly tilt, and must climb to go anywhere; over water its hover is room enough. */
+  private tooLow(): boolean {
+    const h = this.game.helicopter;
+    return !h.overWater && h.height < PILOT.room;
   }
 
   /** The top of the highest ground or crown on the way of `dist` from here along the unit vector (ux, uy). Makes nothing. */
@@ -561,7 +574,10 @@ export class Autopilot {
       // behind it, but wide of it: to its axis, before it
       to = -PILOT.lead;
       off = 0;
-      speed = HELICOPTER.maxSpeed;
+      // as fast as leaves it, braked, no more than `corner` by there: it turns onto the axis there, and too fast for the
+      // turn it swung across it and round again for ever
+      const left = Math.hypot(r.x + to * ax - h.x, r.y + to * ay - h.y);
+      speed = Math.min(HELICOPTER.maxSpeed, Math.sqrt(PILOT.corner ** 2 + 2 * PILOT.brake * left));
     } else if (along < PILOT.near && Math.abs(across) < wide) {
       // just in front of it: straight out sideways past its rim, before anything else
       to = Math.max(along, 5);
@@ -588,7 +604,7 @@ export class Autopilot {
     if (Math.abs(turn) < PILOT.aimed && h.z > want - 6) c.forward = clamp((speed - ahead) / 4, -1, 1);
     else if (ahead > 1) c.forward = -1;
     // off the ground first, which it cannot turn on
-    c.lift = h.landed ? 1 : clamp(HOVER_LIFT + (want - h.z) * PILOT.hold, -1, 1);
+    c.lift = this.tooLow() ? 1 : clamp(HOVER_LIFT + (want - h.z) * PILOT.hold, -1, 1);
     return c;
   }
 

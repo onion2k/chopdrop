@@ -10,12 +10,13 @@ import { HELICOPTER } from '../src/helicopter';
 const { reach, column, full, depth, floor } = DOWNWASH;
 const { mastTop } = HELICOPTER.size;
 
-/** A helicopter with its middle over the origin, its hub `hub` above ground at height 0, its rotor at `rotorSpeed`. */
-const over = (hub: number, rotorSpeed: number = HELICOPTER.rotorFull): WashSource => ({
+/** A helicopter with its middle over the origin, its hub `hub` above ground at height 0, its rotor at `rotorSpeed` giving `thrust`. */
+const over = (hub: number, rotorSpeed: number = HELICOPTER.rotorFull, thrust = 1): WashSource => ({
   x: 0,
   y: 0,
   z: hub - mastTop,
   rotorSpeed,
+  thrust,
 });
 
 const at = (source: WashSource, x: number, y: number, z = 0): Wash => washAt(source, x, y, z, { x: 0, y: 0, down: 0 });
@@ -23,15 +24,22 @@ const across = (w: Wash) => Math.hypot(w.x, w.y);
 
 describe('the downwash', () => {
   it('is nothing from a rotor idling on the ground, and all there is from one at full speed', () => {
-    expect(washStrength(HELICOPTER.rotorIdle)).toBe(0);
-    expect(washStrength(HELICOPTER.rotorFull)).toBe(1);
+    expect(washStrength({ rotorSpeed: HELICOPTER.rotorIdle, thrust: 1 })).toBe(0);
+    expect(washStrength({ rotorSpeed: HELICOPTER.rotorFull, thrust: 1 })).toBe(1);
     expect(at(over(mastTop, HELICOPTER.rotorIdle), 8, 0)).toEqual({ x: 0, y: 0, down: 0 });
+  });
+
+  it('is by how much the rotor pulls: nothing from one turning flat out and pulling nothing, and half from one pulling half', () => {
+    expect(washStrength({ rotorSpeed: HELICOPTER.rotorFull, thrust: 0 })).toBe(0);
+    expect(washStrength({ rotorSpeed: HELICOPTER.rotorFull, thrust: 0.5 })).toBe(0.5);
+    expect(at(over(6, HELICOPTER.rotorFull, 0), 8, 0)).toEqual({ x: 0, y: 0, down: 0 });
+    expect(across(at(over(6, HELICOPTER.rotorFull, 0.5), 8, 0))).toBeCloseTo(0.5 * across(at(over(6), 8, 0)), 9);
   });
 
   it('grows with the rotor, from where it is first felt', () => {
     let last = 0;
     for (let speed = HELICOPTER.rotorIdle; speed <= HELICOPTER.rotorFull; speed += 2) {
-      const s = washStrength(speed);
+      const s = washStrength({ rotorSpeed: speed, thrust: 1 });
       expect(s).toBeGreaterThanOrEqual(last);
       if (s > 0) expect(s).toBeGreaterThanOrEqual(floor);
       last = s;

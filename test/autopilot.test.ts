@@ -355,6 +355,27 @@ describe('the autopilot among the structures', () => {
     }
   });
 
+  it.each(sweep([null, ...LEVELS.map((level) => level.id)]))(
+    'goes on from the end of %s through every structure in turn, never going round and round one it came at too fast',
+    (id) => {
+      const game = new Game({ random: seeded(1) });
+      const pilot = new Autopilot(game);
+      if (id) {
+        pilot.wanted = id;
+        expect(flown(game, within(id), undefined, pilot)).not.toBeNull();
+        pilot.wanted = null;
+      }
+      for (const { id: structure } of COLLECTIBLES) {
+        if (game.collection.has(structure)) continue;
+        pilot.collect = structure;
+        let f = 0;
+        for (; f < 60 * 100 && !game.collection.has(structure); f++) pilot.step(DT);
+        // the slowest is the west bridge from the west lake's fire, some 75 s; swung over its axis, it was never there
+        expect(game.collection.has(structure), `${structure}, in ${f / 60} s`).toBe(true);
+      }
+    },
+  );
+
   it('puts the level first: with a level going, or told one, it does not go for the structure', () => {
     const { game, pilot } = told('first-delivery');
     pilot.collect = 'gorge-bridge';
@@ -379,8 +400,8 @@ describe('the autopilot among the structures', () => {
 });
 
 describe('the autopilot and the packages', () => {
-  /** The longest it may take from home to land by any one, in seconds: the slowest takes some 56, to the one 417 m off over the gorge. */
-  const LIMIT = 90;
+  /** The longest it may take from home to land by any one, in seconds: the slowest takes some 56, to the one 417 m off over the gorge; from the shoulder towers to the far shore, 638 m, 95. */
+  const LIMIT = 105;
 
   it('refuses by name a package it is told that the game does not have', () => {
     const game = new Game({ random: seeded(1) });
@@ -596,6 +617,8 @@ describe('the autopilot and the rescues', () => {
     const { game, pilot } = told('boat-rescue');
     const spot = spotOf('boat-rescue');
     let loaded = 0;
+    // off its own pad first, which takes a moment while the rotor winds up
+    for (let f = 0; f < 60 && game.helicopter.landed; f++) pilot.step(DT);
     for (let f = 0; f < 150 * 60 && game.mission.level === null; f++) {
       pilot.step(DT);
       const h = game.helicopter;

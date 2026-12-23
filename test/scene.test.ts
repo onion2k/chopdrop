@@ -738,6 +738,7 @@ describe('the trees in the downwash', () => {
     y: wood.y,
     z: island.ground.heightAt(wood.x, wood.y) + 4,
     rotorSpeed: HELICOPTER.rotorFull,
+    thrust: 1,
   };
   const treePools = () => freshMovers.map((_, k) => k).filter((k) => k >= 6);
   /** Whether every tree but those in `except` stands exactly as the scene first placed it. */
@@ -2088,6 +2089,7 @@ describe('the burnt trees', () => {
       y: fire.y,
       z: island.ground.heightAt(fire.x, fire.y) + 4,
       rotorSpeed: HELICOPTER.rotorFull,
+      thrust: 1,
     };
     const sway = islandSway();
     let t = 0;
@@ -2116,6 +2118,7 @@ describe('the burnt trees', () => {
       y: fire.y,
       z: island.ground.heightAt(fire.x, fire.y) + 4,
       rotorSpeed: HELICOPTER.rotorFull,
+      thrust: 1,
     };
     const scene = new Scene();
     scene.dynamic(island);

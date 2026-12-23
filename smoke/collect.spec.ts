@@ -8,7 +8,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
 import type { Gate } from '../src/mission';
-import { fingers, leverTravel, ready, start, watch } from './game';
+import { events, fingers, leverTravel, ready, start, watch } from './game';
 
 /** The towers these tests fly through, which stand clear of every level's way, so nothing but a collection is told. */
 const ID = 'lakeside-towers';
@@ -17,7 +17,6 @@ const WORDS = `Collected ${NAME} · 1 of 7`;
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
 const step = (page: Page, frames: number) => page.evaluate((n) => window.game!.step(n), frames);
-const events = (page: Page) => page.evaluate(() => window.game!.events());
 const opening = async (page: Page, id = ID): Promise<Gate> =>
   (await page.evaluate(() => window.game!.content().collectibles)).find((c) => c.id === id)!.opening;
 
@@ -160,7 +159,11 @@ test('a save from before there were structures loads with none collected, the pa
   await step(page, 1);
   const old = await state(page);
   expect([old.collected, old.gold]).toEqual([[], 0]);
-  expect((await page.evaluate(() => window.game!.save())).best).toEqual({ 'first-delivery': 41.2 });
+  // its times were flown on the old handling, and are set aside
+  expect(await page.evaluate(() => window.game!.save())).toMatchObject({
+    best: {},
+    earlier: { 'first-delivery': 41.2 },
+  });
   await page.keyboard.press('Escape');
   await expect(page.locator('#panel .structures h3')).toHaveText('Structures0 of 7');
   await expect(page.locator('#panel .structures .item.got')).toHaveCount(0);

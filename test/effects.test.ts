@@ -661,10 +661,11 @@ describe('making nothing', () => {
 
 describe('the wash', () => {
   const effects = new Effects(FIRES, PEOPLE);
-  const heli = (rotorSpeed: number) => ({ x: 10, y: -20, z: 40, rotorSpeed });
+  const heli = (rotorSpeed: number, thrust = 1) => ({ x: 10, y: -20, z: 40, rotorSpeed, thrust });
 
   it('is none while the rotor is idling, and the rotor’s air at its hub when it turns', () => {
     expect(effects.wash(heli(HELICOPTER.rotorIdle))).toEqual([]);
+    expect(effects.wash(heli(HELICOPTER.rotorFull, 0)), 'nor by one that turns and pulls nothing').toEqual([]);
     const [wash] = effects.wash(heli(HELICOPTER.rotorFull));
     expect(wash.position).toEqual([10, -20, 40 + HELICOPTER.size.mastTop]);
     expect(wash.radius).toBe(HELICOPTER.size.rotorRadius);
@@ -677,6 +678,8 @@ describe('the wash', () => {
     const half = effects.wash(heli(0.7 * HELICOPTER.rotorFull))[0].speed;
     const b = effects.wash(heli(HELICOPTER.rotorFull));
     expect(half).toBeLessThan(WASH.speed);
+    expect(effects.wash(heli(HELICOPTER.rotorFull, 0.5))[0].speed).toBeCloseTo(WASH.speed / 2, 6);
+    effects.wash(heli(HELICOPTER.rotorFull));
     expect(half).toBeGreaterThan(0);
     expect(b[0]).toBe(a[0]);
     expect(b).toBe(a);

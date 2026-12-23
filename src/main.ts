@@ -194,6 +194,7 @@ async function main() {
       passed: (ring, of) => tell(`passed ${ring} ${of}`),
       through: (label) => tell(`through ${label}`),
       landed: (pad) => tell(`landed ${pad}`),
+      touched: (down, across) => tell(`touched ${down.toFixed(2)} ${across.toFixed(2)}`),
       scooped: () => tell('scooped'),
       // the spray is not told here: it follows the bucket while the game's pour goes, which `emitEffects` reads each frame
       dropped: (fire) => tell(`dropped ${fire}`),
@@ -268,7 +269,13 @@ async function main() {
    */
   function showPanel() {
     input.touch.release();
-    panel.show(levelRows(game), game.mission.level?.id ?? null, game.collection.ids, game.finds.ids);
+    panel.show(
+      levelRows(game),
+      game.mission.level?.id ?? null,
+      game.collection.ids,
+      game.finds.ids,
+      progress.earlier.size,
+    );
     hud.listing = true;
     document.body.classList.add('listing');
   }

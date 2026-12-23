@@ -111,9 +111,9 @@ test('flies by the keyboard', async ({ page }) => {
 
   // high enough that coming down again gets up to the speed it comes down at, before it is eased onto the ground
   await page.keyboard.down('Space');
-  const climbed = await until((now) => now.height > 20);
+  const climbed = await until((now) => now.height > 40);
   await page.keyboard.up('Space');
-  expect(climbed.height, 'Space climbs').toBeGreaterThan(20);
+  expect(climbed.height, 'Space climbs').toBeGreaterThan(40);
 
   const along = (now: State) =>
     (now.x - climbed.x) * Math.cos(climbed.yaw) + (now.y - climbed.y) * Math.sin(climbed.yaw);
@@ -123,13 +123,12 @@ test('flies by the keyboard', async ({ page }) => {
   expect(along(flown), 'W moves it along its heading').toBeGreaterThan(5);
 
   await page.keyboard.down('a');
-  await step(30);
+  const turned = await until((now) => now.yaw - flown.yaw > 0.3);
   await page.keyboard.up('a');
-  const turned = await state();
   expect(turned.yaw - flown.yaw, 'A turns it left').toBeGreaterThan(0.3);
 
   // nothing held: it hangs where it is, to the centimetre
-  await step(90);
+  await step(120);
   const held = await state();
   expect(held.vz, 'let go, it holds still').toBe(0);
   expect(held.landed).toBe(false);
@@ -138,13 +137,14 @@ test('flies by the keyboard', async ({ page }) => {
   // Space and Shift together cancel, to the hover
   await page.keyboard.down('Space');
   await page.keyboard.down('Shift');
-  await step(30);
+  await step(60);
   await page.keyboard.up('Space');
   await page.keyboard.up('Shift');
   expect((await state()).vz, 'Space and Shift together hold still').toBeCloseTo(0, 6);
 
   // Shift brings it down at the climb speed, eased over the last of the way so it touches down gently
   await page.keyboard.down('Shift');
+  await page.evaluate(() => window.game!.events());
   let landed = turned.landed;
   let fastest = 0;
   let touched = 0;
@@ -158,15 +158,19 @@ test('flies by the keyboard', async ({ page }) => {
   }
   await page.keyboard.up('Shift');
   expect(landed, 'Shift brings it down to the ground').toBe(true);
-  expect(fastest, 'at the climb speed').toBeCloseTo(-HELICOPTER.climbSpeed, 6);
-  expect(touched, 'and eased: it touches down no faster than the landing speed').toBeLessThanOrEqual(
-    HELICOPTER.landSpeed + 1e-6,
+  expect(fastest, 'at the climb speed').toBeCloseTo(-HELICOPTER.climbSpeed, 1);
+  expect(touched, 'and eased: it touches down at about the landing speed').toBeLessThan(HELICOPTER.landSpeed * 1.2);
+  expect(touched, 'and no softer than it says').toBeGreaterThan(HELICOPTER.landSpeed - 0.5);
+  const [line, ...more] = await page.evaluate(() => window.game!.events());
+  expect(line, 'and tells how hard, and how fast across').toMatch(/^touched [01]\.\d\d 0\.\d\d$/);
+  expect(Math.abs(Number(line.split(' ')[1]) - touched), 'of the step before, less a step of braking').toBeLessThan(
+    0.2,
   );
-  expect(touched, 'and does touch down at it').toBeGreaterThan(HELICOPTER.landSpeed - 0.5);
+  expect(more, 'once').toEqual([]);
 
   // up a little, let go, and it stays where it is, in the air, until Shift
   await page.keyboard.down('Space');
-  await step(30);
+  await until((now) => now.height > 2);
   await page.keyboard.up('Space');
   await step(300);
   const hung = await state();
@@ -285,12 +289,12 @@ test('flies by a gamepad: taken up when it is used, its bucket pressed, a key ta
   // the left stick flies and turns, the right slides
   const from = s.helicopter;
   await pad('push', [0, -1, 0, 0]);
-  await step(60);
+  await step(90);
   s = await state();
   expect(s.input.controls).toEqual({ forward: 1, turn: 0, lift: 0, strafe: 0 });
   expect(s.helicopter.speed).toBeGreaterThan(10);
   await pad('push', [-1, 0, 0, 0]);
-  await step(30);
+  await step(60);
   s = await state();
   expect(s.helicopter.yaw - from.yaw, 'turned left').toBeGreaterThan(0.3);
   await pad('push', [0, 0, 1, 0]);
@@ -517,7 +521,7 @@ test('the camera leans into a turn and widens at speed, by key, and does neither
 }) => {
   const problems = watch(page);
   await start(page, { paused: true });
-  /** Put high over home and flown forward by key for two seconds, then turned hard to the right for one. */
+  /** Put high over home and flown forward by key for four seconds, then turned hard to the right for one. */
   const flown = async () => {
     await page.evaluate(() => {
       const g = window.game!;
@@ -527,7 +531,7 @@ test('the camera leans into a turn and widens at speed, by key, and does neither
     });
     const still = await page.evaluate(() => window.game!.state());
     await page.keyboard.down('KeyW');
-    await page.evaluate(() => window.game!.step(120));
+    await page.evaluate(() => window.game!.step(240));
     const fast = await page.evaluate(() => window.game!.state());
     await page.keyboard.down('KeyD');
     await page.evaluate(() => window.game!.step(60));
@@ -669,7 +673,7 @@ for (const [name, viewport] of [
       await hand.down(2, rx, ry);
       await hand.move(2, rx, ry - travel / 2);
       expect((await state()).input.lever, 'the lever at the top').toBe(1);
-      await step(60);
+      await step(90);
       let s = await state();
       expect(s.helicopter.height, 'climbing').toBeGreaterThan(4);
       // and down to the stop, where it clicks in and the helicopter holds its height, the thumb kept on it
@@ -693,7 +697,7 @@ for (const [name, viewport] of [
         strafe: 0,
       });
       await hand.move(1, lx, ly - 70);
-      await step(30);
+      await step(60);
       s = await state();
       expect(s.input.controls.forward, 'pushed up flies forward').toBe(1);
       expect(s.helicopter.speed).toBeGreaterThan(5);
@@ -711,7 +715,7 @@ for (const [name, viewport] of [
       expect((await state()).input.lever, 'the lever stays where it was left').toBe(HOVER_LIFT);
       const yaw = s.helicopter.yaw;
       await hand.move(1, lx - 70, ly);
-      await step(30);
+      await step(60);
       s = await state();
       expect(s.input.controls.turn, 'pushed left turns left').toBe(1);
       expect(s.helicopter.yaw).toBeGreaterThan(yaw + 0.3);

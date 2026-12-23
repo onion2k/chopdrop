@@ -41,7 +41,7 @@ export interface TwiceResult {
 
 /**
  * Everything the game is at this moment, as one number in hex: where the helicopter is, how fast it is going and
- * how it is turned and tilted, its rotor; which level is going (−1 for none) and where it has got to; what the starts
+ * how it is turned and tilted and how fast that is changing, the stand it makes before it backs, its rotor and its pull, and how its skids last met the ground; which level is going (−1 for none) and where it has got to; what the starts
  * are loading and which pad they have blocked; the level guided to (−1 for none); every tree moving and how it leans;
  * the best times kept; the structures collected, how many and which, in order; the packages found, the same, with
  * what the radar hears and its clock; the tank, full and how far it is filled, how much of a pour is left, whether the bucket is out, and the state of each fire's patches in
@@ -60,8 +60,9 @@ export function hashGame(game: Game): string {
       hash = Math.imul(hash, 0x01000193);
     }
   };
-  for (const n of [h.x, h.y, h.z, h.floor, h.vx, h.vy, h.vz, h.yaw, h.yawRate, h.pitch, h.roll, h.rotor, h.rotorSpeed])
-    eat(n);
+  for (const n of [h.x, h.y, h.z, h.floor, h.vx, h.vy, h.vz, h.climbing, h.yaw, h.yawRate]) eat(n);
+  for (const n of [h.pitch, h.roll, h.pitchRate, h.rollRate, h.standing, h.rotor, h.rotorSpeed, h.thrust]) eat(n);
+  for (const n of [h.touched ? 1 : 0, h.touchDown, h.touchAcross]) eat(n);
   eat(d.level ? game.levels.indexOf(d.level) : -1);
   eat(d.next);
   eat(d.loading);

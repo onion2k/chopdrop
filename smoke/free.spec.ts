@@ -7,11 +7,10 @@
  * `rings.spec.ts` and `course.spec.ts`.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { DELIVERIES, fingers, leverTravel, start, watch } from './game';
+import { DELIVERIES, events, fingers, leverTravel, start, watch } from './game';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
 const step = (page: Page, frames: number) => page.evaluate((n) => window.game!.step(n), frames);
-const events = (page: Page) => page.evaluate(() => window.game!.events());
 
 /** Over a pad, ten up, and down onto it with Shift held until the skids touch. */
 async function landOn(page: Page, pad: number, from = 10) {

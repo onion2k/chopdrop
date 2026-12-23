@@ -40,6 +40,7 @@ import { checkInvariants } from './invariants';
 import { TREE_STRIDE } from './island';
 import { treeSize } from './meshes';
 import type { LevelKind, Step } from './mission';
+import type { SaveShape } from './progress';
 import { seeded } from './random';
 import type { Block } from './solids';
 
@@ -76,6 +77,8 @@ export interface GameState {
     /** Over water, a lake, the sea or a river, held at the hover and never landed. */
     overWater: boolean;
     rotorSpeed: number;
+    /** How much of its pull the rotor gives, from nothing on the ground at rest to one in the air. */
+    thrust: number;
   };
   /**
    * The camera's mode and its two points, copied: the rig's own arrays move every frame. And the lens as it last drew:
@@ -286,7 +289,8 @@ export interface GameApi {
 
   /**
    * What the game has told since this was last asked, oldest first, as lines: `started first-delivery`, `loaded 4`,
-   * `delivered 1`, `winched ledge-rescue`, `boarded wood-rescue`, `passed 2 6`, `through under the bridge`, `landed 6`, `finished first-delivery 47.25 best`,
+   * `delivered 1`, `winched ledge-rescue`, `boarded wood-rescue`, `passed 2 6`, `through under the bridge`, `landed 6`,
+   * `finished first-delivery 47.25 best`, `touched 0.90 0.00` (the skids down: how fast down, and how fast across),
    * `abandoned first-delivery`, `collected gorge-bridge 1 7`, `found east-wood 1 10`, `scooped`,
    * `dropped west-lake-fire`, `doused west-lake-fire 4` and `fire out west-lake-fire`.
    */
@@ -310,7 +314,7 @@ export interface GameApi {
   /** Every level as the panel shows it: its name, its kind and the best time on it. Nothing is locked. */
   levels(): LevelRow[];
   /** What the player has done, as it is saved, and why the save the game found could not be read, if it could not. */
-  save(): { best: Record<string, number>; collected: string[]; found: string[]; refused: string | null };
+  save(): SaveShape & { refused: string | null };
   /**
    * The autopilot flying in place of the player, or not: what the play-through flies the level by. Given a level `id`,
    * it goes to that level's start from wherever the helicopter is and does it, whenever nothing is going (a fire level's
@@ -451,6 +455,7 @@ export function createApi(host: DebugHost): GameApi {
           landed: helicopter.landed,
           overWater: helicopter.overWater,
           rotorSpeed: helicopter.rotorSpeed,
+          thrust: helicopter.thrust,
         },
         camera: { mode: rig.mode, position: [...rig.position], target: [...rig.target], ...host.lens() },
         input: host.input(),

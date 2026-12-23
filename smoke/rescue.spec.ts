@@ -10,11 +10,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { HOVER_LIFT } from '../src/helicopter';
 import { BOARD, WINCH } from '../src/mission';
-import { fingers, finish, leverTravel, start, watch } from './game';
+import { events, fingers, finish, leverTravel, start, watch } from './game';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
 const step = (page: Page, frames: number) => page.evaluate((n) => window.game!.step(n), frames);
-const events = (page: Page) => page.evaluate(() => window.game!.events());
 const WOOD = 'wood-rescue';
 const BOAT = 'boat-rescue';
 const BOARDING = 'The walker climbs aboard';

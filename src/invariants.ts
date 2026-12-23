@@ -4,8 +4,8 @@
  *
  * The helicopter is made of numbers, inside the world's edge and between
  * the ground it stands on and the ceiling, never faster, steeper or more
- * banked than it is built to be, and never sinking through the ground it
- * stands on. The ground it says it stands on is the ground under it. The
+ * banked than it is built to be, never sinking through the ground it
+ * stands on, and at speed in open air never slipping: it goes the way it faces. The ground it says it stands on is the ground under it. The
  * clock only runs forward. With nothing going the mission reads as nothing;
  * a level going is at one of its steps past the first, and nothing starts
  * while it is. A best time is a time, and never slower than the level was
@@ -23,7 +23,7 @@ import type { Game } from './game';
 import { RADAR } from './finds';
 import { FIRE, PATCH } from './fire';
 import { bucketAt, bucketInWater } from './bucket';
-import { HELICOPTER, HOVER_OVER_WATER } from './helicopter';
+import { HELICOPTER, HOVER_OVER_WATER, type Controls } from './helicopter';
 import { TREE_STRIDE } from './island';
 import type { TreeSize } from './meshes';
 import { BOARD, fireOf, inWindow, loadFor, onBoard, onPad, type Step } from './mission';
@@ -60,11 +60,16 @@ export function checkInvariants(game: Game): string[] {
     ['vx', h.vx],
     ['vy', h.vy],
     ['vz', h.vz],
+    ['climbing', h.climbing],
     ['yawRate', h.yawRate],
     ['pitch', h.pitch],
     ['roll', h.roll],
+    ['pitchRate', h.pitchRate],
+    ['rollRate', h.rollRate],
+    ['standing', h.standing],
     ['rotor', h.rotor],
     ['rotorSpeed', h.rotorSpeed],
+    ['thrust', h.thrust],
   ];
   const notNumbers = fields.filter(([, v]) => !Number.isFinite(v)).map(([name, v]) => `${name} is ${v}`);
   if (notNumbers.length) out.push(`not a number: the helicopter's ${notNumbers.join(', ')}`);
@@ -94,6 +99,12 @@ export function checkInvariants(game: Game): string[] {
       out.push(`too steep: the helicopter's pitch is ${h.pitch.toFixed(3)} ${where}`);
     if (Math.abs(h.roll) > HELICOPTER.maxRoll + TOLERANCE)
       out.push(`too banked: the helicopter's roll is ${h.roll.toFixed(3)} ${where}`);
+    if (h.thrust < 0 || h.thrust > 1)
+      out.push(`the rotor pulls ${h.thrust.toFixed(3)} of all it can ${where}, and it runs from nothing to one`);
+    if (h.standing < 0 || h.standing > HELICOPTER.stand)
+      out.push(`the helicopter stands for ${h.standing.toFixed(3)} s more, and the most is ${HELICOPTER.stand}`);
+    if (h.touched && !h.landed)
+      out.push(`touched down in the air: the helicopter is ${where}, at ${h.height.toFixed(2)}`);
     if (h.landed && h.vz < 0)
       out.push(`sinking: the helicopter is on the ground ${where} and falling at ${h.vz.toFixed(3)}`);
     // over any water, a river too, by the island's own maps and not by anything the helicopter says of itself
@@ -118,6 +129,52 @@ export function checkInvariants(game: Game): string[] {
   out.push(...checkFires(game));
   out.push(...checkPour(game));
   return out;
+}
+
+/** What slipping is: at this speed or over, going more than this many degrees off the way it faces, this many seconds after anything that would explain it. */
+export const SLIP = { speed: 14, most: 10, after: 2 };
+
+/**
+ * Watches the helicopter a step at a time for what is wrong only by what has just been done to it. Slipping: at speed
+ * it is turned by its bank and goes the way it faces, unless it is asked to slide, has been knocked off something solid
+ * or stopped by the edge of the world, or has its skids on the ground. And climbing on the ground: skids down for more
+ * than the step they met it in, with no lift asked, it goes neither up nor down. Without it a turn could go back to
+ * being a skid, or a hillside carry it on up by itself, and look the same in every other rule.
+ */
+export class FlightWatch {
+  /** How long it is since anything that would explain a slip. */
+  private clear = 0;
+  /** Whether it had its skids down a step ago, and whether it is on the ground still and climbs unasked. */
+  private down = false;
+  private climbs = false;
+
+  constructor(private readonly game: Game) {}
+
+  /** The step of `dt` just taken, flown so. */
+  step(dt: number, controls: Readonly<Controls>): void {
+    const { helicopter: h, solids } = this.game;
+    const b = h.bounds;
+    const atEdge = h.x <= b.minX || h.x >= b.maxX || h.y <= b.minY || h.y >= b.maxY;
+    this.clear = controls.strafe || solids.touched || atEdge || h.landed ? 0 : this.clear + dt;
+    this.climbs = this.down && h.landed && controls.lift <= 0 && h.vz !== 0;
+    this.down = h.landed;
+  }
+
+  /** What is wrong with the way it is going now. */
+  problems(): string[] {
+    const h = this.game.helicopter;
+    if (this.climbs)
+      return [
+        `still climbing on the ground: the helicopter at ${h.x.toFixed(2)},${h.y.toFixed(2)}, landed, goes up at ${h.vz.toFixed(2)} with no lift asked`,
+      ];
+    if (this.clear < SLIP.after || h.speed < SLIP.speed) return [];
+    const ahead = h.vx * Math.cos(h.yaw) + h.vy * Math.sin(h.yaw);
+    const slip = (Math.acos(Math.min(1, Math.max(-1, ahead / h.speed))) * 180) / Math.PI;
+    if (slip <= SLIP.most) return [];
+    return [
+      `slipping: the helicopter at ${h.x.toFixed(2)},${h.y.toFixed(2)},${h.z.toFixed(2)} goes ${h.speed.toFixed(1)}, ${slip.toFixed(1)} degrees off the way it faces, and the most is ${SLIP.most}`,
+    ];
+  }
 }
 
 /**
@@ -271,8 +328,9 @@ export function checkFinds(game: Game): string[] {
  */
 export function checkProgress(game: Game): string[] {
   const out: string[] = [];
-  for (const [id, seconds] of game.progress.best)
-    if (!Number.isFinite(seconds) || seconds <= 0) out.push(`the best time on ${id} is ${seconds}, not a time`);
+  for (const times of [game.progress.best, game.progress.earlier])
+    for (const [id, seconds] of times)
+      if (!Number.isFinite(seconds) || seconds <= 0) out.push(`the best time on ${id} is ${seconds}, not a time`);
   const { last } = game;
   if (!last || !(last.seconds > 0)) return out;
   const best = game.progress.best.get(last.id);

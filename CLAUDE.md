@@ -83,12 +83,15 @@ The game itself is held too, played by the autopilot:
 | Property                                              | Held to                                            | Held by       |
 | ----------------------------------------------------- | -------------------------------------------------- | ------------- |
 | Each level flown to its end, game minutes, median 1-4 | `scripts/pace-baseline.json`, each ± 2%, both ways | `pace:check`  |
+| Each fire put out, in drops                           | the same file, to the drop; its time is told       | `pace:check`  |
 | The same seed played twice is the same game           | seeds 1-13, 5400 frames, hashed every 300          | `determinism` |
 | What is kept stays bounded over fifteen game minutes  | ceilings in `scripts/leaks.ts`                     | `leaks:check` |
 
 The autopilot flies the same way every run and, with nothing in the game
 drawing on chance yet, on every seed, so the pace does not wobble and is
-held close; `pace.ts` says why. The first commit also held the physics'
+held close; `pace.ts` says why, and why a fire is held by its drops: its clock
+runs for seconds when one drop is enough and minutes when it is not, so a small
+change to the flight carried one between 5 s and 161 s. The first commit also held the physics'
 frame against reference arithmetic (`bench`, baseline ± 15%), which comes
 back with the first body.
 
@@ -163,7 +166,21 @@ says why. Look at every picture.
   the nearest block, for the camera.
 - `src/helicopter.ts` is the player's machine: the flight, and the numbers
   and size in `HELICOPTER`, said once. It is handed a ground, an edge and
-  the height of what it can stand on at every point, not the island.
+  the height of what it can stand on at every point, not the island. It flies
+  by its tilt: the stick asks for a speed, the speed for a push, the push for a
+  tilt, which takes a moment to come, and it is the tilt it has that pushes
+  (`fly`). At speed the bank makes the turn, no tighter than `cornering`, and
+  the nose goes round with it; at the hover the tail rotor does. S held stops it
+  shorter than letting go, and stands `stand` seconds before it backs away. The
+  way down is held to what the `cushion` can brake (`climb`), so it touches at
+  about `landSpeed`, and sliding, it is rubbed to a stop. Its tilt is taken off it
+  near the ground (`tiltShare`), or its skids would go in, and there it is slowed
+  outright by what that tilt would have done, and gathers way slowly. A slide
+  leaves the nose alone. `thrust`, 0 to 1, is
+  how hard the rotor is pulling, which lift-off waits on and the wash is
+  multiplied by; `touched`, true for the step its skids meet the ground, with how
+  fast down and across, is told as the game's `touched` event. Both are there
+  for what is moved, heard or thrown up by it.
 - `src/main.ts` is the page. It draws the frame, and turns the game's
   events into words on the screen through `src/hud.ts`: the hint while
   flying free, the way to a start when shown it, the objective, the arrow
@@ -223,7 +240,8 @@ says why. Look at every picture.
   least that leaves it room, no further out than it was; and its aim is pulled back wherever the
   helicopter would leave the view (`keepInView`).
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
-  at a point, from where the helicopter is and how fast its rotor turns.
+  at a point, from where the helicopter is, how fast its rotor turns and how
+  hard it is pulling (`thrust`).
   `src/sway.ts` is the trees in it, a pool of those moving, sized once, each
   sprung back upright and let go when it is still, taking the wash three
   quarters up each tree (`SWAY.crown`), so a helicopter hovering just over
@@ -242,7 +260,8 @@ says why. Look at every picture.
   island (`content`: the pads, home, the bounds, the ceiling and the
   structures), the level (`state().mission`, `events()`, which takes what
   the game has told, as lines like `started ring-trial`, `through under the
-bridge` and `landed 6`; `play`, which puts the helicopter at a level's
+bridge`, `landed 6` and `touched 0.90 0.00`, the skids down, which
+  `events` in `smoke/game.ts` leaves out for a test of anything else; `play`, which puts the helicopter at a level's
   start with nothing begun, `begin`, which begins it at once, `abandon`,
   `guide` and `home`; and `state().mission`, `guided`, `last` and `blocked`),
   the levels and the save (`levels`, `save`), what is on the screen
@@ -269,7 +288,12 @@ bridge` and `landed 6`; `play`, which puts the helicopter at a level's
   `meshes.ts` builds the shapes.
 - `src/progress.ts` is the save: the best time on each level by its
   name, and the structures collected by theirs, kept under
-  `chopdrop-save-v1`, read as if anyone had written it.
+  `chopdrop-save-v1`, read as if anyone had written it. `handling` in it is the
+  flight its times were flown on (`HANDLING`): a save from an earlier one has its
+  times set aside in `earlier`, kept and not raced against, since a level takes
+  longer or shorter than it did, and the panel says so until there is a new one.
+  A change to the flight that moves the pace by much raises it, and must keep the
+  times already in `earlier` apart from those it sets aside.
   `src/collection.ts` is what has been collected: each structure's opening
   watched by `crossed`, either way through, whatever is going.
   `src/finds.ts` is the hidden packages found: landed within `FIND.reach`
@@ -313,8 +337,10 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   between that and its ceiling; drawn by `scene.ts` as a group per colour
   and one per rotor, placed by `placeFrame` and `placePart`; followed by
   `chase.ts`, above the ground and the treetops and never losing it; flown
-  by `input.ts`; read and set by `debug.ts`; ruled by `invariants.ts`, the
-  camera by `checkCamera`; played by the fuzzer's actions, the camera stepped beside
+  by `input.ts`; read and set by `debug.ts`; ruled by `invariants.ts`,
+  and by its `FlightWatch`, stepped beside it, which holds the slip under 10° above
+  14 m/s and clear of anything solid, and that it does not climb on the ground
+  unasked; the camera by `checkCamera`; played by the fuzzer's actions, the camera stepped beside
   it;
   flown by key, by touch and by a stand-in gamepad in
   `smoke/game.spec.ts`, and pictured in

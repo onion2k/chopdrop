@@ -18,7 +18,7 @@
 import type { Emit } from 'artshape-render/game/particles';
 import { washFollow, type Wash } from 'artshape-render/game/wash';
 import type { FirePlace } from './arena';
-import { DOWNWASH, washStrength } from './downwash';
+import { DOWNWASH, washStrength, type WashSource } from './downwash';
 import { PATCH } from './fire';
 import { HELICOPTER } from './helicopter';
 import type { Level } from './mission';
@@ -389,8 +389,8 @@ export class Effects {
    * The air of the rotor for the renderer: none while it idles, and otherwise one wash at its hub, written in place.
    * `h.z` is the skids' height, as the helicopter's is.
    */
-  wash(h: Readonly<{ x: number; y: number; z: number; rotorSpeed: number }>): readonly Wash[] {
-    const strength = washStrength(h.rotorSpeed);
+  wash(h: Readonly<WashSource>): readonly Wash[] {
+    const strength = washStrength(h);
     if (strength === 0) return NO_WASH;
     const w = this.wash_;
     w.position[0] = h.x;

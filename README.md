@@ -29,7 +29,8 @@ telling which and how many, a gold collar or gold rails left to show it.
 
 The game opens flying free from home, with thirteen levels to find and
 nothing locked. A level begins where its first step is done, one at a time,
-and the best time on each is kept in the browser, the clock at the top of
+and the best time on each is kept in the browser (those flown before the
+helicopter flew by its tilt are set aside, and not lost), the clock at the top of
 the screen running from that first step. Four are deliveries: a crate waits
 on a pad, and landing there and staying while the loader fills straps it
 under the helicopter, puts a gold beacon over the pad it is wanted on, and
@@ -67,10 +68,17 @@ the first commit keeps it as the model to copy from.
 **W** and **S** fly forward and back, **A** and **D** turn, **Q** and **E**
 slide left and right without turning, **Space** climbs and **Shift** comes
 down fast; the arrows do what W A S D do. A tap of a turn or a slide is a
-nudge, and held a moment it is all of it. Let go of everything and it hangs
-where it is. Coming down, it eases over the last few
-metres and settles onto the ground. It starts landed on the home
-pad, climbs to a ceiling of 220, above every peak, and sets down on
+nudge, and held a moment it is all of it.
+
+It flies by its tilt. Nose down it gathers way, and nose up it sheds it, so
+it has weight: from full speed it takes some 39 m to come to a stop let go
+of, and 29 with **S** held, which backs it away after a moment's pause. At
+speed it turns by banking, in a wide bend and without skidding, and
+tighter the slower it goes; at the hover it turns on the spot. Let go of
+everything and it hangs where it is. Coming down, it is cushioned over the
+last few metres and touches gently, sliding on a little if it was still
+moving, and it lifts off once its rotor has wound up. It starts landed on
+the home pad, climbs to a ceiling of 220, above every peak, and sets down on
 whatever land is under it: a pad, a field, or a hillside that rises to meet
 it, which it has to lift over. Over water it hangs a metre and a half over
 the surface and will not land.

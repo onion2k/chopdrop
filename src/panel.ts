@@ -19,9 +19,14 @@ export interface PanelActions {
   close: () => void;
 }
 
-/** The subtitle: how many levels are done, and the two ways a level is found. */
-export function panelSubtitle(rows: readonly { best: number | null }[]): string {
+/**
+ * The subtitle: how many levels are done, and the two ways a level is found; or, for a player back with `earlier` times
+ * from before the helicopter flew as it does and none since, why there are none, or it would look like a save lost.
+ */
+export function panelSubtitle(rows: readonly { best: number | null }[], earlier = 0): string {
   const done = rows.filter((row) => row.best !== null).length;
+  if (done === 0 && earlier > 0)
+    return `${done} of ${rows.length} done · it flies differently now, so best times start afresh`;
   return `${done} of ${rows.length} done · land on a crate or fly a start, anywhere`;
 }
 
@@ -173,7 +178,7 @@ export class Panel {
   /**
    * Up over the island, with each level as `rows` say, and the one named `going` marked, with a button to abandon it
    * in place of the one that shows the way; the structures ticked that `collected` names; and the packages' dots filled
-   * for those `found` names, written afresh each time. The first row's button has
+   * for those `found` names, written afresh each time, with how many times an `earlier` flight left. The first row's button has
    * the focus, so Tab and Enter work.
    */
   show(
@@ -181,6 +186,7 @@ export class Panel {
     going: string | null,
     collected: readonly string[] = [],
     found: readonly string[] = [],
+    earlier = 0,
   ): void {
     rows.forEach((row, k) => {
       const el = this.rows[k];
@@ -192,7 +198,7 @@ export class Panel {
       el.querySelector<HTMLElement>('.now')!.hidden = !now;
       el.querySelector('button')!.textContent = now ? 'Abandon' : 'Show the way';
     });
-    this.sub.textContent = panelSubtitle(rows);
+    this.sub.textContent = panelSubtitle(rows, earlier);
     const words = structureRows(this.structures, collected);
     this.structureCount.textContent = words.count;
     words.items.forEach(({ got }, k) => {

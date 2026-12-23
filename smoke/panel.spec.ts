@@ -5,7 +5,7 @@
  * worked as a player works them, by key, by click and by tap, with the game paused and stepped.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { SAVE_KEY, fingers, finish, start, watch } from './game';
+import { SAVE_KEY, events, fingers, finish, start, watch } from './game';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
 const step = (page: Page, frames: number) => page.evaluate((n) => window.game!.step(n), frames);
@@ -205,12 +205,12 @@ test('a level going has its row marked, its button says Abandon, and abandoning 
   expect(seen[0]).toMatchObject({ going: true, button: 'Abandon' });
   expect(seen.slice(1).every((r) => !r.going && r.button === 'Show the way')).toBe(true);
   await expect(page.locator('#panel .row.going .now')).toHaveText('· going');
-  await page.evaluate(() => window.game!.events());
+  await events(page);
   await page.locator('#panel .row.going button').click();
   await expect(page.locator('#panel')).toBeHidden();
   const s = await state(page);
   expect([s.mission.level, s.mission.carrying, s.mission.time]).toEqual([null, false, 0]);
-  expect(await page.evaluate(() => window.game!.events())).toEqual(['abandoned first-delivery']);
+  expect(await events(page)).toEqual(['abandoned first-delivery']);
   expect((await page.evaluate(() => window.game!.save())).best).toEqual({});
   await step(page, 1);
   await expect(page.locator('#hud .hint')).toBeVisible();
@@ -228,7 +228,7 @@ test('a level going has its row marked, its button says Abandon, and abandoning 
     g.step(100);
   }, pads[4]);
   expect((await state(page)).mission.level).toBe('first-delivery');
-  expect(await page.evaluate(() => window.game!.events())).toEqual(['started first-delivery', 'loaded 4']);
+  expect(await events(page)).toEqual(['started first-delivery', 'loaded 4']);
   expect(problems).toEqual([]);
 });
 

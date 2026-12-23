@@ -14,7 +14,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { FIRE } from '../src/fire';
 import { HOVER_LIFT } from '../src/helicopter';
 import { DROP, SCOOP } from '../src/water';
-import { fingers, leverTravel, start, watch } from './game';
+import { events, fingers, leverTravel, start, watch } from './game';
 import {
   FLY_HEIGHT,
   LAKE,
@@ -31,7 +31,6 @@ import {
 } from './fire';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
-const events = (page: Page) => page.evaluate(() => window.game!.events());
 const goal = (page: Page) => page.locator('#hud .goal');
 
 /** The loader's fill, as a share of its ring. */

@@ -11,7 +11,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { RADAR, radarInterval } from '../src/finds';
 import { RADAR_RING, RADAR_STEPS } from '../src/hud';
 import { HOVER_LIFT } from '../src/helicopter';
-import { fingers, leverTravel, ready, start, watch } from './game';
+import { events, fingers, leverTravel, ready, start, watch } from './game';
 
 /** The package these tests find: its nearest neighbour is 130 m and more from where a helicopter let down by it lands. */
 const ID = 'east-wood';
@@ -19,7 +19,6 @@ const WORDS = 'Package found · 1 of 10';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
 const step = (page: Page, frames: number) => page.evaluate((n) => window.game!.step(n), frames);
-const events = (page: Page) => page.evaluate(() => window.game!.events());
 const place = async (page: Page, id = ID) =>
   (await page.evaluate(() => window.game!.content().packages)).find((p) => p.id === id)!;
 
@@ -248,7 +247,11 @@ test('a save from before there were packages loads with none found: ten crates a
   await step(page, 1);
   const old = await state(page);
   expect([old.found, old.crates]).toEqual([[], 10]);
-  expect((await page.evaluate(() => window.game!.save())).best).toEqual({ 'first-delivery': 41.2 });
+  // its times were flown on the old handling, and are set aside
+  expect(await page.evaluate(() => window.game!.save())).toMatchObject({
+    best: {},
+    earlier: { 'first-delivery': 41.2 },
+  });
   await page.keyboard.press('Escape');
   await expect(page.locator('#panel .packs h3')).toHaveText('Packages0 of 10');
   await expect(page.locator('#panel .packs .d.got')).toHaveCount(0);

@@ -183,9 +183,11 @@ export class Solids {
     const cx = mx - along * ax,
       cy = my - along * ay;
     const out = Math.hypot(cx, cy, mz);
-    const nx = mx - (out > 0 ? cx / out : 0) * line,
-      ny = my - (out > 0 ? cy / out : 0) * line,
-      nz = mz - (out > 0 ? mz / out : 1) * line;
+    // on the axis the sums leave it a rounding off, whose way is any way at all, along the ring's axis among them
+    const off = out > SOLID.slack;
+    const nx = mx - (off ? cx / out : 0) * line,
+      ny = my - (off ? cy / out : 0) * line,
+      nz = mz - (off ? mz / out : 1) * line;
     const d = Math.hypot(nx, ny, nz);
     const w = this.way;
     w.gap = d - RING.tube - this.size.radius;

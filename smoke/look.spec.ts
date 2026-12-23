@@ -121,7 +121,7 @@ async function openingAhead(page: Page, id: string, n: number, back: number) {
       for (let k = 0; k < n; k++) {
         before(k, 12);
         g.fly(1, 0, hover);
-        g.step(90);
+        g.step(130);
       }
       before(n, b);
       g.fly(0.6, 0, hover);
@@ -1317,6 +1317,7 @@ test.describe('the first level on a phone, upright', () => {
     await start(page, { seed: 11, paused: true });
     await openingAhead(page, 'ring-trial', 1, 45);
     await hideStats(page);
+    await expect(page.locator('#hud .goal')).toHaveText('Fly through ring 2 of 6');
     await expect(page).toHaveScreenshot('rings-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1326,6 +1327,7 @@ test.describe('the first level on a phone, upright', () => {
     await start(page, { seed: 11, paused: true });
     await openingAhead(page, 'under-and-between', 1, 30);
     await hideStats(page);
+    await expect(page.locator('#hud .goal')).toHaveText('Fly under the bridge');
     await expect(page).toHaveScreenshot('course-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
