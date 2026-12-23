@@ -543,6 +543,41 @@ describe('the helicopter and the rings', () => {
     expect(checkInvariants(game)).toEqual([]);
   });
 
+  it('is never inside a ring held down at its floor under it, whichever ring it is and from any side', () => {
+    const { game } = newGame();
+    const h = game.helicopter;
+    const random = seeded(7);
+    const stopped = new Set<string>();
+    for (const level of LEVELS) {
+      level.steps.forEach((ring, k) => {
+        if (ring.kind !== 'ring') return;
+        game.solids.set([ring]);
+        for (let run = 0; run < 24; run++) {
+          // from 14 off, at a place under the ring's tube, flown and turned as chance has it with the lift held down
+          const [across, round] = [(random() - 0.5) * 2 * ring.opening, random() * Math.PI * 2];
+          const x = ring.x - Math.sin(ring.yaw) * across,
+            y = ring.y + Math.cos(ring.yaw) * across;
+          h.placeAbove(x + Math.cos(round) * 14, y + Math.sin(round) * 14, 0, round + Math.PI);
+          const controls = {
+            forward: 0.3 + 0.7 * random(),
+            turn: (random() - 0.5) * 0.5,
+            lift: random() < 0.5 ? -1 : 0,
+          };
+          for (let f = 0; f < 150; f++) {
+            // the lift up for a moment, since it has no thrust with its skids on the ground
+            h.step(DT, f < 6 ? { ...controls, lift: 1 } : controls);
+            const { depth } = game.solids.inside(h);
+            expect(depth, `${level.id} ring ${k + 1}, run ${run}, frame ${f}`).toBeLessThanOrEqual(1e-9);
+            if (game.solids.touched) stopped.add(`${level.id} ${k + 1}`);
+          }
+        }
+      });
+    }
+    // and it was the rings it was flown at: the one over the west lake is among those there is no room under
+    expect([...stopped]).toContain('up-the-valley 1');
+    expect(stopped.size).toBeGreaterThan(4);
+  });
+
   it.each(['the gorge bridge', "the shoulder towers' west tower", "the shoulder towers' east tower"])(
     'rests on the top of %s let down onto it, never inside it and never landed, and pushed on, slides off its edge',
     (name) => {

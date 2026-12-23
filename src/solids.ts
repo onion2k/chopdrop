@@ -6,8 +6,10 @@
  * fair: what a player sees strike a ring or a tower is the rotor. A ball that
  * has run into one is pushed back out to just touching it, and the speed it
  * had into it turned back at a third, so it is knocked back and carries on,
- * and is never left inside. Without it a ring or a tower would be a picture
- * the helicopter flew through.
+ * and is never left inside. Where the ground leaves no room for it to be
+ * pushed into, as under a ring hung low over a lake, the helicopter asks
+ * whether it is held (`holds`), and does not go there. Without it a ring or a
+ * tower would be a picture the helicopter flew through.
  *
  * The blocks are handed in once and kept; the rings are the ones drawn, set
  * when a level begins or ends, into room made once for as many as there may be.
@@ -18,6 +20,8 @@ import { RING, RINGS, type Ring } from './mission';
 export const SOLID = {
   /** The share of the speed into a solid that is turned back off it: a knock, and not a bounce. */
   bounce: 1 / 3,
+  /** How far past touching a body may be and still be out of a solid: pushed out to just touching, the sums leave it a rounding either side. */
+  slack: 1e-9,
 };
 
 /** What can be knocked: where it stands (its middle is `middle` above that) and how fast it is going. */
@@ -58,6 +62,8 @@ export class Solids {
   private readonly held: Ring[] = [];
   /** Whether the last body pushed touched anything: for the fuzzer to count the knocks it has made. */
   touched = false;
+  /** The share of the speed into a solid that is turned back, for the helicopter to be turned back by where it is held. */
+  readonly bounce = SOLID.bounce;
 
   constructor(
     private readonly size: Size,
@@ -93,6 +99,17 @@ export class Solids {
     for (const block of this.blocks) touched = this.knock(body, this.fromBlock(block, body)) || touched;
     this.touched = touched;
     return touched;
+  }
+
+  /** Whether a body standing there is in anything, by more than a rounding. Nothing is pushed, and nothing is made. */
+  holds(at: Readonly<Pick<Body, 'x' | 'y' | 'z'>>): boolean {
+    const probe = this.probe;
+    probe.x = at.x;
+    probe.y = at.y;
+    probe.z = at.z;
+    for (const ring of this.held) if (this.fromTube(ring, probe).gap < -SOLID.slack) return true;
+    for (const block of this.blocks) if (this.fromBlock(block, probe).gap < -SOLID.slack) return true;
+    return false;
   }
 
   /**

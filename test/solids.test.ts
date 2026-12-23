@@ -87,6 +87,19 @@ describe('the solids', () => {
     expect(touched).toBeGreaterThan(4000);
   });
 
+  it('say whether a body is held in anything, touching not being in it, and push nothing in saying so', () => {
+    const s = solids();
+    const inside = body(0, 0, 100 + LINE + 1, 1, 2, 3);
+    const was = { ...inside };
+    expect(s.holds(inside)).toBe(true);
+    expect(inside).toEqual(was);
+    // pushed out to just touching, which a rounding must not take for being in it
+    s.collide(inside);
+    expect(s.holds(inside)).toBe(false);
+    expect(s.holds(body(0, 0, 100 + LINE + TOUCH - 1e-6))).toBe(true);
+    expect(s.holds(body(0, 0, 100))).toBe(false);
+  });
+
   it('hold the rings of a level, turned as they face, and none for a level with none', () => {
     const s = new Solids({ middle: MIDDLE, radius: RADIUS });
     const turned: Ring = { ...RING_AT, x: 50, y: 50, yaw: 1 };
@@ -195,6 +208,12 @@ describe('the solids, as blocks', () => {
       s.collide(b);
       expect(fromBlock(b)).toBeGreaterThanOrEqual(RADIUS - 1e-9);
     }
+  });
+
+  it('say a body is held in a block as they do of a ring', () => {
+    const s = blocks();
+    expect(s.holds(near(0, 3 + RADIUS - 0.1, 10))).toBe(true);
+    expect(s.holds(near(0, 3 + RADIUS + 0.1, 10))).toBe(false);
   });
 
   it('keep the blocks when a level sets its rings, and say which a body is inside by name', () => {

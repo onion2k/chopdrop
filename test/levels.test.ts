@@ -177,7 +177,9 @@ describe.each([
     expect(first).toBeLessThanOrEqual(90);
   });
 
-  it('keeps 8 of air under every ring, so nothing can be caught between a ring and the ground', () => {
+  // room to see under, and not always room to fly: over water the helicopter is held at its hover, higher than the surface
+  // this is measured from, and `Helicopter` turns it back where that leaves none
+  it('keeps 8 of air under every ring, over the ground and the surface of the water', () => {
     const outer = opening + RING.tube;
     rings.forEach((ring, k) => {
       for (let s = -outer; s <= outer; s += 0.5) {

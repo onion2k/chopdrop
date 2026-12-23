@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/game';
-import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, Helicopter, IDLE, type Controls } from '../src/helicopter';
+import {
+  HELICOPTER,
+  HOVER_LIFT,
+  HOVER_OVER_WATER,
+  Helicopter,
+  IDLE,
+  type Controls,
+  type Ground,
+} from '../src/helicopter';
+import { RING, type Ring } from '../src/mission';
 import { seeded } from '../src/random';
+import { Solids, type Block } from '../src/solids';
 import { NO_WATER } from '../src/water';
 import { DT, flatGround, landscape, waterSpots } from './helpers';
 
@@ -817,5 +827,182 @@ describe('over water', () => {
       expect(h.floor).toBeGreaterThanOrEqual(level - 1e-3);
       expect(h.rotorSpeed).toBeLessThan(H.rotorFull);
     });
+  });
+});
+
+describe('where the ground and something solid leave no room between them', () => {
+  /** How much too low the ring hangs: its tube's underside is this much under the top of the reach of a helicopter at its floor. */
+  const SHORT = 0.6;
+  const OPENING = 8;
+  /** The floor over the water the ring hangs over: what it can come down to, and no lower. */
+  const FLOOR = HOVER_OVER_WATER;
+  const { middle, rotorRadius } = H.size;
+  const LOW: Ring = {
+    kind: 'ring',
+    x: 0,
+    y: 0,
+    z: FLOOR + middle + rotorRadius - SHORT + 2 * RING.tube + OPENING,
+    yaw: 0,
+    opening: OPENING,
+  };
+  const overWater = { ...flatGround(), surfaceAt: () => 0 };
+  const under = (ground: Ground = overWater, ring = LOW) => {
+    const solids = new Solids({ middle, radius: rotorRadius });
+    solids.set([ring]);
+    return { solids, h: new Helicopter(ground, { x: -60, y: 0, yaw: 0 }, solids) };
+  };
+  /** What a step must leave: it is in nothing solid, and not under its floor. */
+  const settled = (solids: Solids, h: Helicopter, when: string) => {
+    expect(solids.inside(h).depth, `${when}: how far it is inside`).toBeLessThanOrEqual(1e-9);
+    expect(h.z, `${when}: its height`).toBeGreaterThanOrEqual(h.floor);
+  };
+
+  it('is stopped under a ring it does not fit under, from every side, and never put up into its tube by the floor', () => {
+    for (let k = 0; k < 24; k++) {
+      const { solids, h } = under();
+      const round = (k * TURN) / 24;
+      // held down at the hover and flown flat out at the place under the ring's lowest, from 30 off
+      h.place(Math.cos(round) * 30, Math.sin(round) * 30, 0, round + Math.PI);
+      let nearest = Infinity;
+      for (let f = 0; f < 240; f++) {
+        h.step(DT, { forward: 1, turn: 0, lift: -1 });
+        settled(solids, h, `from ${k} of 24, frame ${f}`);
+        nearest = Math.min(nearest, Math.hypot(h.x, h.y));
+      }
+      // it did get there, and was held off
+      expect(nearest, `from ${k} of 24`).toBeLessThan(5);
+      expect(nearest, `from ${k} of 24`).toBeGreaterThan(1);
+    }
+  });
+
+  it('is never left going on at a place it has been refused, from any side, so it is not held there', () => {
+    let refused = 0;
+    for (let k = 0; k < 48; k++) {
+      const { solids, h } = under();
+      const round = (k * TURN) / 48;
+      h.place(Math.cos(round) * 30, Math.sin(round) * 30, 0, round + Math.PI);
+      let held = 0;
+      for (let f = 0; f < 300; f++) {
+        const [x, y] = [h.x, h.y];
+        // flown in, and then let go: what is left is the speed it was knocked back with
+        h.step(DT, { forward: f < 200 ? 1 : 0, turn: 0, lift: -1 });
+        settled(solids, h, `from ${k} of 48, frame ${f}`);
+        // a move refused leaves it exactly where it was, and the next must not be refused for ever
+        held = h.x === x && h.y === y ? held + 1 : 0;
+        if (held) refused++;
+        expect(held, `from ${k} of 48, frame ${f}`).toBeLessThan(3);
+      }
+    }
+    expect(refused).toBeGreaterThan(10);
+  });
+
+  it('is knocked back the way it came, and can be flown away from there', () => {
+    const { solids, h } = under();
+    h.place(-30, 0, 0, 0);
+    let back = 0;
+    for (let f = 0; f < 240; f++) {
+      h.step(DT, { forward: 1, turn: 0, lift: -1 });
+      back = Math.min(back, h.vx);
+    }
+    expect(back).toBeLessThan(-1);
+    expect(back).toBeGreaterThanOrEqual(-H.maxSpeed * solids.bounce);
+    const held = h.x;
+    fly(h, { forward: -1, turn: 0, lift: 0 }, 3, (at) => settled(solids, at, 'backing away'));
+    expect(h.x).toBeLessThan(held - 10);
+  });
+
+  it('is not put up into a ring by land that rises under it', () => {
+    // a rise under the ring as high as leaves no room, and level either side of it, crossed both ways
+    const hill = landscape((x) => Math.max(0, FLOOR * (1 - Math.abs(x) / 12)));
+    for (const way of [0, Math.PI]) {
+      const { solids, h } = under(hill);
+      // as high as clears all but the top of the rise, so it is still flying when it gets under the ring
+      h.place(-30 * Math.cos(way), 0, 1.4, way);
+      for (let f = 0; f < 300; f++) {
+        h.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+        settled(solids, h, `facing ${way.toFixed(1)}, frame ${f}`);
+      }
+      expect(Math.abs(h.x), `facing ${way.toFixed(1)}`).toBeLessThan(5);
+    }
+  });
+
+  it('is not let down into a block by land that falls away under its skids, sliding off a bank toward it', () => {
+    // a bank at 10 that falls away east of 0, and a block at its foot whose top the helicopter is higher than, landed
+    const bank = landscape((x) => (x < 0 ? 10 : Math.max(0, 10 - 0.5 * x)));
+    const block: Block = { name: 'a block', kind: 'tower', x: 9, y: 0, z: 0, yaw: 0, length: 6, width: 20, height: 8 };
+    const solids = new Solids({ middle, radius: rotorRadius }, [block]);
+    const h = new Helicopter(bank, { x: -20, y: 0, yaw: 0 }, solids);
+    h.place(1, 0, 0, 0);
+    expect(h.landed).toBe(true);
+    h.vx = H.maxSpeed;
+    let touched = 0;
+    for (let f = 0; f < 120; f++) {
+      h.step(DT, IDLE);
+      settled(solids, h, `frame ${f}`);
+      if (solids.touched) touched++;
+    }
+    expect(touched).toBeGreaterThan(0);
+  });
+
+  it('slides off the edge of something buried under it and lands beside it, and is not hung over the ground there', () => {
+    // a block whose top is a hand under the ground, as a deck's end is in its bank: the ball it is reaches down to it
+    const top = middle - rotorRadius + 0.05;
+    const block: Block = {
+      name: 'a buried end',
+      kind: 'deck',
+      x: -5,
+      y: 0,
+      z: top - 3,
+      yaw: 0,
+      length: 10,
+      width: 8,
+      height: 3,
+    };
+    const solids = new Solids({ middle, radius: rotorRadius }, [block]);
+    const h = new Helicopter(FLAT, { x: 40, y: 0, yaw: 0 }, solids);
+    h.place(0.3, 0, 3, 0);
+    let frames = 0;
+    for (; frames < 1200 && !h.landed; frames++) {
+      h.step(DT, { forward: 0, turn: 0, lift: -1 });
+      settled(solids, h, `frame ${frames}`);
+    }
+    expect(h.landed, `after ${frames} frames, at ${h.x}, ${h.height} up`).toBe(true);
+    // beside where it was let down, and not thrown clear
+    expect(h.x).toBeGreaterThan(0.3);
+    expect(h.x).toBeLessThan(1.5);
+  });
+
+  it('is put clear of it, over the ground, when it is put where there is no room', () => {
+    const { solids, h } = under();
+    for (const [x, y] of [
+      [0, 0],
+      [0.5, 0],
+      [0, -1],
+      [-1, 1],
+    ]) {
+      h.place(x, y, 0, 0);
+      settled(solids, h, `put at ${x}, ${y}`);
+      expect([h.x, h.y, h.vx, h.vy, h.vz].every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('is clear after one step when a ring is hung where it already is', () => {
+    const { solids, h } = under();
+    solids.set([]);
+    h.place(0.2, 0.1, 0, 0);
+    solids.set([LOW]);
+    expect(solids.inside(h).depth).toBeGreaterThan(0.5);
+    h.step(DT, { forward: 0, turn: 0, lift: 0 });
+    settled(solids, h, 'the step after');
+  });
+
+  it('flies under a ring it does fit under, at the hover, and is not touched', () => {
+    const { solids, h } = under(overWater, { ...LOW, z: LOW.z + SHORT + 0.1 });
+    h.place(-30, 0, 0, 0);
+    for (let f = 0; f < 240 && h.x < 20; f++) {
+      h.step(DT, { forward: 1, turn: 0, lift: -1 });
+      expect(solids.touched, `frame ${f}`).toBe(false);
+    }
+    expect(h.x).toBeGreaterThanOrEqual(20);
   });
 });

@@ -58,7 +58,11 @@ export interface Ground {
  * it touched anything. Handed in, as the ground is.
  */
 export interface Solid {
+  /** The share of the speed into it that is turned back off it. */
+  readonly bounce: number;
   collide(body: { x: number; y: number; z: number; vx: number; vy: number; vz: number }): boolean;
+  /** Whether a body standing there is in it, with nothing pushed; which must not allocate, since a step may ask it. */
+  holds(body: { x: number; y: number; z: number }): boolean;
 }
 
 /** Where it starts: a place on the ground, landed, and which way it faces. */
@@ -158,6 +162,12 @@ export const HOVER_OVER_WATER = 1.5;
  */
 export const HOVER_LIFT = 0;
 
+/** How many times in a step the solids and the ground are let settle between them where it stands, before the move is refused. */
+const SETTLES = 4;
+
+/** How much at a time it is lifted out of something solid it was put in with no room under it: a careless teleport, and no flying. */
+const RISE = 0.1;
+
 export class Helicopter {
   /** Where it is: x and y across the ground, and z the height of its skids' base above the sea. */
   x = 0;
@@ -185,6 +195,8 @@ export class Helicopter {
   /** Where its middle may go: the ground's edge, drawn in by its reach. */
   readonly bounds: Bounds;
   private readonly ground: Ground;
+  /** Where the step going began, and the speed its move across the ground was made with: written over each step. */
+  private readonly began = { x: 0, y: 0, z: 0, vx: 0, vy: 0 };
   /** Whether its middle is over water, as of where it last was put or flown to: then its floor is a hover, and it is not landed. */
   private wet = false;
 
@@ -271,6 +283,8 @@ export class Helicopter {
     let climb = lift * H.climbSpeed;
     if (this.z - this.floor < H.settle) climb = Math.max(climb, -H.landSpeed);
     this.vz = moveToward(this.vz, climb, H.climbAccel * dt);
+    const began = this.began;
+    began.z = this.z;
     this.z += this.vz * dt;
     if (this.z <= this.floor) {
       this.z = this.floor;
@@ -315,10 +329,81 @@ export class Helicopter {
       }
     }
 
+    began.x = this.x;
+    began.y = this.y;
+    began.vx = this.vx;
+    began.vy = this.vy;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
-    // out of anything solid it has flown into, and knocked back off it, before the edge and the ground have their say;
-    // a glancing knock turns speed along it into speed up or down, which is held to what it can fly
+    // out of anything solid it has flown into, before the ground has its say
+    this.pushOut();
+
+    // the ground where it has got to: skids down they follow it, and in the air land that has risen to meet it sets it on the slope
+    const clearAt = this.z;
+    this.findFloor();
+    if (grounded) this.z = this.floor;
+    else if (this.z < this.floor) {
+      this.z = this.floor;
+      if (this.vz < 0) this.vz = 0;
+    }
+    // the ground has the last word on its height, and may have moved it from where the solids left it back into one
+    if (this.z !== clearAt) this.settle();
+
+    if (!grounded) {
+      const banking = Math.min(1, this.speed / (0.5 * H.maxSpeed));
+      this.pitch += (H.maxPitch * forward - this.pitch) * tiltK;
+      const bank = -H.maxRoll * (this.yawRate / H.turnRate) * banking - H.slideRoll * strafe;
+      this.roll += (clamp(bank, -H.maxRoll, H.maxRoll) - this.roll) * tiltK;
+    }
+  }
+
+  /**
+   * Put somewhere, kept inside the bounds and between the ground and the
+   * ceiling, stopped and level, or leaning to the slope if it is on the
+   * ground. `z` is a height above the sea.
+   */
+  place(x: number, y: number, z: number, yaw: number): void {
+    const b = this.bounds;
+    this.x = clamp(x, b.minX, b.maxX);
+    this.y = clamp(y, b.minY, b.maxY);
+    this.findFloor();
+    this.z = clamp(z, this.floor, HELICOPTER.ceiling);
+    this.vx = this.vy = this.vz = 0;
+    // put inside something solid, it is put just outside it instead, and stands on the ground there, or over it where the
+    // ground there leaves it no room
+    if (this.solid?.collide(this)) {
+      this.x = clamp(this.x, b.minX, b.maxX);
+      this.y = clamp(this.y, b.minY, b.maxY);
+      this.findFloor();
+      this.z = clamp(this.z, this.floor, HELICOPTER.ceiling);
+      this.riseClear();
+    }
+    this.yaw = wrapYaw(yaw);
+    this.yawRate = 0;
+    this.pitch = this.landed ? this.slopePitch() : 0;
+    this.roll = this.landed ? this.slopeRoll() : 0;
+  }
+
+  /** Put `height` above the ground at (x, y), as `place` otherwise: for a caller who knows how high, and not where the land is. */
+  placeAbove(x: number, y: number, height: number, yaw: number): void {
+    const b = this.bounds;
+    const px = clamp(x, b.minX, b.maxX);
+    const py = clamp(y, b.minY, b.maxY);
+    this.place(px, py, this.floorAt(px, py) + height, yaw);
+  }
+
+  /** The floor where it is, and whether that is water. */
+  private findFloor(): void {
+    this.floor = this.floorAt(this.x, this.y);
+    this.wet = this.waterAt(this.x, this.y) !== NO_WATER;
+  }
+
+  /**
+   * Out of anything solid it is in, and knocked back off it, and then kept inside the world's edge. A glancing knock
+   * turns speed along a solid into speed up or down, which is held to what it can fly.
+   */
+  private pushOut(): void {
+    const H = HELICOPTER;
     if (this.solid?.collide(this)) {
       this.vz = clamp(this.vz, -H.climbSpeed, H.climbSpeed);
       const speed = Math.hypot(this.vx, this.vy);
@@ -342,57 +427,50 @@ export class Helicopter {
       this.y = b.maxY;
       this.vy = Math.min(this.vy, 0);
     }
+  }
 
-    // the ground where it has got to: skids down they follow it, and in the air land that has risen to meet it sets it on the slope
-    this.floor = this.floorAt(this.x, this.y);
-    this.wet = this.waterAt(this.x, this.y) !== NO_WATER;
-    if (grounded) this.z = this.floor;
-    else if (this.z < this.floor) {
-      this.z = this.floor;
-      if (this.vz < 0) this.vz = 0;
-    }
-
-    if (!grounded) {
-      const banking = Math.min(1, this.speed / (0.5 * H.maxSpeed));
-      this.pitch += (H.maxPitch * forward - this.pitch) * tiltK;
-      const bank = -H.maxRoll * (this.yawRate / H.turnRate) * banking - H.slideRoll * strafe;
-      this.roll += (clamp(bank, -H.maxRoll, H.maxRoll) - this.roll) * tiltK;
+  /**
+   * The ground and the solids settled between them, where the ground has put it back into something: pushed out and stood
+   * on the ground again a few times, each of which moves it a little aside, so that it slides off an edge under its
+   * skids; and where that finds no room, as under a ring hung low over the water, the move is refused, and it is left
+   * where the step began. Without it the ground had the last word, and left it inside a ring's tube.
+   */
+  private settle(): void {
+    for (let tries = 0; this.solid?.holds(this); tries++) {
+      if (tries === SETTLES) {
+        this.turnBack();
+        return;
+      }
+      this.pushOut();
+      this.findFloor();
+      if (this.z < this.floor) {
+        this.z = this.floor;
+        if (this.vz < 0) this.vz = 0;
+      }
     }
   }
 
   /**
-   * Put somewhere, kept inside the bounds and between the ground and the
-   * ceiling, stopped and level, or leaning to the slope if it is on the
-   * ground. `z` is a height above the sea.
+   * Refused a move that ends with no room between the ground and something solid: back where the step began, which had
+   * room, and knocked back the way it came, as it is off anything solid. It is turned by the speed the move was made
+   * with: what the pushing out left it is already away from what it met, and would be turned into it again, and held
+   * there. If something solid has been put where it already was, there is no room there either, and it goes over it.
    */
-  place(x: number, y: number, z: number, yaw: number): void {
-    const b = this.bounds;
-    this.x = clamp(x, b.minX, b.maxX);
-    this.y = clamp(y, b.minY, b.maxY);
-    this.floor = this.floorAt(this.x, this.y);
-    this.wet = this.waterAt(this.x, this.y) !== NO_WATER;
-    this.z = clamp(z, this.floor, HELICOPTER.ceiling);
-    this.vx = this.vy = this.vz = 0;
-    // put inside something solid, it is put just outside it instead, and stands on the ground there
-    if (this.solid?.collide(this)) {
-      this.x = clamp(this.x, b.minX, b.maxX);
-      this.y = clamp(this.y, b.minY, b.maxY);
-      this.floor = this.floorAt(this.x, this.y);
-      this.wet = this.waterAt(this.x, this.y) !== NO_WATER;
-      this.z = clamp(this.z, this.floor, HELICOPTER.ceiling);
-    }
-    this.yaw = wrapYaw(yaw);
-    this.yawRate = 0;
-    this.pitch = this.landed ? this.slopePitch() : 0;
-    this.roll = this.landed ? this.slopeRoll() : 0;
+  private turnBack(): void {
+    const { x, y, z, vx, vy } = this.began;
+    this.x = x;
+    this.y = y;
+    this.findFloor();
+    this.z = Math.max(z, this.floor);
+    this.vx = -this.solid!.bounce * vx;
+    this.vy = -this.solid!.bounce * vy;
+    this.vz = 0;
+    this.riseClear();
   }
 
-  /** Put `height` above the ground at (x, y), as `place` otherwise: for a caller who knows how high, and not where the land is. */
-  placeAbove(x: number, y: number, height: number, yaw: number): void {
-    const b = this.bounds;
-    const px = clamp(x, b.minX, b.maxX);
-    const py = clamp(y, b.minY, b.maxY);
-    this.place(px, py, this.floorAt(px, py) + height, yaw);
+  /** Lifted until it is in nothing solid, or is at the ceiling, which is over everything there is. */
+  private riseClear(): void {
+    while (this.z < HELICOPTER.ceiling && this.solid?.holds(this)) this.z = Math.min(this.z + RISE, HELICOPTER.ceiling);
   }
 
   /** The nose-down tilt that lays it along the slope under it, along its heading: nose up where the land rises ahead. */
