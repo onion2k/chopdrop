@@ -12,7 +12,7 @@ import { PNG } from 'pngjs';
 import { CHASE } from '../src/chase';
 import { DOWNWASH } from '../src/downwash';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
-import { WOOD, fingers, leverTravel, start, watch } from './game';
+import { WOOD, fingers, leverTravel, ready, start, watch } from './game';
 
 /** How many frames the page draws in a second. */
 function framesInASecond(page: Page) {
@@ -471,10 +471,10 @@ test('the chase camera follows, and can be parked and sent back', async ({ page 
 
   // over the home pad, which is flat well beyond where the camera sits behind it, so the land does not lift the camera
   const home = await page.evaluate(() => window.game!.content().home);
-  await page.evaluate((h) => window.game!.teleport(h.x, h.y, 10, h.yaw), home);
+  await page.evaluate((h) => window.game!.teleport(h.x, h.y, 20, h.yaw), home);
   const placed = await state();
   expect(placed.camera.mode).toBe('chase');
-  expect(placed.helicopter.height, 'ten above the pad').toBeCloseTo(10, 2);
+  expect(placed.helicopter.height, 'twenty above the pad').toBeCloseTo(20, 2);
   expect(ahead(placed.camera.position, placed.helicopter), 'fifteen behind').toBeCloseTo(-15, 2);
   expect(placed.camera.position[2] - placed.helicopter.z, 'six and a half above').toBeCloseTo(6.5, 2);
 
@@ -499,14 +499,80 @@ test('the chase camera follows, and can be parked and sent back', async ({ page 
   expect(parked.camera.mode).toBe('parked');
   expect(parked.camera.target[2], 'looking at the pad').toBeCloseTo(home.z, 3);
 
+  // sent back behind one flying as fast as it goes, it is where it settles at that speed: a little further back
   await page.evaluate(() => window.game!.chase());
   const back = await state();
   expect(back.camera.mode).toBe('chase');
   const { helicopter: h, camera } = back;
-  expect(ahead(camera.position, h), 'behind it again').toBeCloseTo(-15, 2);
+  expect(ahead(camera.position, h), 'behind it again').toBeLessThan(-15);
+  expect(ahead(camera.position, h), 'and no further than at speed').toBeGreaterThan(-20);
   expect(camera.position[2] - h.z, 'and above').toBeCloseTo(6.5, 2);
 
   await page.evaluate(() => window.game!.release());
+  expect(problems).toEqual([]);
+});
+
+test('the camera leans into a turn and widens at speed, by key, and does neither for a player who asked for less motion', async ({
+  page,
+}) => {
+  const problems = watch(page);
+  await start(page, { paused: true });
+  /** Put high over home and flown forward by key for two seconds, then turned hard to the right for one. */
+  const flown = async () => {
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { home } = g.content();
+      g.teleport(home.x, home.y, 80, home.yaw);
+      g.step(1);
+    });
+    const still = await page.evaluate(() => window.game!.state());
+    await page.keyboard.down('KeyW');
+    await page.evaluate(() => window.game!.step(120));
+    const fast = await page.evaluate(() => window.game!.state());
+    await page.keyboard.down('KeyD');
+    await page.evaluate(() => window.game!.step(60));
+    const turning = await page.evaluate(() => window.game!.state());
+    await page.keyboard.up('KeyD');
+    await page.keyboard.up('KeyW');
+    return { still: still.camera, fast: fast.camera, turning };
+  };
+  const moving = await flown();
+  expect(moving.still.fov, 'as wide as it is, at the hover').toBe(CHASE.fov);
+  expect(moving.still.roll, 'and level').toBe(0);
+  expect(moving.fast.fov, 'wider at speed').toBeGreaterThan(CHASE.fov + 6);
+  expect(moving.fast.fov).toBeLessThanOrEqual(CHASE.fov + CHASE.wide);
+  expect(moving.fast.roll, 'and level, flown straight').toBeCloseTo(0, 6);
+  expect(moving.turning.helicopter.roll, 'banked to the right').toBeGreaterThan(0.2);
+  expect(moving.turning.camera.roll, 'the camera leaned the same way, by less').toBeGreaterThan(0.05);
+  expect(moving.turning.camera.roll).toBeLessThan(moving.turning.helicopter.roll / 2);
+
+  // parked straight from that, a view is measured through a level lens of its own width, with no frame drawn between
+  const parked = await page.evaluate(async () => {
+    const g = window.game!;
+    g.look(0, 0);
+    await g.measureFrame(1);
+    const { camera } = g.state();
+    g.chase();
+    return camera;
+  });
+  expect(parked).toMatchObject({ mode: 'parked', fov: CHASE.fov, roll: 0 });
+
+  // asked for while the page is open, as a player does in their system's settings
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // which the browser tells the page of at the next frame it draws
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const calm = await flown();
+  expect(calm.turning.helicopter.roll, 'flown the same').toBeGreaterThan(0.2);
+  for (const camera of [calm.still, calm.fast, calm.turning.camera]) {
+    expect(camera.fov, 'one width of view').toBe(CHASE.fov);
+    expect(camera.roll, 'and a level horizon').toBe(0);
+  }
+
+  // and from the start, on a page opened by one who has
+  await page.reload();
+  await ready(page);
+  const opened = await flown();
+  expect(opened.turning.camera).toMatchObject({ fov: CHASE.fov, roll: 0 });
   expect(problems).toEqual([]);
 });
 

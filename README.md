@@ -9,7 +9,10 @@ from artshape-game-template in October 2026.
 
 ## What there is so far
 
-A helicopter, and an island to fly it over, with a camera that chases it.
+A helicopter, and an island to fly it over, with a camera that chases it:
+round behind the nose and into its turns, leaning with it, and looking down
+as it comes in to land. It neither leans nor widens for a player whose
+machine asks for less motion.
 The island is 1,536 units square, land and sea, made once at boot from a
 recipe of numbers and the same every time: a coast of bays and beaches,
 hills and meadows, a snowy range in the north-west, gullies and valleys

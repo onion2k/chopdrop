@@ -73,7 +73,10 @@ much as a step over it. The perf tolerances are the measured wobble of a
 headless boot and a GPU frame, and say so in `smoke/judging.ts`. The
 download does not wobble, so it is held to the byte: a change that adds to
 it writes the perf baseline again and says by how much, and one that
-should not have is looked into.
+should not have is looked into. The boot held is a warm one. The gate tells
+a cold one beside it, in a browser with no shaders compiled, as a player's
+first visit is: 2.5 s here, most of the 3 s it may take, so what the first
+frame has to compile is weighed before it is added.
 
 The game itself is held too, played by the autopilot:
 
@@ -99,7 +102,8 @@ back with the first body.
     npm run fuzz           the game played at random, rules checked; -- --seed N plays one failure again,
                            -- --level ID begins one level at once on every seed
     npm run perf           boot, frame and download held to smoke/perf-baseline.json and the budget;
-                           the chase and downwash views' frames told, not held
+                           a cold boot, in a browser with no shaders compiled, and the chase and downwash
+                           views' frames told, not held
     npm run smoke          the game in headless Chromium on the real GPU (Playwright, smoke/)
     npm run look           the scenes held to the pictures in smoke/screens, to the pixel
     npm run determinism    seeds flown twice by the autopilot, the same each time
@@ -197,13 +201,27 @@ says why. Look at every picture.
   out in `src/touch.ts`, which has no slide, fed
   fingers as numbers and tested headless, and drawn and fed by the page in
   `src/touch-view.ts`; `src/chase.ts` is the camera
-  rig, stepped with the game so the pictures repeat, and handed the ground
+  rig, stepped with the game so the pictures repeat. It is carried along by
+  the helicopter's own speed, so that what it eases is the view and not the
+  flying: it swings round behind the nose and aims into the turn, falls back
+  with the nose down and closes with it up, and low and slow, with room all
+  round it (`roomRound`), it falls back and aims lower, to show the ground under
+  the skids and still what is ahead: it is not raised or brought nearer, which
+  put the helicopter's own body over that ground, and it takes a climb slowly
+  for one, so a height held by taps does not shake the view. It gives the page the lens as well, leaned by a share of
+  the bank and widened at speed (`roll` and `wide`, put on the renderer's
+  camera for each frame drawn or measured), and neither of those, nor an aim
+  that follows a climb, for a player who has asked for less motion (`calm`).
+  It is handed the ground
   so that it stays above it, the crowns (`game.crown`, a `Canopy` from
   `src/canopy.ts`: each crown as it stands, leaned as the sway has it this
   step, spread by its height) so that it is never in a tree,
-  looking ahead along its way to rise in time, and the solids, so that a
-  structure between it and the helicopter draws it in, and one too near
-  behind tilts its line up or down by the least that leaves it room.
+  looking ahead along its nose, and along the way it is really going, an arc
+  in a turn and backward when it backs, to rise in
+  time, and the solids, so that a structure between it and the helicopter
+  draws it in, and one too near behind tilts its line up or down by the
+  least that leaves it room, no further out than it was; and its aim is pulled back wherever the
+  helicopter would leave the view (`keepInView`).
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
   at a point, from where the helicopter is and how fast its rotor turns.
   `src/sway.ts` is the trees in it, a pool of those moving, sized once, each
@@ -231,7 +249,8 @@ bridge` and `landed 6`; `play`, which puts the helicopter at a level's
   (`state().screen`, flying or the panel, and `state().toast`), the trees (`treesNear`, each with its height and
   spread as drawn, and `sway`:
   which are moving and how each leans), the
-  camera (`look` parks it, `chase` sends it back), how it is being flown
+  camera (`look` parks it, `chase` sends it back, and `state().camera` has
+  its lens as drawn, the lean and the width), how it is being flown
   (`state().input`: keys, touch or pad, the controls read and the lever) and
   measuring. Real fingers come from `fingers` in `smoke/game.ts`, through
   Chromium's touch protocol, several at once. Each thing
@@ -293,15 +312,17 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   in `helicopter.ts`, handed the island's ground by `game.ts` and held
   between that and its ceiling; drawn by `scene.ts` as a group per colour
   and one per rotor, placed by `placeFrame` and `placePart`; followed by
-  `chase.ts`, above the ground and the treetops; flown by `input.ts`; read
-  and set by `debug.ts`; ruled by `invariants.ts`, the camera by
-  `checkCamera`; played by the fuzzer's actions, the camera stepped beside
+  `chase.ts`, above the ground and the treetops and never losing it; flown
+  by `input.ts`; read and set by `debug.ts`; ruled by `invariants.ts`, the
+  camera by `checkCamera`; played by the fuzzer's actions, the camera stepped beside
   it;
   flown by key, by touch and by a stand-in gamepad in
   `smoke/game.spec.ts`, and pictured in
-  `smoke/look.spec.ts` (`chase.png`, `turning.png`, and `clearing.png` for
-  the camera over a wood; the line that names its controls in `help.png` and
-  `help-pad.png`, and put away in every other picture).
+  `smoke/look.spec.ts` (`chase.png`, `turning.png`, `banked.png` and
+  `coming-down.png` for what the camera shows of the way it is flown, and
+  `clearing.png` for the camera over a wood; the line that names its
+  controls in `help.png` and `help-pad.png`, and put away in every other
+  picture).
 - **The mission**, for anything the player is asked to do: a kind of step
   in `mission.ts`, the steps of each level in `LEVELS`, stepped by
   `game.ts` after the helicopter and told through `GameEvents`; the crate
@@ -325,7 +346,8 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   static by `scene.ts` in the chosen paint; kept off by the camera, ruled
   by `checkCamera`; gone round, over or out from under by the autopilot's
   `detour`; read by `debug.ts` (`content().structures`); flown at and set
-  down on by the fuzzer's "structure run" and "onto a structure"; held on
+  down on by the fuzzer's "structure run" and "onto a structure", and turned
+  close beside by its "turning by a structure", for the camera; held on
   the ground, clear of the trees, with room under the deck, and clear of
   every other level's way, in `test/levels.test.ts`; pictured
   (`course-bridge.png`, `course-towers.png`, `camera-drawn-in.png`,

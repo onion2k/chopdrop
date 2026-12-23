@@ -1,18 +1,25 @@
 /**
  * The camera rig: where the camera is and what it looks at, worked out
- * without the renderer. It follows the helicopter from behind and above,
- * easing after it so a turn is felt, or it is parked for a fixed view of
- * the island, which is what the tests' pictures and the perf gate's
- * standard view are taken from. It is handed the height of the ground, so
- * it keeps above the land it flies over and a parked view sits on it; the
- * canopy, so it rides over a wood and never sits inside a tree; and how far
- * a point is from the structures, so a tower or the bridge's deck that comes
- * between it and the helicopter draws it in, and never fills the view.
+ * without the renderer. It follows the helicopter from behind and above, or
+ * it is parked for a fixed view of the island, which is what the tests'
+ * pictures and the perf gate's standard view are taken from. It is handed
+ * the height of the ground, so it keeps above the land it flies over and a
+ * parked view sits on it; the canopy, so it rides over a wood and never sits
+ * inside a tree; and how far a point is from the structures, so a tower or
+ * the bridge's deck that comes between it and the helicopter draws it in,
+ * and never fills the view.
+ *
+ * It shows how the helicopter is being flown. It swings round behind the
+ * nose and looks into the turn, so the player sees where they are going and
+ * not where they were; it falls back as the nose goes down for speed and
+ * closes as it comes up to stop; low and slow, and on the way down, it looks
+ * lower, so the ground under the skids is seen; and it takes a share of the
+ * bank on the horizon, and widens at speed, unless it is told to be calm.
  *
  * It is stepped with the game's own steps and nothing else, so the same
- * flight, stepped the same, gives the same pictures every run. Its two points are written in
- * place: the page hands them to the camera once, and nothing is made each
- * frame.
+ * flight, stepped the same, gives the same pictures every run. Its two
+ * points are written in place: the page hands them to the camera once, and
+ * nothing is made each frame.
  */
 
 export type Point = [number, number, number];
@@ -36,12 +43,23 @@ export interface Distances {
 /** No structures, for a camera that is not handed any. */
 const OPEN: Distances = { distanceAt: () => Infinity };
 
-/** What it follows. */
+/** What it follows: where it is and the way it faces, and how it is flying, each of which is none where it is left out. */
 export interface Followed {
   x: number;
   y: number;
   z: number;
   yaw: number;
+  /** How fast it is going each way, and turning, anticlockwise as seen from above. */
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  yawRate?: number;
+  /** Its tilt: nose-down, and banked to the right. */
+  pitch?: number;
+  roll?: number;
+  /** How far its skids are over what it can stand on; where it is left out, it is never low. */
+  height?: number;
+  landed?: boolean;
 }
 
 /** A fixed view of a point: from `azimuth` round, `polar` down from straight above, `radius` away. */
@@ -62,6 +80,50 @@ export const CHASE = {
   /** How quickly it closes on where it would settle, and its aim on what it looks at. */
   ease: 4,
   aimEase: 8,
+  /** How quickly it swings round behind the nose; and how far into a turn it aims, in seconds of it, and the most. */
+  swing: 6.5,
+  lead: 0.4,
+  leadMost: 0.7,
+  /** From the first of these speeds to the second, it goes this much further back and aims this much further ahead. */
+  slow: 4,
+  fast: 24,
+  backFast: 3,
+  aheadFast: 3,
+  /** How far it falls back for each radian the nose is down, and closes for each it is up, all of it once it is moving so fast. */
+  surge: 6,
+  surgeFrom: 1,
+  surgeFull: 8,
+  /**
+   * The share of a climb it is carried up with at once, the rest eased after; how far up it aims, in seconds of it, and
+   * the most up and down; and how quickly it takes a climb for one, so that a tap of the lift to hold a height, which is
+   * over in a third of a second, hardly tips the view.
+   */
+  carryUp: 0.45,
+  climbLook: 0.25,
+  climbMost: 1,
+  descentMost: 3,
+  climbEase: 1.5,
+  /**
+   * Low and slow it falls back this much and aims this much lower, to see the ground under the skids: all of it under
+   * the first of these heights and speeds, none over the second, and none as it climbs away this fast, so that lifting
+   * off is not a dip and a rise of the view. The heights take in the winch's window, and the speeds a nudge forward to
+   * line up. It falls back so as to look down by less: tipped down far enough to do it from where it was, it lost the
+   * bridge ahead that it was hovering to fly under. And it is not raised nor brought nearer, since from there the tail
+   * and the cabin are over the ground it is to show. It does none of it without room all round, looked for in so many
+   * directions (`roomRound`).
+   */
+  overBack: 5,
+  overAim: 2,
+  overEase: 0.8,
+  overHeights: [10, 20],
+  overSpeeds: [8, 16],
+  overClimb: 6,
+  overRound: 12,
+  /** The share of the bank the horizon takes, and how quickly; and how much wider it sees at speed, in degrees, and how quickly. */
+  horizon: 0.35,
+  horizonEase: 5,
+  wide: 8,
+  wideEase: 2,
   /** How near the camera draws, its near plane: what is nearer than this is cut away. */
   near: 2,
   /** The lowest it goes above the ground under it, so it never looks up from under the land. */
@@ -69,11 +131,13 @@ export const CHASE = {
   /** How far over the treetops it keeps: more than its near plane, so a crown under it is never cut open. */
   overTrees: 2.5,
   /**
-   * How far past the helicopter it looks along its way for crowns to keep over as it settles, and at how many points:
-   * from where it settles to there is what it crosses in the next eight tenths of a second at top speed, so it rises
-   * before a crown and not at it, and is held up against one only by the last few hundredths.
+   * How far past the helicopter it looks along its nose for crowns to keep over as it settles, and at how many points:
+   * from where it settles to there is what it crosses in about the next second at top speed, so it rises before a crown
+   * and not at it, and is held up against one only by the last few hundredths. It looks so many seconds along the way
+   * it is really going as well, which in a turn is an arc and in a slide is off to the side, at as many points.
    */
   lookAhead: 5,
+  lookTime: 0.8,
   lookPoints: 10,
   /**
    * How far off a structure it keeps, drawn in toward the helicopter where one comes between them: more than its near
@@ -91,6 +155,12 @@ export const CHASE = {
    */
   closest: 9,
   tiltHalvings: 12,
+  /**
+   * The furthest off the middle of the view it lets the middle of what it follows be, in degrees, of the twenty there
+   * are to the bottom of it; and how far that middle is over its skids, which for the helicopter is `HELICOPTER.size`'s.
+   */
+  inView: 12,
+  middle: 2.2,
   /** The view taken when parked, for whatever a caller leaves out. */
   park: { azimuth: -Math.PI / 2, polar: 0.95, radius: 90 },
   /** The vertical field of view at a screen as wide as it is tall or wider, and the most it widens to on a narrow one, in degrees. */
@@ -114,44 +184,148 @@ export class ChaseCamera {
     private readonly blocks: Distances = OPEN,
   ) {}
 
+  /**
+   * How far the camera is leaned, in radians, clockwise as it looks, which is how the renderer's has it and lifts the
+   * right of the horizon; and how many degrees wider it sees. Both are nothing when it is parked.
+   */
+  roll = 0;
+  wide = 0;
+  /** Whether the horizon stays level, the view as wide as it is, and its aim off a climb, for a player who has asked for less motion. */
+  calm = false;
+  /**
+   * The way it looks from behind, coming round to the helicopter's own; how fast it takes the helicopter to be climbing,
+   * coming to how fast it is; and how much of its low view it has, from nothing to one.
+   */
+  private bearing = 0;
+  private climb = 0;
+  private over = 0;
+
   /** One step of `dt` seconds after `f`, when chasing; nothing, when parked. */
   step(dt: number, f: Followed): void {
     if (this.mode === 'parked') return;
-    const c = Math.cos(f.yaw),
-      s = Math.sin(f.yaw);
-    const k = 1 - Math.exp(-CHASE.ease * dt);
-    const a = 1 - Math.exp(-CHASE.aimEase * dt);
+    const C = CHASE;
     const p = this.position,
       t = this.target;
-    p[0] += (f.x - c * CHASE.back - p[0]) * k;
-    p[1] += (f.y - s * CHASE.back - p[1]) * k;
-    p[2] += (this.settleHeight(f, f.x - c * CHASE.back, f.y - s * CHASE.back) - p[2]) * k;
-    t[0] += (f.x + c * CHASE.ahead - t[0]) * a;
-    t[1] += (f.y + s * CHASE.ahead - t[1]) * a;
-    t[2] += (f.z + CHASE.lookUp - t[2]) * a;
-    this.drawIn(f);
-    p[2] = Math.max(this.lowestAt(p[0], p[1]), p[2]);
+    const { vx = 0, vy = 0, vz = 0 } = f;
+    // Carried along with it, so that what is eased is the view and not the flying. It is carried by its speed and not by
+    // how far it has moved, since low over a river it is lifted over each step in the water at once, by up to four and a half metres.
+    p[0] += vx * dt;
+    p[1] += vy * dt;
+    p[2] += vz * dt * C.carryUp;
+    t[0] += vx * dt;
+    t[1] += vy * dt;
+    t[2] += vz * dt;
+    // Swung round with the place it settles at, and its aim raised and lowered with what it settles at, by taking that off
+    // each and putting it back where it has got to. What is left to ease is only how far each is from there, which is the
+    // same however the time is cut up.
+    let back = this.backFrom(f);
+    p[0] += Math.cos(this.bearing) * back;
+    p[1] += Math.sin(this.bearing) * back;
+    t[2] -= this.aimUp();
+    this.bearing = f.yaw - wrap(f.yaw - this.bearing) * Math.exp(-C.swing * dt);
+    this.climb = ease(this.climb, vz, C.climbEase * dt);
+    this.over = ease(this.over, this.overFor(f), C.overEase * dt);
+    back = this.backFrom(f);
+    p[0] -= Math.cos(this.bearing) * back;
+    p[1] -= Math.sin(this.bearing) * back;
+    t[2] += this.aimUp();
+    this.roll = ease(this.roll, this.rollFor(f), C.horizonEase * dt);
+    this.wide = ease(this.wide, this.wideFor(f), C.wideEase * dt);
+    this.close(f, C.ease * dt, C.aimEase * dt);
   }
 
   /** Straight to where it would settle behind `f`, and chasing it from now on. */
   snap(f: Followed): void {
     this.mode = 'chase';
-    const c = Math.cos(f.yaw),
-      s = Math.sin(f.yaw);
+    this.bearing = f.yaw;
+    this.climb = f.vz ?? 0;
+    this.over = this.overFor(f);
+    this.roll = this.rollFor(f);
+    this.wide = this.wideFor(f);
+    this.close(f, Infinity, Infinity);
+  }
+
+  /** Closed on where it settles behind `f`, and its aim on what it looks at, by so much; off the structures, and out of the ground and the trees. */
+  private close(f: Followed, by: number, aimBy: number): void {
+    const C = CHASE;
     const p = this.position,
       t = this.target;
-    p[0] = f.x - c * CHASE.back;
-    p[1] = f.y - s * CHASE.back;
-    p[2] = this.settleHeight(f, p[0], p[1]);
-    t[0] = f.x + c * CHASE.ahead;
-    t[1] = f.y + s * CHASE.ahead;
-    t[2] = f.z + CHASE.lookUp;
+    const back = this.backFrom(f);
+    const x = f.x - Math.cos(this.bearing) * back,
+      y = f.y - Math.sin(this.bearing) * back;
+    p[0] = ease(p[0], x, by);
+    p[1] = ease(p[1], y, by);
+    p[2] = ease(p[2], this.settleHeight(f, x, y, back), by);
+    const aim = f.yaw + clamp((f.yawRate ?? 0) * C.lead, -C.leadMost, C.leadMost);
+    const ahead = C.ahead + C.aheadFast * smooth(C.slow, C.fast, speedOf(f));
+    t[0] = ease(t[0], f.x + Math.cos(aim) * ahead, aimBy);
+    t[1] = ease(t[1], f.y + Math.sin(aim) * ahead, aimBy);
+    t[2] = ease(t[2], f.z + C.lookUp + this.aimUp(), aimBy);
     this.drawIn(f);
+    p[2] = Math.max(this.lowestAt(p[0], p[1]), p[2]);
+    this.keepInView(f);
+  }
+
+  /**
+   * How far up or down it aims, over the point it looks at in level flight: up in a climb, and down in a descent or when
+   * low, whichever is the lower and not both, so that it looks no lower the lower it comes, and still sees ahead.
+   */
+  private aimUp(): number {
+    const C = CHASE;
+    const climb = this.calm ? 0 : clamp(this.climb * C.climbLook, -C.descentMost, C.climbMost);
+    const low = C.overAim * this.over;
+    return climb > 0 ? climb - low : Math.min(climb, -low);
+  }
+
+  /** How far behind `f` it settles: further at speed, with the nose down and when low, and nearer with the nose up. */
+  private backFrom(f: Followed): number {
+    const C = CHASE;
+    const speed = speedOf(f);
+    const push = C.surge * (f.pitch ?? 0) * smooth(C.surgeFrom, C.surgeFull, speed);
+    return C.back + C.backFast * smooth(C.slow, C.fast, speed) + push + C.overBack * this.over;
+  }
+
+  /** How much of its low view it is to have of `f`: by how low and slow that is, and none without room round it. */
+  private overFor(f: Followed): number {
+    const low = lowness(f, this.climb);
+    return low > 0 && this.roomRound(f) ? low : 0;
+  }
+
+  /**
+   * Whether it could fall back from `f` on any side without being lifted over trees or land, or drawn in by a structure.
+   * On any side, and not only behind it: a helicopter that is low is turned on the spot to line up, and the camera,
+   * fallen back over a river or a clearing, was swung round over the wood beside it and thirty metres up, or into the
+   * tower it was lining up on. Where there is no such room it has the view it has when it is not low.
+   */
+  private roomRound(f: Followed): boolean {
+    const C = CHASE;
+    const z = f.z + C.up;
+    for (let k = 0; k < C.overRound; k++) {
+      const way = (k * 2 * Math.PI) / C.overRound;
+      for (let share = 0.5; share <= 1; share += 0.5) {
+        const back = C.back + C.overBack * share;
+        const x = f.x - Math.cos(way) * back,
+          y = f.y - Math.sin(way) * back;
+        if (this.lowestAt(x, y) > z || this.blocks.distanceAt(x, y, z) < C.offBlocks) return false;
+      }
+    }
+    return true;
+  }
+
+  /** The horizon's turn that goes with the bank of `f`: the camera leaning the way it leans, by a share, and level on the ground. */
+  private rollFor(f: Followed): number {
+    return this.calm || f.landed ? 0 : CHASE.horizon * (f.roll ?? 0);
+  }
+
+  /** How much wider it sees at the speed of `f`, in degrees. */
+  private wideFor(f: Followed): number {
+    return this.calm ? 0 : CHASE.wide * smooth(CHASE.slow, CHASE.fast, speedOf(f));
   }
 
   /** Held looking at the ground at (x, y) from a fixed view, until `snap`. */
   park(x: number, y: number, view: View = {}): void {
     this.mode = 'parked';
+    this.roll = this.wide = 0;
     const a = view.azimuth ?? CHASE.park.azimuth;
     const polar = view.polar ?? CHASE.park.polar;
     const r = view.radius ?? CHASE.park.radius;
@@ -166,16 +340,24 @@ export class ChaseCamera {
   }
 
   /**
-   * Where it would settle in height at (x, y) behind `f`: above it, never lower than the land and the trees there
-   * allow, and over the crowns along its way from there to `lookAhead` past it, which it will cross before long.
+   * Where it would settle in height at (x, y), `back` behind `f`: above it, never lower than the land and the trees
+   * there allow, and over the crowns it will cross before long. Those are the ones along the nose from there to
+   * `lookAhead` past it, and the ones under the way it is really going: the arc it is swinging round in a turn, which is
+   * quicker than it flies, and what is behind it or beside it when it is backed or slid.
    */
-  private settleHeight(f: Followed, x: number, y: number): number {
+  private settleHeight(f: Followed, x: number, y: number, back: number): number {
     let h = Math.max(this.lowestAt(x, y), f.z + CHASE.up);
     const ax = f.x + Math.cos(f.yaw) * CHASE.lookAhead,
       ay = f.y + Math.sin(f.yaw) * CHASE.lookAhead;
+    const { vx = 0, vy = 0, yawRate = 0 } = f;
     for (let k = 1; k <= CHASE.lookPoints; k++) {
       const t = k / CHASE.lookPoints;
       h = Math.max(h, this.canopy.heightAt(x + (ax - x) * t, y + (ay - y) * t) + CHASE.overTrees);
+      const soon = t * CHASE.lookTime;
+      const round = this.bearing + yawRate * soon;
+      const sx = f.x + vx * soon - Math.cos(round) * back,
+        sy = f.y + vy * soon - Math.sin(round) * back;
+      h = Math.max(h, this.canopy.heightAt(sx, sy) + CHASE.overTrees);
     }
     return h;
   }
@@ -183,7 +365,9 @@ export class ChaseCamera {
   /**
    * Drawn in toward the helicopter, along the line from it, at the height over its skids it is looked at, to the first
    * point on that line as near a structure as it may be, if there is one; and where that leaves it nearer than
-   * `closest`, which would put it in the helicopter's tail, its line tilted up or down by the least that leaves it room.
+   * `closest`, which would put it in the helicopter's tail, its line tilted up or down by the least that leaves it room,
+   * and no further out across the ground than it was. Tilted down with all of a long line, it was swung out over the
+   * hillside there, lifted to the top of that, and so given a longer line still to be swung out by the step after.
    * The position is eased from there next step, so it goes back out as the structure leaves the line, and goes in at
    * once as one comes onto it, since a frame with a tower filling the view is worse than a jump. Nothing is made: it
    * runs every step.
@@ -230,7 +414,10 @@ export class ChaseCamera {
         const ax = ux * c,
           ay = uy * c,
           az = Math.sin(pitch + tilt);
-        along = this.roomAt(ux / level, uy / level, pitch + tilt, reach);
+        along = Math.min(
+          this.roomAt(ux / level, uy / level, pitch + tilt, reach),
+          Math.max(CHASE.closest, (level * length) / Math.cos(pitch + tilt)),
+        );
         p[0] = o[0] + ax * along;
         p[1] = o[1] + ay * along;
         p[2] = o[2] + az * along;
@@ -241,6 +428,38 @@ export class ChaseCamera {
     p[0] = o[0] + ux * along;
     p[1] = o[1] + uy * along;
     p[2] = o[2] + uz * along;
+  }
+
+  /**
+   * Its aim pulled back toward the helicopter where it would leave the view, to where it is `inView` off the middle of
+   * it. With room behind it that is hardly ever so, and then by a fifth of a degree, backing or climbing in a full turn; drawn up
+   * over it by a structure or a wood, a point ahead of it is a point off to the side of it, and it slid off the bottom of
+   * the screen.
+   */
+  private keepInView(f: Followed): void {
+    const p = this.position,
+      t = this.target;
+    const ox = f.x,
+      oy = f.y,
+      oz = f.z + CHASE.middle;
+    const away = Math.hypot(ox - p[0], oy - p[1], oz - p[2]);
+    if (away === 0) return;
+    const bx = (ox - p[0]) / away,
+      by = (oy - p[1]) / away,
+      bz = (oz - p[2]) / away;
+    // from the helicopter to the aim: so far on along the way to it, and so far off to the side of that
+    const dx = t[0] - ox,
+      dy = t[1] - oy,
+      dz = t[2] - oz;
+    const on = dx * bx + dy * by + dz * bz;
+    const side = Math.hypot(dx - on * bx, dy - on * by, dz - on * bz);
+    const slope = Math.tan((CHASE.inView * Math.PI) / 180);
+    const room = side - on * slope;
+    if (room <= away * slope) return;
+    const share = (away * slope) / room;
+    t[0] = ox + dx * share;
+    t[1] = oy + dy * share;
+    t[2] = oz + dz * share;
   }
 
   /** How long the line from the look point is clear for, `length` long, going (ux, uy) across and tilted `pitch` up. */
@@ -279,10 +498,49 @@ export class ChaseCamera {
   }
 }
 
-/** The vertical field of view, in degrees, for a screen `aspect` wide to its height: wider on a narrow screen, so the sides are not lost. */
-export function fovFor(aspect: number): number {
-  if (aspect >= 1) return CHASE.fov;
+/** How fast `f` is going over the ground. */
+function speedOf(f: Followed): number {
+  return Math.hypot(f.vx ?? 0, f.vy ?? 0);
+}
+
+/** How low and slow `f` is in the air and not climbing away at `climb`, from nothing to one: nothing on the ground, and nothing for one that does not say how high it is. */
+function lowness(f: Followed, climb: number): number {
+  if (f.landed || f.height === undefined) return 0;
+  const [low, high] = CHASE.overHeights,
+    [still, moving] = CHASE.overSpeeds;
+  return (
+    (1 - smooth(low, high, f.height)) *
+    (1 - smooth(still, moving, speedOf(f))) *
+    (1 - smooth(0, CHASE.overClimb, climb))
+  );
+}
+
+/** `from` closed on `to` by so much: its rate by the time. By `Infinity` it is `to` and nothing else, to the bit. */
+function ease(from: number, to: number, by: number): number {
+  return to + (from - to) * Math.exp(-by);
+}
+
+/** From nothing at `from` to one at `to`, level at both ends, so that nothing eased by it starts or stops with a jolt. */
+function smooth(from: number, to: number, at: number): number {
+  const k = clamp((at - from) / (to - from), 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
+/** An angle the short way round, from minus half a turn to half a turn. */
+function wrap(angle: number): number {
+  return angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+/**
+ * The vertical field of view, in degrees, for a screen `aspect` wide to its height and seen so many degrees `wider`:
+ * wider on a narrow screen, so the sides are not lost, and never past the most it widens to, however fast it is going.
+ */
+export function fovFor(aspect: number, wider = 0): number {
   const half = (CHASE.fov * Math.PI) / 360;
-  const fov = (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI;
-  return Math.min(CHASE.maxFov, fov);
+  const fov = aspect >= 1 ? CHASE.fov : (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI;
+  return Math.min(CHASE.maxFov, fov + wider);
 }

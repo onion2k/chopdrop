@@ -33,6 +33,19 @@ import { DROP, NO_WATER, SCOOP } from './water';
 /** How far past a limit a number may be before it is a broken rule: the sums are floating point. */
 const TOLERANCE = 1e-9;
 
+/**
+ * How far off the middle of the view the helicopter's middle may be, in degrees: more than the camera lets it be
+ * (`CHASE.inView`), and less than the narrowest screen sees to either side, a tall phone's sixteen and a half.
+ */
+const IN_VIEW = 15;
+
+/**
+ * How far from the helicopter the camera may be across the ground: a fifth more than all it falls back by, for speed, for
+ * the nose down and for being low, which it never does all of at once. It settles 22 back at the most. How far over it is
+ * not held, since it is lifted over a wood or a cliff by as much as it stands.
+ */
+const FURTHEST = 1.2 * (CHASE.back + CHASE.backFast + CHASE.surge * HELICOPTER.maxPitch + CHASE.overBack);
+
 export function checkInvariants(game: Game): string[] {
   const out: string[] = [];
   const h = game.helicopter;
@@ -428,12 +441,22 @@ export function insideCrown(
   return Math.hypot(px - x - lx * up * scale, py - y - ly * up * scale) < spread * scale;
 }
 
+/** How many degrees the middle of the helicopter `h` is off the way from `eye` to `target`. */
+function offView(eye: readonly number[], target: readonly number[], h: { x: number; y: number; z: number }): number {
+  const look = target.map((v, k) => v - eye[k]);
+  const to = [h.x, h.y, h.z + HELICOPTER.size.middle].map((v, k) => v - eye[k]);
+  const dot = look.reduce((sum, v, k) => sum + v * to[k], 0);
+  return (Math.acos(Math.max(-1, Math.min(1, dot / (Math.hypot(...look) * Math.hypot(...to))))) * 180) / Math.PI;
+}
+
 /**
  * What must hold of the chase camera over the island: chasing, it is never under the ground nor inside a tree's
  * crown, leaned as the sway has it, nor nearer a structure than its near plane, which would cut it open. A crown is
  * worked out here from the trees themselves (how tall each kind stands and how far it spreads, in `sizes` by kind),
  * not from the canopy the camera keeps over, so a canopy that runs under a crown is caught; and a structure from its
- * own box, not from the distances the camera keeps off. A parked camera is the tests' own, and is not held to it.
+ * own box, not from the distances the camera keeps off. And it never loses the helicopter, whose middle is within
+ * `IN_VIEW` of where it looks and itself within `FURTHEST`, nor leans further than its share of the most the helicopter
+ * banks, nor sees wider than its top speed gives it. A parked camera is the tests' own, and is not held to it.
  */
 export function checkCamera(
   camera: ChaseCamera,
@@ -442,9 +465,26 @@ export function checkCamera(
 ): string[] {
   if (camera.mode !== 'chase') return [];
   const p = camera.position;
-  if (!p.every(Number.isFinite)) return [`not a number: the camera is at ${p.join(', ')}`];
+  const { target, roll, wide } = camera;
+  if (![...p, ...target, roll, wide].every(Number.isFinite))
+    return [
+      `not a number: the camera is at ${p.join(', ')}, looks at ${target.join(', ')}, is leaned ${roll} and wider by ${wide}`,
+    ];
   const where = `at ${p.map((v) => v.toFixed(2)).join(',')}`;
   const out: string[] = [];
+  const lost = offView(p, target, game.helicopter);
+  if (lost > IN_VIEW)
+    out.push(`lost: the helicopter is ${lost.toFixed(1)} degrees off where the camera ${where} looks, over ${IN_VIEW}`);
+  const away = Math.hypot(p[0] - game.helicopter.x, p[1] - game.helicopter.y);
+  if (away > FURTHEST)
+    out.push(
+      `too far: the camera ${where} is ${away.toFixed(1)} from the helicopter across the ground, over ${FURTHEST.toFixed(1)}`,
+    );
+  const leans = CHASE.horizon * HELICOPTER.maxRoll;
+  if (Math.abs(roll) > leans + TOLERANCE)
+    out.push(`leaned too far: the camera ${where} is leaned ${roll.toFixed(4)}, over ${leans.toFixed(4)}`);
+  if (wide < -TOLERANCE || wide > CHASE.wide + TOLERANCE)
+    out.push(`too wide: the camera ${where} sees ${wide.toFixed(2)} degrees wider, not from 0 to ${CHASE.wide}`);
   const lowest = game.island.ground.heightAt(p[0], p[1]) + CHASE.minHeight;
   if (p[2] < lowest - TOLERANCE) out.push(`under the ground: the camera ${where} is under ${lowest.toFixed(2)}`);
   const { trees, treeCount } = game.island;

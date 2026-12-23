@@ -10,8 +10,7 @@ import { SLOW, sweep } from './slow';
 
 describe('the fuzzer', () => {
   it('plays a seed through without breaking a rule, and does everything a player can', () => {
-    // long enough to try every action once, which the run's first, a seed's own level, makes room for: of the first twelve
-    // seeds the slowest has tried them all by 10,000 frames
+    // long enough to try every action once, which the run's first, a seed's own level, makes room for
     const r = fuzz(1, 12_000);
     expect(r.failure, JSON.stringify(r.failure)).toBe(null);
     for (const action of [
@@ -35,6 +34,7 @@ describe('the fuzzer', () => {
       'ring run',
       'through the ring',
       'structure run',
+      'turning by a structure',
       'onto a structure',
       'through the gate',
       'through a structure',
@@ -116,6 +116,27 @@ describe('the fuzzer', () => {
     expect(Math.hypot(game.helicopter.x - home.x, game.helicopter.y - home.y)).toBeGreaterThan(100);
     for (let f = 0; f < 90; f++) game.step(1 / 60, { forward: 0, turn: 0, lift: HOVER_LIFT });
     expect(game.mission.level?.id, 'still going after a second and a half').toBe('wood-rescue');
+  });
+
+  it('plays every level asked for by name, from its first frame', () => {
+    // a delivery asked for threw on every seed, told that its crate was aboard before it was ready to be told anything
+    for (const { id } of LEVELS) {
+      const r = fuzz(1, 300, id);
+      expect(r.failure, `${id}: ${JSON.stringify(r.failure)}`).toBe(null);
+      expect(r.happened[`started ${id}`], id).toBeGreaterThan(0);
+    }
+  });
+
+  it('carries a crate about before it delivers it, and sometimes gives it up', () => {
+    // taken straight to where it was wanted, nothing a player might do on the way was done with one aboard
+    const aboard: Record<string, number> = {};
+    for (let seed = 1; seed <= 12; seed++) {
+      const { carrying } = fuzz(seed, 5000);
+      for (const what of Object.keys(carrying)) aboard[what] = (aboard[what] ?? 0) + carrying[what];
+    }
+    expect(aboard['wanted pad']).toBeGreaterThan(0);
+    expect(Object.keys(aboard).length).toBeGreaterThan(8);
+    expect(aboard.abandon).toBeGreaterThan(0);
   });
 
   it('refuses a level it does not have, by name', () => {

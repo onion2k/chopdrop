@@ -142,7 +142,6 @@ async function main() {
   renderer.particleFog = 'own';
   const env = bakeEnvironment(ctx, 'daylight', { size: 128, mips: 6 });
   renderer.setEnvironment(env.specular, env.brdf, env.mips);
-  renderer.camera.fov = 40;
   renderer.camera.near = CHASE.near;
   renderer.camera.far = FAR;
 
@@ -288,6 +287,13 @@ async function main() {
   const cam = renderer.camera;
   cam.position = rig.position;
   cam.target = rig.target;
+  // a player who has asked their machine for less motion is given a level horizon and one width of view, from when they ask
+  const less = matchMedia('(prefers-reduced-motion: reduce)');
+  const calm = () => {
+    rig.calm = less.matches;
+  };
+  less.addEventListener('change', calm);
+  calm();
 
   let width = 1,
     height = 1;
@@ -298,7 +304,6 @@ async function main() {
     canvas.width = width;
     canvas.height = height;
     cam.aspect = width / height;
-    cam.fov = fovFor(cam.aspect);
     renderer.resize(width, height);
   };
   addEventListener('resize', resize);
@@ -353,6 +358,13 @@ async function main() {
     });
   }
 
+  /** The camera's lens as the rig has it now, wider at speed, over what the shape of the screen asks for, and leaned; set for every frame drawn, measured ones too. */
+  function setLens() {
+    cam.fov = fovFor(cam.aspect, rig.wide);
+    cam.roll = rig.roll;
+    cam.update();
+  }
+
   /** Whether a frame is being measured: the frame loop stands still while one is. */
   let measuring = false;
 
@@ -374,6 +386,7 @@ async function main() {
       return await frameCost(
         () => {
           upload();
+          setLens();
           emitEffects(1 / 60);
           return renderer.frame(view, 'redraw', 1 / 60);
         },
@@ -422,7 +435,7 @@ async function main() {
     if (helped !== input.by) help.dataset.by = helped = input.by;
     hud.draw(game, rig);
     upload();
-    cam.update();
+    setLens();
     // held behind the panel, as when paused, the particles neither are born nor move; a frame drawn with no `emit`, which
     // is the test API's `step`, moves them and bears none
     const held = panel.shown ? 0 : dt;
@@ -453,6 +466,7 @@ async function main() {
     draw,
     frame: () => frames,
     rig,
+    lens: () => ({ roll: cam.roll, fov: cam.fov }),
     setControls: (c) => {
       input.override = c;
     },

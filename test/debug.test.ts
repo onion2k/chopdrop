@@ -14,6 +14,7 @@ function api(over: Partial<DebugHost> = {}) {
   const host = {
     game,
     rig,
+    lens: () => ({ roll: 0, fov: 40 }),
     ready: () => true,
     bootMs: () => 0,
     paused: () => true,

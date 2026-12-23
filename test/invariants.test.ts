@@ -184,6 +184,9 @@ describe('what must always hold', () => {
     const [c, s] = [Math.cos(tower.yaw), Math.sin(tower.yaw)];
     // chasing, set at a distance out from the tower's face, half way up it
     const at = (out: number) => {
+      // with the helicopter near enough that the camera is not too far from it
+      const off = tower.length / 2 + 20;
+      game.helicopter.place(tower.x + off * c, tower.y + off * s, tower.z + tower.height / 2, tower.yaw);
       cam.snap(game.helicopter);
       const d = tower.length / 2 + out;
       cam.position[0] = tower.x + d * c;
@@ -197,6 +200,74 @@ describe('what must always hold', () => {
     );
     expect(at(CHASE.near + 0.01)).not.toMatch(/in a structure/);
     expect(at(CHASE.offBlocks)).toBe('');
+  });
+
+  it('reports a camera that has lost the helicopter off the side of the view, and holds one that only just has it', () => {
+    const { game } = newGame();
+    const { helicopter: h, island } = game;
+    // high over everything, so that no tree nor land has a say
+    h.place(h.x, h.y, 200, 0.4);
+    const cam = new ChaseCamera(island.ground, game.crown, game.solids);
+    /** What is said of it aimed so many degrees to one side of the helicopter's middle. */
+    const off = (degrees: number) => {
+      cam.snap(h);
+      const [px, py] = cam.position;
+      const a = Math.atan2(h.y - py, h.x - px) + (degrees * Math.PI) / 180;
+      cam.target[0] = px + 50 * Math.cos(a);
+      cam.target[1] = py + 50 * Math.sin(a);
+      // level with the helicopter's middle, so that it is off to the side and no other way
+      cam.position[2] = cam.target[2] = h.z + HELICOPTER.size.middle;
+      return checkCamera(cam, game, canopyKinds());
+    };
+    expect(off(0)).toEqual([]);
+    expect(off(14.9)).toEqual([]);
+    expect(off(15.1).join('\n')).toMatch(/lost: the helicopter is 15.1 degrees off where the camera .* looks/);
+    expect(off(-15.1).join('\n')).toMatch(/lost/);
+    expect(off(180).join('\n')).toMatch(/lost/);
+  });
+
+  it('reports a camera that has run away from the helicopter across the ground, and holds one lifted high over it', () => {
+    const { game } = newGame();
+    const { helicopter: h, island } = game;
+    h.place(h.x, h.y, 200, 0.4);
+    const cam = new ChaseCamera(island.ground, game.crown, game.solids);
+    /** What is said of it so far behind the helicopter across the ground, and so far over it, looking at it. */
+    const from = (away: number, up: number) => {
+      cam.snap(h);
+      cam.position[0] = h.x - away * Math.cos(h.yaw);
+      cam.position[1] = h.y - away * Math.sin(h.yaw);
+      cam.position[2] = h.z + up;
+      [cam.target[0], cam.target[1], cam.target[2]] = [h.x, h.y, h.z + HELICOPTER.size.middle];
+      return checkCamera(cam, game, canopyKinds()).join('\n');
+    };
+    expect(from(CHASE.back, CHASE.up)).toBe('');
+    expect(from(29, 6)).toBe('');
+    // it is lifted over trees and cliffs, and that is not running away
+    expect(from(15, 40)).toBe('');
+    expect(from(30, 6)).toMatch(/too far: the camera .* is 30.0 from the helicopter across the ground, over 29.6/);
+  });
+
+  it('reports a lens leaned further than the bank gives it, wider than speed does or narrower than still, or not a number', () => {
+    const { game } = newGame();
+    const cam = new ChaseCamera(game.island.ground, game.crown, game.solids);
+    const lens = (set: () => void) => {
+      cam.snap(game.helicopter);
+      set();
+      return checkCamera(cam, game, canopyKinds()).join('\n');
+    };
+    const most = CHASE.horizon * HELICOPTER.maxRoll;
+    expect(lens(() => (cam.roll = most))).toBe('');
+    expect(lens(() => (cam.roll = -most))).toBe('');
+    expect(lens(() => (cam.roll = most + 0.001))).toMatch(
+      /leaned too far: the camera .* is leaned 0.1235, over 0.1225/,
+    );
+    expect(lens(() => (cam.roll = -most - 0.001))).toMatch(/leaned too far/);
+    expect(lens(() => (cam.wide = CHASE.wide))).toBe('');
+    expect(lens(() => (cam.wide = CHASE.wide + 0.01))).toMatch(/too wide: the camera .* sees 8.01 degrees wider/);
+    expect(lens(() => (cam.wide = -0.01))).toMatch(/too wide/);
+    expect(lens(() => (cam.roll = NaN))).toMatch(/not a number: the camera/);
+    expect(lens(() => (cam.wide = NaN))).toMatch(/not a number: the camera/);
+    expect(lens(() => (cam.target[1] = NaN))).toMatch(/not a number: the camera/);
   });
 
   it('holds of free flight, and of a level begun by landing on its crate and done, every step of the way', () => {

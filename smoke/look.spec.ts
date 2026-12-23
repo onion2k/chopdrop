@@ -452,6 +452,46 @@ test.describe('what it looks like', () => {
     expect(problems).toEqual([]);
   });
 
+  test('banked at top speed: the horizon leaned with it, the view wider, and what it is turning toward ahead', async ({
+    page,
+  }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { home } = g.content();
+      g.teleport(home.x, home.y, 60, home.yaw);
+      g.fly(1, 0, 0);
+      g.step(120);
+      g.fly(1, -1, 0);
+      g.step(60);
+      g.release();
+    });
+    await hideStats(page);
+    await expect(page.locator('#view')).toHaveScreenshot('banked.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('coming down to land: the camera looking down past it, and the pad in view under the skids', async ({
+    page,
+  }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { home } = g.content();
+      g.teleport(home.x, home.y, 30, home.yaw);
+      g.step(60);
+      g.fly(0, 0, -1);
+      // until it is a few metres up, however soon that is, and for no longer than ten seconds
+      for (let n = 0; n < 600 && g.state().helicopter.height > 5; n++) g.step(1);
+      g.release();
+    });
+    await hideStats(page);
+    await expect(page.locator('#view')).toHaveScreenshot('coming-down.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
   test('the trees bowed by the downwash, the helicopter hovering low in a wood', async ({ page }) => {
     const problems = watch(page);
     await start(page, { seed: 11, paused: true });

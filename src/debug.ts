@@ -77,8 +77,11 @@ export interface GameState {
     overWater: boolean;
     rotorSpeed: number;
   };
-  /** The camera's mode and its two points, copied: the rig's own arrays move every frame. */
-  camera: { mode: 'chase' | 'parked'; position: Point; target: Point };
+  /**
+   * The camera's mode and its two points, copied: the rig's own arrays move every frame. And the lens as it last drew:
+   * how far the horizon was turned, in radians, and the vertical field of view, in degrees.
+   */
+  camera: { mode: 'chase' | 'parked'; position: Point; target: Point; roll: number; fov: number };
   /** How it is being flown (by the keys, by touch or by a gamepad), the controls it was flown with at the last step, and the touch lever's lift. */
   input: InputState;
   /**
@@ -344,6 +347,8 @@ export interface GameApi {
 export interface DebugHost {
   game: Game;
   rig: ChaseCamera;
+  /** The camera's lens as the page last drew with it. */
+  lens(): { roll: number; fov: number };
   ready(): boolean;
   bootMs(): number;
   paused(): boolean;
@@ -447,7 +452,7 @@ export function createApi(host: DebugHost): GameApi {
           overWater: helicopter.overWater,
           rotorSpeed: helicopter.rotorSpeed,
         },
-        camera: { mode: rig.mode, position: [...rig.position], target: [...rig.target] },
+        camera: { mode: rig.mode, position: [...rig.position], target: [...rig.target], ...host.lens() },
         input: host.input(),
         mission: {
           level: game.mission.level?.id ?? null,

@@ -44,6 +44,8 @@ const DT = 1 / 60;
 const CHECK_EVERY = 10;
 /** How many times a seed's own level is tried before the run goes on without it. */
 const OWED_TRIES = 6;
+/** How many things are done with a crate aboard, by the way, before it is taken to where it is wanted. */
+const ERRANDS = 5;
 /** How many of the last things done a failure reports. */
 const LOG_TAIL = 25;
 
@@ -62,6 +64,8 @@ export interface FuzzResult {
   /** How often each thing was done, and each thing seen to happen: to see that the monkey got about. */
   done: Record<string, number>;
   happened: Record<string, number>;
+  /** How often each thing was done with a crate aboard. */
+  carrying: Record<string, number>;
 }
 
 /**
@@ -103,6 +107,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
   const random = seeded(seed * 7 + 1);
   const happened: Record<string, number> = {};
   const done: Record<string, number> = {};
+  const carrying: Record<string, number> = {};
   const count = (into: Record<string, number>, key: string) => (into[key] = (into[key] ?? 0) + 1);
   const log: string[] = [];
   // whether a level is being begun by hand, and what the rules about a level begun found wrong, held for the next check
@@ -115,6 +120,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     failure: { seed, frame, problems, log: log.slice(-LOG_TAIL) },
     done,
     happened,
+    carrying,
   });
 
   try {
@@ -133,6 +139,22 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         ...(random() < 0.2 ? ['from-a-later-game'] : []),
       ],
     };
+    // how many frames the current thing is still held for, whether it is a landing, which ends when the skids touch,
+    // the rhythm the lift is tapped at, frames on and frames in all, if it is a hover, and whether it is a run of
+    // openings, each lined up on as the last is passed, and the step it is at; and the action it goes on to when this one is done,
+    // as a player fighting a fire dips and then drops, and dips again; and how many more things are done with a crate aboard
+    // before it is taken to where it is wanted, none when it is not to be. It is made before the game, which tells of a
+    // crate aboard as soon as a delivery is begun by hand
+    const hold = {
+      busy: 0,
+      landing: false,
+      tap: { on: 0, every: 0 },
+      wander: false,
+      run: false,
+      at: 0,
+      follow: '',
+      errands: 0,
+    };
     const game = new Game({
       random: seeded(seed),
       progress: new Progress(memoryStore(JSON.stringify(save))),
@@ -146,7 +168,14 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
             startProblems.push(`the fire level ${id} was begun with the bucket in`);
         },
         abandoned: () => count(happened, 'abandoned'),
-        loaded: () => count(happened, 'loaded'),
+        loaded: () => {
+          count(happened, 'loaded');
+          // held by design, as a level's start is: a few other things are done with it aboard, as a player may, and then
+          // every other seed takes it to where it is wanted, and the rest give it up; and once a seed has delivered one, it
+          // is as chance has it. Left to chance alone one seed in nine delivered anything, and taken straight there nothing
+          // else was done with a crate aboard at all
+          if (!happened.delivered) hold.errands = ERRANDS;
+        },
         delivered: () => count(happened, 'delivered'),
         winched: () => count(happened, 'winched'),
         boarded: () => count(happened, 'boarded'),
@@ -180,11 +209,6 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     // and how many packages were found, which the same holds of
     let foundAt = game.finds.count;
     let controls: Controls = { ...IDLE };
-    // how many frames the current thing is still held for, whether it is a landing, which ends when the skids touch,
-    // the rhythm the lift is tapped at, frames on and frames in all, if it is a hover, and whether it is a run of
-    // openings, each lined up on as the last is passed, and the step it is at; and the action it goes on to when this one is done,
-    // as a player fighting a fire dips and then drops, and dips again
-    const hold = { busy: 0, landing: false, tap: { on: 0, every: 0 }, wander: false, run: false, at: 0, follow: '' };
     const between = (a: number, b: number) => a + random() * (b - a);
     const timesDone = (what: string) => done[what] ?? 0;
     const did = (what: string) => {
@@ -272,8 +296,11 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       hold.busy = framesToLand() + stay + Math.floor(between(30, 150));
       return true;
     };
-    /** Over the pad wanted, down onto it, and waiting there; whether a pad is wanted. */
-    const downOnWantedPad = (): boolean => downOnPad(game.mission.target);
+    /**
+     * Over the pad wanted, down onto it, and waiting there, for as long as a load takes until a seed has delivered one,
+     * and as often as not for less than it takes after that; whether a pad is wanted.
+     */
+    const downOnWantedPad = (): boolean => downOnPad(game.mission.target, happened.delivered ? 0 : 90);
     /**
      * Lined up on `step` if it is a ring or an opening, before it on its axis, at its height and a little off its middle,
      * and flown at it, as a player who has it right does, for as long as it takes to be through and on past it; whether
@@ -690,12 +717,55 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         },
       },
       {
+        name: 'turning by a structure',
+        places: true,
+        weight: 2,
+        go() {
+          // hung close beside a tower or low under a deck and turned on the spot, rising, sinking or easing back as it
+          // goes, as a player lining up on an opening does: where the camera has least room, with the structure coming
+          // round behind the helicopter; half of them under a deck, of which there are few, and where it has the least
+          const { blocks } = game.solids;
+          const decks = blocks.filter((b) => b.kind === 'deck');
+          const among = random() < 0.5 ? decks : blocks;
+          const block = among[Math.floor(random() * among.length)];
+          const { middle, rotorRadius } = HELICOPTER.size;
+          const c = Math.cos(block.yaw),
+            s = Math.sin(block.yaw);
+          const yaw = between(-Math.PI, Math.PI);
+          // until it is put where it was asked to be: under the ends of a deck are the land and what the deck stands on,
+          // which it is put out of, up onto the deck as often as not
+          for (let tries = 0, off = Infinity; tries < 12 && off > 0.01; tries++) {
+            let along = between(-block.length / 2, block.length / 2),
+              across = between(-block.width / 2, block.width / 2),
+              z = block.z - rotorRadius - middle - between(0.2, 5);
+            if (block.kind !== 'deck') {
+              // out from any of the four faces of a tower, or of what a deck stands on, and anywhere up it
+              const out = (random() < 0.5 ? 1 : -1) * (rotorRadius + between(0.2, 6));
+              if (random() < 0.5) along = out + (Math.sign(out) * block.length) / 2;
+              else across = out + (Math.sign(out) * block.width) / 2;
+              z = block.z + between(0, block.height);
+            }
+            const x = block.x + along * c - across * s,
+              y = block.y + along * s + across * c;
+            heli.place(x, y, z, yaw);
+            off = Math.hypot(heli.x - x, heli.y - y, heli.z - z);
+          }
+          controls = {
+            forward: random() < 0.3 ? between(-0.5, 0.2) : 0,
+            turn: random() < 0.5 ? 1 : -1,
+            lift: Math.floor(random() * 3) - 1,
+          };
+          hold.busy = Math.floor(between(120, 300));
+        },
+      },
+      {
         name: 'onto a structure',
         places: true,
         weight: 1,
         go() {
-          // over the deck or a tower's top, and let down by the lift held down or left to hang: it rests there, pressed
-          // on it and never in it, and never landed, and pushed on, it slides off its edge
+          // over the deck or a tower's top, and let down by the lift held down, or down a little: it rests there, pressed on it
+          // and never in it, and never landed, and pushed on, it slides off its edge. It is never only let go of, which holds
+          // its height and sets it down on nothing
           const { blocks } = game.solids;
           const block = blocks[Math.floor(random() * blocks.length)];
           const along = between(-block.length / 2, block.length / 2),
@@ -708,7 +778,11 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
             block.z + block.height + HELICOPTER.size.rotorRadius - HELICOPTER.size.middle + between(0.5, 12),
             between(-Math.PI, Math.PI),
           );
-          controls = { forward: random() < 0.3 ? between(0.2, 1) : 0, turn: 0, lift: random() < 0.5 ? -1 : 0 };
+          controls = {
+            forward: random() < 0.3 ? between(0.2, 1) : 0,
+            turn: 0,
+            lift: random() < 0.6 ? -1 : -between(0.3, 1),
+          };
           hold.busy = Math.floor(between(120, 300));
         },
       },
@@ -933,6 +1007,9 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       // short run does everything there is
       const untried = actions.filter((a) => timesDone(a.name) === 0);
       let chosen = actions[0];
+      const aboard = game.mission.current?.kind === 'drop';
+      if (!aboard) hold.errands = 0;
+      else if (hold.errands > 0 && --hold.errands === 0) hold.follow = seed % 2 ? 'wanted pad' : 'abandon';
       const follow = hold.follow;
       hold.follow = '';
       if (follow) chosen = actions.find((a) => a.name === follow)!;
@@ -950,6 +1027,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       chosen.go();
       if (chosen.places) rig.snap(heli);
       did(chosen.name);
+      if (aboard) count(carrying, chosen.name);
     };
 
     let wasSliding = false;
@@ -1038,7 +1116,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         if (problems.length) return fail(problems);
       }
     }
-    return { seed, frames, failure: null, done, happened };
+    return { seed, frames, failure: null, done, happened, carrying };
   } catch (err) {
     return fail([`threw: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`]);
   }

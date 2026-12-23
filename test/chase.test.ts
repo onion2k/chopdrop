@@ -1,14 +1,16 @@
 /**
  * The chase camera, stepped headless: where it settles, how fast it gets there, that it never goes under the ground
- * nor into a tree, and the fixed view the pictures are taken from.
+ * nor into a tree, how it shows the way the helicopter is flown, and the fixed view the pictures are taken from.
  */
 import { describe, expect, it } from 'vitest';
+import { Camera } from 'artshape-render/gpu/camera';
 import { Canopy } from '../src/canopy';
-import { insideCrown } from '../src/invariants';
-import { CHASE, ChaseCamera, fovFor, type Distances, type Heights, type Point } from '../src/chase';
-import { LEVELS, STRUCTURES } from '../src/arena';
-import { HELICOPTER, HOVER_LIFT, IDLE } from '../src/helicopter';
+import { checkCamera, insideCrown } from '../src/invariants';
+import { CHASE, ChaseCamera, fovFor, type Distances, type Followed, type Heights, type Point } from '../src/chase';
+import { LEVELS, PACKAGES, STRUCTURES } from '../src/arena';
+import { HELICOPTER, HOVER_LIFT, Helicopter, IDLE, type Controls } from '../src/helicopter';
 import { TREE_STRIDE } from '../src/island';
+import { helicopterBody, helicopterDark, helicopterGlass, helicopterTrim } from '../src/meshes';
 import type { Game } from '../src/game';
 import type { Gate } from '../src/mission';
 import { Solids, type Block } from '../src/solids';
@@ -77,6 +79,8 @@ describe('step', () => {
     const f = { x: 12, y: 3, z: 8, yaw: 1 };
     const one = new ChaseCamera();
     const two = new ChaseCamera();
+    // behind it, and then left five behind and to the side of it, and turned half a radian
+    for (const cam of [one, two]) cam.snap({ x: 8, y: 0, z: 7, yaw: 0.5 });
     one.step(0.1, f);
     two.step(0.05, f);
     two.step(0.05, f);
@@ -131,6 +135,578 @@ describe('step', () => {
     cam.park(0, 0);
     expect(cam.position).toBe(position);
     expect(cam.target).toBe(target);
+  });
+});
+
+const DEGREES = 180 / Math.PI;
+
+/** The short way round from `b` to `a`, in degrees. */
+const between = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b)) * DEGREES;
+
+/** Which way the camera looks, seen from above. */
+const facing = (cam: ChaseCamera) => Math.atan2(cam.target[1] - cam.position[1], cam.target[0] - cam.position[0]);
+
+/** Where a point is drawn on a wide screen, right and up from its middle in halves of it, by the renderer's own camera set as the page sets it. */
+function onScreen(cam: ChaseCamera, q: Point): { x: number; y: number } {
+  const lens = new Camera();
+  lens.position = cam.position;
+  lens.target = cam.target;
+  lens.aspect = 1.6;
+  lens.fov = fovFor(1.6, cam.wide);
+  lens.roll = cam.roll;
+  lens.update();
+  const m = lens.viewProjection;
+  const at = (row: number) => m[row] * q[0] + m[row + 4] * q[1] + m[row + 8] * q[2] + m[row + 12];
+  return { x: at(0) / at(3), y: at(1) / at(3) };
+}
+
+/** How far up the camera looks, in degrees: less than nothing looking down. */
+const upward = (cam: ChaseCamera) => {
+  const [x, y, z] = cam.target.map((v, k) => v - cam.position[k]);
+  return Math.atan2(z, Math.hypot(x, y)) * DEGREES;
+};
+
+/** The helicopter's body as it is drawn, but for its rotors, which are seen through: the corners of each triangle, about its skids. */
+const BODY: Point[][] = [helicopterBody(), helicopterTrim(), helicopterGlass(), helicopterDark()].flatMap(
+  ({ positions: at, indices }) =>
+    Array.from({ length: indices.length / 3 }, (_, k) =>
+      [0, 1, 2].map((corner): Point => {
+        const o = indices[k * 3 + corner] * 3;
+        return [at[o], at[o + 1], at[o + 2]];
+      }),
+    ),
+);
+
+/** Whether the body of a helicopter level at `f`, facing +x, is between the camera and a point. */
+function hidden(cam: ChaseCamera, f: Followed, q: Point): boolean {
+  const eye = [cam.position[0] - f.x, cam.position[1] - f.y, cam.position[2] - f.z];
+  const way = [q[0] - f.x - eye[0], q[1] - f.y - eye[1], q[2] - f.z - eye[2]];
+  const cross = (a: number[], b: number[]) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const less = (a: number[], b: number[]) => a.map((v, k) => v - b[k]);
+  return BODY.some(([a, b, c]) => {
+    const e = less(b, a),
+      g = less(c, a);
+    const n = cross(way, g);
+    const across = dot(e, n);
+    if (Math.abs(across) < 1e-12) return false;
+    const from = less(eye, a);
+    const u = dot(from, n) / across;
+    const m = cross(from, e);
+    const v = dot(way, m) / across;
+    const t = dot(g, m) / across;
+    return u >= 0 && v >= 0 && u + v <= 1 && t > 0 && t < 0.999;
+  });
+}
+
+describe('how it is flown, shown', () => {
+  /** Level ground with nothing near its edge, so that a run at top speed is never stopped by one. */
+  const OPEN_GROUND = { heightAt: () => 0, bounds: { minX: -4000, minY: -4000, maxX: 4000, maxY: 4000 } };
+  /** A helicopter in the air over that with its rotor up to speed, and the camera behind it, at top speed if `fast`. */
+  function flying(height = 60, fast = false) {
+    const heli = new Helicopter(OPEN_GROUND);
+    heli.place(0, 0, height, 0);
+    heli.rotorSpeed = HELICOPTER.rotorFull;
+    const cam = new ChaseCamera();
+    cam.snap(heli);
+    const fly = (seconds: number, controls: Partial<Controls>, each?: () => void) => {
+      for (let n = 0; n < Math.round(seconds / DT); n++) {
+        heli.step(DT, { ...IDLE, ...controls });
+        cam.step(DT, heli);
+        each?.();
+      }
+    };
+    if (fast) fly(5, { forward: 1 });
+    return { heli, cam, fly };
+  }
+  /** How far the camera is behind what it follows, across the ground. */
+  const behind = (cam: ChaseCamera, f: Followed) => Math.hypot(cam.position[0] - f.x, cam.position[1] - f.y);
+  /** Something flown level along +x, high up, with whatever else is said of it. */
+  const flown = (how: Partial<Followed>): Followed => ({ x: 0, y: 0, z: 60, yaw: 0, height: 60, ...how });
+  /** The camera settled behind that. */
+  const settled = (how: Partial<Followed>, cam = new ChaseCamera()) => {
+    cam.snap(flown(how));
+    return cam;
+  };
+
+  it.each([
+    ['at top speed', true, 1],
+    ['at top speed the other way', true, -1],
+    ['turning on the spot', false, 1],
+    ['turning on the spot the other way', false, -1],
+  ])('looks along the nose all through a full turn and out of it, %s', (_, fast, turn) => {
+    const { heli, cam, fly } = flying(60, fast);
+    const forward = fast ? 1 : 0;
+    let most = 0;
+    const watch = () => (most = Math.max(most, Math.abs(between(facing(cam), heli.yaw))));
+    fly(2, { forward, turn }, watch);
+    fly(1.5, { forward }, watch);
+    // under six degrees off it, and held to eight, so that a helicopter that turns a little quicker does not fail the
+    // camera; it was 27 at top speed and 21 on the spot when it was only eased after
+    expect(most).toBeLessThan(8);
+    expect(most).toBeGreaterThan(0);
+  });
+
+  it('turns more smoothly than the nose does, into a turn, back the other way and out of it', () => {
+    const { heli, cam, fly } = flying(60, true);
+    let was = facing(cam),
+      yaw = heli.yaw,
+      rate = 0,
+      yawing = 0,
+      most = 0,
+      nose = 0;
+    const watch = () => {
+      const now = between(facing(cam), was),
+        turning = between(heli.yaw, yaw);
+      most = Math.max(most, Math.abs(now - rate));
+      nose = Math.max(nose, Math.abs(turning - yawing));
+      [rate, yawing, was, yaw] = [now, turning, facing(cam), heli.yaw];
+    };
+    fly(1.5, { forward: 1, turn: 1 }, watch);
+    fly(1.5, { forward: 1, turn: -1 }, watch);
+    fly(1.5, { forward: 1 }, watch);
+    expect(rate).toBeCloseTo(0, 1);
+    // 0.28 degrees a step against the nose's 0.35; with its aim not eased at all it was 1.8
+    expect(most).toBeLessThan(nose);
+  });
+
+  it('aims into the turn, further the harder it is, and no further than the most', () => {
+    const aim = (yawRate: number) => {
+      const { target } = settled({ yawRate });
+      return Math.atan2(target[1], target[0]);
+    };
+    expect(aim(0)).toBe(0);
+    expect(aim(1)).toBeCloseTo(CHASE.lead, 9);
+    expect(aim(-1)).toBeCloseTo(-CHASE.lead, 9);
+    expect(aim(10)).toBeCloseTo(CHASE.leadMost, 9);
+    expect(aim(-10)).toBeCloseTo(-CHASE.leadMost, 9);
+  });
+
+  it('comes round the short way when the heading goes past half a turn', () => {
+    const cam = new ChaseCamera();
+    cam.snap(flown({ yaw: Math.PI - 0.05 }));
+    for (let n = 0; n < 60; n++) {
+      cam.step(DT, flown({ yaw: -Math.PI + 0.05 }));
+      // behind it is +x, and it never goes round by the nose to get there
+      expect(cam.position[0]).toBeGreaterThan(14.9);
+    }
+    near(cam.position, settled({ yaw: -Math.PI + 0.05 }).position, 0.1);
+  });
+
+  it('falls back as the nose goes down for speed, and closes as it comes up to stop', () => {
+    const { vx, still } = { vx: 15, still: 0 };
+    const at = (how: Partial<Followed>) => behind(settled(how), flown(how));
+    expect(at({ vx, pitch: 0.28 })).toBeCloseTo(at({ vx }) + CHASE.surge * 0.28, 9);
+    expect(at({ vx, pitch: -0.28 })).toBeCloseTo(at({ vx }) - CHASE.surge * 0.28, 9);
+    // a tilt that is not moving it yet moves nothing
+    expect(at({ vx: still, pitch: 0.28 })).toBeCloseTo(CHASE.back, 9);
+    // and flown: off from the hover it is left behind a little, and coming to a stop it closes to where it was
+    const { heli, cam, fly } = flying();
+    expect(behind(cam, heli)).toBeCloseTo(CHASE.back, 9);
+    fly(4, { forward: 1 });
+    const cruising = behind(cam, heli);
+    expect(cruising).toBeGreaterThan(CHASE.back + 3);
+    expect(cruising).toBeLessThan(CHASE.back + 6);
+    fly(1, { forward: -1 });
+    expect(behind(cam, heli)).toBeLessThan(cruising - 2);
+  });
+
+  it('keeps up at top speed, with no more behind it than it settles at', () => {
+    const { heli, cam } = flying(60, true);
+    expect(heli.speed).toBeGreaterThan(25);
+    near(cam.position, settledAt(heli).position, 0.05);
+  });
+
+  /** Where the camera would settle behind that, as it is this step. */
+  function settledAt(f: Followed): ChaseCamera {
+    const cam = new ChaseCamera();
+    cam.snap(f);
+    return cam;
+  }
+
+  /** How far under its plain aim the camera looks behind that, settled, and how much further back it is, over the same height. */
+  const lowered = (how: Partial<Followed>, cam?: ChaseCamera) => {
+    const low = settled(how, cam);
+    const plain = settled({ ...how, height: undefined });
+    expect(low.position[2]).toBe(plain.position[2]);
+    return { down: plain.target[2] - low.target[2], back: behind(low, flown(how)) - behind(plain, flown(how)) };
+  };
+
+  it('low and slow it falls back and looks down, to see the ground under the skids, and not high, nor fast, nor climbing away', () => {
+    // from a height that takes in the middle of the winch's window
+    for (const how of [{ height: 2 }, { height: 10 }, { height: 2, vx: 6 }]) {
+      expect(lowered(how).down, JSON.stringify(how)).toBeCloseTo(CHASE.overAim, 9);
+      expect(lowered(how).back, JSON.stringify(how)).toBeCloseTo(CHASE.overBack, 9);
+    }
+    for (const how of [{ height: 25 }, { height: 2, vz: 8 }, { height: 2, vx: 18 }, { height: 0, landed: true }]) {
+      expect(lowered(how).down, JSON.stringify(how)).toBeCloseTo(0, 9);
+      expect(lowered(how).back, JSON.stringify(how)).toBeCloseTo(0, 9);
+    }
+    // half way between it is somewhere between
+    expect(lowered({ height: 15 }).down).toBeCloseTo(CHASE.overAim / 2, 9);
+    expect(lowered({ height: 15 }).back).toBeCloseTo(CHASE.overBack / 2, 9);
+  });
+
+  it.each([
+    ['a wood', (off: number) => new ChaseCamera(undefined, { heightAt: (x) => (x > off ? 66 : -Infinity) })],
+    ['a bank', (off: number) => new ChaseCamera({ heightAt: (x) => (x > off ? 66 : 0) })],
+    ['a tower', (off: number) => new ChaseCamera(undefined, undefined, { distanceAt: (x) => off + 1 - x })],
+  ])('low with %s where it would fall back to, on any side, has the view it has when it is not low', (_, beside) => {
+    // whichever way it faces, since it may be turned, and the camera is then swung round over what was beside it
+    for (const yaw of [0, 1, Math.PI / 2, 2.5, Math.PI, -Math.PI / 2]) {
+      const low = lowered({ height: 5, yaw }, beside(18));
+      expect(low.back, `facing ${yaw}`).toBeCloseTo(0, 9);
+      expect(low.down, `facing ${yaw}`).toBeCloseTo(0, 9);
+    }
+    // and in the open once it has gone on from there, it comes to its low view, and no quicker than seven metres a second
+    const cam = beside(18);
+    const f = flown({ x: -10, height: 5 });
+    cam.snap(flown({ height: 5 }));
+    cam.position[0] -= 10;
+    cam.target[0] -= 10;
+    let was = behind(cam, f),
+      most = 0;
+    for (let n = 0; n < 480; n++) {
+      cam.step(DT, f);
+      most = Math.max(most, behind(cam, f) - was);
+      was = behind(cam, f);
+    }
+    expect(was).toBeCloseTo(CHASE.back + CHASE.overBack, 1);
+    expect(cam.target[2]).toBeCloseTo(60 + CHASE.lookUp - CHASE.overAim, 1);
+    expect(most).toBeLessThan(7 * DT);
+  });
+
+  it('finds a clump of trees where it would fall back to, whichever way that is and however little of the way round', () => {
+    for (let k = 0; k < 16; k++) {
+      // an eighth of the way round, and nearer than the furthest it falls back to
+      const way = (k * Math.PI) / 8;
+      const clump: Heights = {
+        heightAt: (x, y) => {
+          const off = Math.hypot(x, y);
+          return off > 16.5 && off < 18.5 && (x * Math.cos(way) + y * Math.sin(way)) / off > Math.cos(Math.PI / 8)
+            ? 66
+            : -Infinity;
+        },
+      };
+      expect(lowered({ height: 5 }, new ChaseCamera(undefined, clump)).back, `${k} sixteenths round`).toBeCloseTo(0, 9);
+    }
+  });
+
+  it('comes to its low view the same however the time is cut up', () => {
+    const [coarse, fine] = [new ChaseCamera(), new ChaseCamera()];
+    for (const cam of [coarse, fine]) cam.snap(flown({}));
+    const low = flown({ height: 5 });
+    for (let n = 0; n < 40; n++) {
+      coarse.step(DT, low);
+      for (let part = 0; part < 4; part++) fine.step(DT / 4, low);
+    }
+    expect(behind(coarse, low)).toBeGreaterThan(CHASE.back + 1);
+    near(fine.position, coarse.position, 1e-9);
+    near(fine.target, coarse.target, 1e-9);
+  });
+
+  it('hovering low before a bridge, still shows the bridge', () => {
+    // its deck ten over the skids and forty on, as the gorge bridge is to one lining up to go under it
+    const cam = settled({ z: 7, height: 7 });
+    // tipped down from where it was, without falling back, it had this a third of a screen off the top
+    expect(onScreen(cam, [40, 0, 7 + 10]).y).toBeLessThan(1);
+  });
+
+  it.each([3, 4, 5, 6, 8])('hovering %f up, shows the ground just ahead of it, past its own body', (height) => {
+    const f = flown({ z: height, height });
+    const cam = new ChaseCamera();
+    cam.snap(f);
+    // where it is about to be put down: two metres round a point three ahead of its middle
+    let seen = 0,
+      all = 0;
+    for (let x = 1; x <= 5; x += 0.8)
+      for (let y = -2; y <= 2; y += 0.8) {
+        if (Math.hypot(x - 3, y) > 2) continue;
+        all++;
+        const at = onScreen(cam, [x, y, 0]);
+        if (Math.abs(at.x) < 1 && Math.abs(at.y) < 1 && !hidden(cam, f, [x, y, 0])) seen++;
+      }
+    // raised and brought nearer to look down, it had the cabin and the tail over all but a third of this
+    expect(seen / all).toBeGreaterThan(0.9);
+  });
+
+  it('hovering over somebody to be winched up, shows them from up to nine over them', () => {
+    // from ten, the middle of its window, they are just off the bottom of a wide screen until a tenth of the way up the rope
+    for (let height = 5; height <= 9; height++) {
+      const f = flown({ z: height, height });
+      const { x, y } = onScreen(settled({ z: height, height }), [f.x, f.y, 1.5]);
+      expect(x).toBeCloseTo(0, 6);
+      expect(y, `${height} up`).toBeGreaterThan(-1);
+    }
+  });
+
+  /** The most the view tips up and down over `seconds` of a low hover flown by keys, held as `keys` says at each moment. */
+  const tipped = (seconds: number, keys: (t: number) => Partial<Controls>, calm = false) => {
+    const { cam, fly } = flying(5);
+    cam.calm = calm;
+    fly(3, {});
+    let least = upward(cam),
+      most = least;
+    for (let n = 0; n < seconds * 60; n++)
+      fly(DT, keys(n * DT), () => {
+        least = Math.min(least, upward(cam));
+        most = Math.max(most, upward(cam));
+      });
+    return most - least;
+  };
+  /** The lift tapped up and then down, over and over, to hold a height by hand. */
+  const holding = (t: number) => ({ lift: t % 2 < 0.4 ? 1 : t % 2 >= 1 && t % 2 < 1.4 ? -1 : 0 });
+
+  it('keeps the view steady through the taps of a careful hover, up and down and forward', () => {
+    // each was 8, 12.5 and 4.5 degrees when the low view followed the speed as it was, and not as it is eased
+    expect(tipped(4, (t) => ({ lift: t < 0.3 ? 1 : 0 }))).toBeLessThan(2.5);
+    expect(tipped(8, holding)).toBeLessThan(6);
+    expect(tipped(5, (t) => ({ forward: t < 0.5 ? 1 : 0 }))).toBeLessThan(2);
+  });
+
+  it('on the way down shows the helicopter by the middle of the screen, and the ground under it', () => {
+    const { heli, cam, fly } = flying(40);
+    let lowest = 1,
+      highest = -1;
+    fly(2.5, { lift: -1 }, () => {
+      const { y } = onScreen(cam, [heli.x, heli.y, heli.z + CHASE.lookUp]);
+      lowest = Math.min(lowest, y);
+      highest = Math.max(highest, y);
+    });
+    // it sank to 0.47 of the way to the bottom of the screen when the camera was only eased after it
+    expect(lowest).toBeGreaterThan(-0.25);
+    expect(highest).toBeLessThan(0.4);
+    while (heli.height > 4) fly(DT, { lift: -1 });
+    expect(onScreen(cam, [heli.x, heli.y, 0]).y).toBeGreaterThan(-0.8);
+  });
+
+  it('held low over a place, shows the place', () => {
+    const { heli, cam, fly } = flying(4);
+    fly(3, {});
+    expect(heli.height).toBeCloseTo(4, 1);
+    // from where it is when it is not low, the ground under it was off the bottom of the screen
+    expect(onScreen(cam, [heli.x, heli.y, 0]).y).toBeGreaterThan(-0.8);
+  });
+
+  it('comes down looking no lower the lower it is, with what is a hundred metres ahead still on the screen', () => {
+    const { heli, cam, fly } = flying(40);
+    while (heli.height > 20) fly(DT, { lift: -1 });
+    const from = upward(cam);
+    while (heli.height > 2) {
+      fly(DT, { lift: -1 });
+      // aimed down for the descent and down again for being low, it tipped further the lower it came
+      expect(upward(cam), `${heli.height.toFixed(1)} up`).toBeGreaterThan(from - 1);
+      expect(onScreen(cam, [heli.x + 100, heli.y, 0]).y).toBeLessThan(1);
+    }
+  });
+
+  it('on the way up shows it a little under the middle of the screen, and what it climbs toward', () => {
+    const { heli, cam, fly } = flying(40);
+    let lowest = 1,
+      highest = -1;
+    fly(4, { lift: 1 }, () => {
+      const { y } = onScreen(cam, [heli.x, heli.y, heli.z + CHASE.lookUp]);
+      lowest = Math.min(lowest, y);
+      highest = Math.max(highest, y);
+    });
+    // aimed as far up in a climb as it is down in a descent, it sank to 0.57 of the way to the bottom
+    expect(lowest).toBeGreaterThan(-0.35);
+    expect(highest).toBeLessThan(-0.15);
+    // it aims by the climb, up by less than down
+    const aim = (vz: number) => settled({ vz }).target[2] - 60 - CHASE.lookUp;
+    expect(aim(2)).toBeCloseTo(2 * CHASE.climbLook, 9);
+    expect(aim(12)).toBeCloseTo(CHASE.climbMost, 9);
+    expect(aim(-12)).toBeCloseTo(-CHASE.descentMost, 9);
+    // and low on the way down, by the lower of the two and not by both
+    const landing = settled({ vz: -12, height: 5 }).target[2] - 60 - CHASE.lookUp;
+    expect(landing).toBeCloseTo(-Math.max(CHASE.descentMost, CHASE.overAim), 9);
+  });
+
+  it('eases back to the view it has on the ground once it is down, and does not dip and rise as it lifts off', () => {
+    const { heli, cam, fly } = flying(20);
+    while (!heli.landed) fly(DT, { lift: -1 });
+    const down = upward(settledAt(heli));
+    expect(upward(cam)).toBeLessThan(down - 2);
+    let was = upward(cam),
+      most = 0;
+    fly(6, {}, () => {
+      most = Math.max(most, Math.abs(upward(cam) - was));
+      was = upward(cam);
+    });
+    // the way the game starts, landed at home, whatever way it came down
+    near(cam.position, settledAt(heli).position, 0.05);
+    near(cam.target, settledAt(heli).target, 0.05);
+    // in degrees a step: no quicker than twenty a second
+    expect(most).toBeLessThan(20 * DT);
+
+    // from the ground, straight up
+    const up = flying(0);
+    expect(up.heli.landed).toBe(true);
+    let lowest = 0;
+    up.fly(4, { lift: 1 }, () => (lowest = Math.min(lowest, upward(up.cam))));
+    expect(up.heli.height).toBeGreaterThan(20);
+    expect(lowest).toBeGreaterThan(down - 2);
+  });
+
+  it('leans the horizon by a share of the bank, the way the helicopter leans, and is level on the ground', () => {
+    expect(Math.abs(settled({ roll: 0.3 }).roll)).toBeCloseTo(0.3 * CHASE.horizon, 9);
+    expect(settled({ roll: 0.3, landed: true, height: 0 }).roll).toBeCloseTo(0, 9);
+    const { heli, cam, fly } = flying(60, true);
+    expect(cam.roll).toBeCloseTo(0, 6);
+    // a full turn to the right
+    fly(1.5, { forward: 1, turn: -1 });
+    expect(heli.roll).toBeGreaterThan(0.2);
+    // the horizon, far off on either side of where it looks, is higher on the right, as it is to a pilot banked right
+    const a = facing(cam);
+    const far = (off: number) => onScreen(cam, [1e5 * Math.cos(a + off), 1e5 * Math.sin(a + off), 0]);
+    const [left, right] = [far(0.3), far(-0.3)];
+    expect(left.x).toBeLessThan(0);
+    expect(right.x).toBeGreaterThan(0);
+    const slope = Math.atan2(right.y - left.y, (right.x - left.x) * 1.6);
+    expect(slope).toBeGreaterThan(0.2 * CHASE.horizon);
+    // and level again soon after it is flown straight
+    fly(2, { forward: 1 });
+    expect(Math.abs(cam.roll)).toBeLessThan(0.01);
+  });
+
+  it('sees wider at speed, and no wider than the most on a narrow screen', () => {
+    expect(settled({ vx: 2 }).wide).toBe(0);
+    expect(settled({ vx: HELICOPTER.maxSpeed }).wide).toBe(CHASE.wide);
+    const { cam, fly } = flying();
+    expect(cam.wide).toBe(0);
+    fly(0.5, { forward: 1 });
+    // it comes on slowly
+    expect(cam.wide).toBeLessThan(2);
+    fly(4.5, { forward: 1 });
+    expect(cam.wide).toBeGreaterThan(CHASE.wide - 0.2);
+    expect(fovFor(1.6, cam.wide)).toBeCloseTo(CHASE.fov + cam.wide, 9);
+    expect(fovFor(1.6)).toBe(CHASE.fov);
+    // an upright phone, which sees as wide as it may already
+    expect(fovFor(375 / 812, CHASE.wide)).toBe(CHASE.maxFov);
+    for (let aspect = 0.4; aspect < 2.5; aspect += 0.05) {
+      expect(fovFor(aspect, CHASE.wide)).toBeCloseTo(Math.min(CHASE.maxFov, fovFor(aspect) + CHASE.wide), 9);
+    }
+  });
+
+  it('told to be calm neither leans the horizon nor widens, and still swings round with the nose', () => {
+    const { heli, cam, fly } = flying(60, true);
+    expect(cam.wide).toBeGreaterThan(7);
+    fly(1, { forward: 1, turn: 1 });
+    expect(Math.abs(cam.roll)).toBeGreaterThan(0.05);
+    // told in the middle of it, it eases out of both rather than jumping
+    cam.calm = true;
+    const { roll, wide } = cam;
+    fly(DT, { forward: 1, turn: 1 });
+    expect(cam.roll / roll).toBeGreaterThan(0.85);
+    expect(cam.wide / wide).toBeGreaterThan(0.85);
+    fly(4, { forward: 1, turn: 1 });
+    expect(Math.abs(cam.roll)).toBeLessThan(1e-3);
+    expect(cam.wide).toBeLessThan(0.01);
+    expect(Math.abs(between(facing(cam), heli.yaw))).toBeLessThan(6);
+    // and one that is calm from the start never does either
+    const calm = new ChaseCamera();
+    calm.calm = true;
+    calm.snap(flown({ vx: 26, roll: 0.3 }));
+    calm.step(DT, flown({ vx: 26, roll: 0.3 }));
+    expect([calm.roll, calm.wide]).toEqual([0, 0]);
+  });
+
+  it('told to be calm does not tip with a climb, so a height held by taps moves the view less, and still shows the ground', () => {
+    const calm = new ChaseCamera();
+    calm.calm = true;
+    for (const vz of [12, -12]) expect(settled({ vz }, calm).target[2]).toBeCloseTo(60 + CHASE.lookUp, 9);
+    expect(settled({ height: 5 }, calm).target[2]).toBeCloseTo(60 + CHASE.lookUp - CHASE.overAim, 9);
+    expect(tipped(8, holding, true)).toBeLessThan(tipped(8, holding) * 0.8);
+  });
+
+  it('parked is level and no wider, whatever it was doing', () => {
+    const cam = settled({ vx: 26, roll: 0.3 });
+    expect(cam.wide).toBeGreaterThan(0);
+    expect(cam.roll).not.toBe(0);
+    cam.park(0, 0);
+    expect([cam.roll, cam.wide]).toEqual([0, 0]);
+  });
+
+  it('snaps to where it settles, to the bit whatever went before, and stays there while nothing changes', () => {
+    const still = flown({ z: 3, height: 3, yaw: 1 });
+    const fresh = settled(still);
+    const { heli, cam, fly } = flying(60, true);
+    fly(1, { forward: 1, turn: 1 });
+    expect(heli.speed).toBeGreaterThan(5);
+    cam.snap(still);
+    const seen = (c: ChaseCamera) => [...c.position, ...c.target, c.roll, c.wide];
+    expect(seen(cam)).toEqual(seen(fresh));
+    for (let n = 0; n < 60; n++) cam.step(DT, still);
+    near(cam.position, fresh.position);
+    near(cam.target, fresh.target);
+  });
+
+  it('is the same however the time is cut up, for one flown straight and coming round behind it', () => {
+    const how = { vx: 20, vy: 5, roll: 0.2, pitch: 0.1, yaw: 0.6, height: 8 };
+    const flight = (steps: number) => {
+      const cam = settled({ yaw: 0 });
+      const f = flown(how);
+      for (let n = 0; n < steps; n++) {
+        f.x += (how.vx * 0.5) / steps;
+        f.y += (how.vy * 0.5) / steps;
+        cam.step(0.5 / steps, f);
+      }
+      return cam;
+    };
+    const one = flight(1);
+    for (const steps of [2, 7, 30]) {
+      const many = flight(steps);
+      near(many.position, one.position);
+      near(many.target, one.target);
+      expect(many.roll).toBeCloseTo(one.roll, 9);
+      expect(many.wide).toBeCloseTo(one.wide, 9);
+    }
+  });
+
+  it('is not jolted with a helicopter lifted at once over a step in a river', () => {
+    // low over a river it is held a hover over the water, whose surface climbs a hill in steps, the most of them 4.5 m
+    const cam = new ChaseCamera();
+    const f = flown({ z: 30, height: 0, vx: 26 });
+    cam.snap(f);
+    let most = 0;
+    for (let n = 0; n < 120; n++) {
+      f.x += 26 * DT;
+      if (n % 60 === 0) f.z += 4.5;
+      const was = cam.position[2];
+      cam.step(DT, f);
+      most = Math.max(most, Math.abs(cam.position[2] - was));
+    }
+    // it moves 0.30 at the most, and moved over two metres when it was carried by how far the helicopter had moved
+    expect(most).toBeLessThan(0.4);
+  });
+
+  it('rises for a crown it is about to swing round over, before it gets there', () => {
+    // one tall tree 15 off to the side, where the camera swings to in a turn on the spot, begun far enough from it that
+    // the tree is not yet looked at
+    const crown: Heights = { heightAt: (x, y) => (Math.hypot(x, y + 15) < 3 ? 70 : -Infinity) };
+    const cam = new ChaseCamera(undefined, crown);
+    const f = flown({ yaw: -1.2, yawRate: 1.9 });
+    cam.snap(f);
+    expect(cam.position[2]).toBeCloseTo(60 + CHASE.up, 9);
+    let rise = 0,
+      over = false;
+    for (let n = 0; n < 120; n++) {
+      f.yaw += 1.9 * DT;
+      const was = cam.position[2];
+      cam.step(DT, f);
+      const lowest = crown.heightAt(cam.position[0], cam.position[1]) + CHASE.overTrees;
+      expect(cam.position[2]).toBeGreaterThanOrEqual(lowest);
+      if (lowest > 0) over = true;
+      rise = Math.max(rise, cam.position[2] - was);
+    }
+    expect(over).toBe(true);
+    // it has six metres to rise: easing up to it takes it at most 0.4 in a step, and coming on it at once was all of six
+    expect(rise).toBeGreaterThan(0.1);
+    expect(rise).toBeLessThan(0.5);
   });
 });
 
@@ -337,19 +913,100 @@ describe('over the island', () => {
     }
   });
 
+  it('swings over the crowns in a hard turn with few jolts', () => {
+    const { game } = newGame();
+    const cam = new ChaseCamera(game.island.ground, game.crown);
+    const wood = thickestWood();
+    let jolts = 0,
+      steps = 0;
+    for (const turn of [1, -1])
+      for (const height of [3, 14])
+        for (let k = 0; k < 4; k++) {
+          const a = k * 1.6;
+          game.helicopter.placeAbove(wood.x - 60 * Math.cos(a), wood.y - 60 * Math.sin(a), height, a);
+          cam.snap(game.helicopter);
+          chase(game, cam, 90, { forward: 1, turn: 0, lift: HOVER_LIFT });
+          let was = cam.position[2];
+          chase(game, cam, 200, { forward: 1, turn, lift: HOVER_LIFT }, () => {
+            steps++;
+            if (Math.abs(cam.position[2] - was) > 0.65) jolts++;
+            was = cam.position[2];
+          });
+        }
+    // a move of more than 0.65 in a step, most of them held up by a crown bowed over it: 4 of them, against 37 when it did
+    // not look along the arc it swings round, and 26 when it was only eased after the helicopter
+    expect(steps).toBe(3200);
+    expect(jolts).toBeLessThan(10);
+  });
+
+  it.each([
+    ['back', { forward: -1 }],
+    ['to the left', { strafe: -1 }],
+    ['to the right', { strafe: 1 }],
+  ])(
+    'goes over the crowns without a jolt, lifted straight up out of a clearing and flown %s, never having turned',
+    (_, go) => {
+      const { game } = newGame();
+      const cam = new ChaseCamera(game.island.ground, game.crown);
+      let jolts = 0,
+        worst = 0;
+      for (const { x, y } of PACKAGES)
+        for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+          game.helicopter.placeAbove(x, y, 0, yaw);
+          cam.snap(game.helicopter);
+          chase(game, cam, 60, { forward: 0, turn: 0, lift: 1 });
+          expect(game.helicopter.yawRate).toBe(0);
+          let was = cam.position[2];
+          chase(game, cam, 150, { ...IDLE, ...go }, () => {
+            const moved = Math.abs(cam.position[2] - was);
+            if (moved > 0.65) jolts++;
+            worst = Math.max(worst, moved);
+            was = cam.position[2];
+          });
+        }
+      // it looked only along its nose until it had once turned, and backing out of these it was jolted up over crowns it had
+      // not looked for, by up to seven metres in a step. There is no jolt now: a small one or two are let by, so that a
+      // helicopter that climbs or slides a little otherwise does not fail the camera
+      expect(jolts).toBeLessThan(3);
+      expect(worst).toBeLessThan(1);
+    },
+  );
+
+  it.each([
+    ['over a river between trees', [-45, 433.9], 0, 5.23, 1],
+    ['over a river between trees, the other way', [-41.9, 427.9], 0, 5.11, -1],
+    ['in a clearing', [195.9, -292.1], 2, 3.14, -1],
+  ] as [string, [number, number], number, number, number][])(
+    'is not sent up over the trees by a turn on the spot low %s',
+    (_, [x, y], up, yaw, turn) => {
+      const { game } = newGame();
+      const { helicopter: h } = game;
+      const cam = new ChaseCamera(game.island.ground, game.crown, game.solids);
+      h.placeAbove(x, y, up, yaw);
+      cam.snap(h);
+      chase(game, cam, 240);
+      let most = 0;
+      const watched = () => (most = Math.max(most, cam.position[2] - h.z));
+      chase(game, cam, 60, { ...IDLE, turn }, watched);
+      chase(game, cam, 180, IDLE, watched);
+      // fallen back over the river or the clearing behind it, and swung round over the wood beside, it went to 36, 25 and 21
+      expect(most).toBeLessThan(18);
+    },
+  );
+
   it('eases over the trees without a jump', () => {
     // measured over everything flown above. Held up against a crown it rose at most 0.08 in a frame, looking ahead as
     // it does; with a canopy falling away at a slope and no looking ahead it was held in half the frames and rose 0.43
     expect(heldRise).toBeLessThan(0.15);
     // a crown the wash has bowed over it comes onto it whole, the top of a tree leaning in, and the camera is lifted over it
-    // as it does, never left in it: in the frames it was, which are few, it rose 3.75 in a frame at the most
+    // as it does, never left in it: in the frames it was, which are few, it rose 3.49 in a frame at the most
     // (flown here through the thickest wood every way the trees within the wash's reach are all bowed, so no rise was held
     // up by a crown at rest at all, and the look-ahead has nothing left to do)
     expect(bowedRise).toBeGreaterThan(0);
     expect(bowedRise).toBeLessThan(4);
     expect(bowedFrames).toBeLessThan(15);
     // and every other move is its easing toward where it settles, which crossed 0.42 in a frame at the most before the
-    // trees bowed, and 0.62 since, settling back down from a lift over a crown that has gone
+    // trees bowed, and 0.62 after; carried along by the helicopter's speed, 0.38
     expect(most).toBeLessThan(0.65);
   });
 });
@@ -407,6 +1064,51 @@ describe('off the structures', () => {
     expect(arm(cam, f)).toBeLessThan(CHASE.closest + 0.05);
     // and still behind it, looking down on its tail, not over its nose
     expect(cam.position[0]).toBeLessThan(10);
+  });
+
+  it('and keeps the helicopter on the screen from there, aiming nearer to it than it does with room behind', () => {
+    // the tower's near face at 4, from its rotor touching it to clear of it, each settled and then stepped
+    for (let x = 4 + HELICOPTER.size.rotorRadius; x <= 24; x += 0.4) {
+      const cam = new ChaseCamera(undefined, undefined, solids());
+      const f = { x, y: 0, z: 5, yaw: 0 };
+      cam.snap(f);
+      for (let n = 0; n < 3; n++) {
+        const at = onScreen(cam, [x, 0, 5 + HELICOPTER.size.middle]);
+        expect(at.x).toBeCloseTo(0, 6);
+        // at 10 it was off the bottom of it, at 1.05, and at 8.8 at 1.2
+        expect(at.y, `backed up to it at ${x}`).toBeGreaterThan(-0.7);
+        expect(at.y).toBeLessThan(0.7);
+        // still looking ahead of it, and never behind
+        expect(cam.target[0]).toBeGreaterThan(x);
+        cam.step(DT, f);
+      }
+      // and with room behind it, the aim is not touched
+      if (x > 21.5) near(cam.target, [x + CHASE.ahead, 0, 5 + CHASE.lookUp]);
+    }
+  });
+
+  it('and holds it within its limit off the middle of the view, however the helicopter is going', () => {
+    expect(CHASE.middle).toBe(HELICOPTER.size.middle);
+    for (const how of [{ vz: 12 }, { vz: -12 }, { yawRate: 2 }, { yawRate: -2, vz: 12 }, { height: 5 }])
+      for (let x = 4 + HELICOPTER.size.rotorRadius; x <= 16; x += 0.4) {
+        const cam = new ChaseCamera(undefined, undefined, solids());
+        cam.snap({ x, y: 0, z: 5, yaw: 0, ...how });
+        const look = cam.target.map((v, k) => v - cam.position[k]);
+        const to = [x, 0, 5 + HELICOPTER.size.middle].map((v, k) => v - cam.position[k]);
+        const cos = look.reduce((sum, v, k) => sum + v * to[k], 0) / Math.hypot(...look) / Math.hypot(...to);
+        const off = Math.acos(Math.min(1, cos)) * DEGREES;
+        expect(off, `${JSON.stringify(how)} at ${x}`).toBeLessThan(CHASE.inView + 1e-6);
+      }
+  });
+
+  it('drawn in under a deck with the land rising behind it, is put over the land after and not before', () => {
+    // a deck 4 over the look point, which its line is tilted down under, and a bank behind, higher than that comes to
+    const deck: Distances = { distanceAt: (x, _y, z) => (x > -12 ? 10.5 - z : Infinity) };
+    const bank: Heights = { heightAt: (x) => (x < 5 ? 6 : 0) };
+    const cam = new ChaseCamera(bank, undefined, deck);
+    cam.snap({ x: 10, y: 0, z: 5, yaw: 0 });
+    expect(cam.position[0]).toBeLessThan(5);
+    expect(cam.position[2]).toBeGreaterThanOrEqual(6 + CHASE.minHeight);
   });
 
   it('under a deck too low to come in behind it, comes in lower instead', () => {
@@ -480,12 +1182,19 @@ describe('off the structures', () => {
   });
 
   describe('on the island', () => {
+    /** Seven under the west bridge's deck, a third of the way in from its west end. */
+    const WEST_FOOT = ((): Point => {
+      const deck = STRUCTURES.find((b) => b.kind === 'deck' && b.name === 'the west bridge')!;
+      const along = -0.35 * deck.length;
+      return [deck.x + Math.cos(deck.yaw) * along, deck.y + Math.sin(deck.yaw) * along, deck.z - 7];
+    })();
     /** The game and the camera stepped together under `controls`, the camera held off every structure each frame. */
     function chase(game: Game, cam: ChaseCamera, frames: number, controls = IDLE) {
       let drawn = 0;
       for (let n = 0; n < frames; n++) {
         game.step(DT, controls);
         cam.step(DT, game.helicopter);
+        expect(checkCamera(cam, game, canopyKinds())).toEqual([]);
         const d = game.solids.distanceAt(...cam.position);
         expect(d, `the camera at ${cam.position.map((v) => v.toFixed(2)).join(', ')}`).toBeGreaterThanOrEqual(
           CHASE.offBlocks,
@@ -509,6 +1218,49 @@ describe('off the structures', () => {
         chase(game, cam, 300, { forward: 1, turn: 0, lift: HOVER_LIFT });
       },
     );
+
+    it.each([
+      ['turning and climbing under the gorge bridge', [-21.19, 342.79, 80.5], (7 * Math.PI) / 4, { turn: 1, lift: 1 }],
+      ['the same by its other end', [-12.6, 332.5, 80.9], 0, { turn: 1, lift: 1 }],
+      ['flown out from under the west bridge, turning', WEST_FOOT, Math.PI, { forward: 1, turn: -1 }],
+    ] as [string, Point, number, Partial<Controls>][])(
+      'never runs away up the hillside from it, nor loses it, %s',
+      (_, at, yaw, controls) => {
+        const { game } = newGame();
+        const { helicopter: h } = game;
+        const cam = new ChaseCamera(game.island.ground, game.crown, game.solids);
+        h.place(...at, yaw);
+        cam.snap(h);
+        let most = 0;
+        for (let n = 0; n < 360; n++) {
+          game.step(DT, { ...IDLE, ...controls });
+          cam.step(DT, h);
+          most = Math.max(most, Math.hypot(cam.position[0] - h.x, cam.position[1] - h.y));
+          expect(checkCamera(cam, game, canopyKinds()), `step ${n}`).toEqual([]);
+        }
+        // tilted down toward level with all of a long line, it was swung out 130 m across the ground, and 157 off in all
+        expect(most).toBeLessThan(25);
+      },
+    );
+
+    it('is not swung into a tower by falling back, turning right round low before it', () => {
+      const { game } = newGame();
+      const { helicopter: h } = game;
+      const cam = new ChaseCamera(game.island.ground, game.crown, game.solids);
+      h.placeAbove(101.7, -2.1, 6.7, 3.89);
+      cam.snap(h);
+      let was: Point = [...cam.position],
+        most = 0;
+      for (let n = 0; n < 260; n++) {
+        chase(game, cam, 1, { ...IDLE, turn: n < 60 ? 0 : 1 });
+        const p = cam.position;
+        most = Math.max(most, Math.hypot(p[0] - was[0], p[1] - was[1], p[2] - was[2]));
+        was = [...p];
+      }
+      // sixteen from the nearer of the lakeside towers, from where it settles it grazes a corner of it, and comes in by 1.8 in a
+      // step; fallen back, it swung right into it, and was snapped in by 6.9
+      expect(most).toBeLessThan(2.5);
+    });
 
     it('is drawn in, never within its distance, as the helicopter turns on the spot beside a tower', () => {
       const { game } = newGame();
