@@ -11,8 +11,7 @@ import { DOWNWASH, washAt, type Wash, type WashSource } from '../src/downwash';
 import { HELICOPTER, IDLE } from '../src/helicopter';
 import { checkSway } from '../src/invariants';
 import { TREE_STRIDE } from '../src/island';
-import { TREE_GIVE, TREE_KINDS } from '../src/arena';
-import { treeSize } from '../src/meshes';
+import { TREE_GIVE, TREE_KINDS, TREE_SHAPE } from '../src/arena';
 import { SWAY, reachedLean, type Sway } from '../src/sway';
 import { DT, islandSway, newGame, thickestWood, watchedTrees } from './helpers';
 
@@ -26,7 +25,7 @@ const tz = (t: number) => trees[t * TREE_STRIDE + 3];
 const wood = thickestWood();
 /** Where the wash is measured on a tree: its foot and the crown's share of its height, from the kind's height and the tree's scale, not from the sway. */
 const crownAt = (t: number) =>
-  tz(t) + SWAY.crown * treeSize(TREE_KINDS[trees[t * TREE_STRIDE]]).top * trees[t * TREE_STRIDE + 5];
+  tz(t) + SWAY.crown * TREE_SHAPE[TREE_KINDS[trees[t * TREE_STRIDE]]].top * trees[t * TREE_STRIDE + 5];
 
 /** A helicopter over (x, y), its skids `height` above the ground there, its rotor at full. */
 const hovering = (x: number, y: number, height: number): WashSource => ({

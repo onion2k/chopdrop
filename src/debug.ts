@@ -27,6 +27,7 @@
  */
 import {
   TREE_KINDS,
+  TREE_SHAPE,
   type Collectible,
   type FirePlace,
   type PackagePlace,
@@ -38,7 +39,6 @@ import type { Game, LastLevel } from './game';
 import { HELICOPTER, type Bounds, type Controls } from './helicopter';
 import { checkInvariants } from './invariants';
 import { TREE_STRIDE } from './island';
-import { treeSize } from './meshes';
 import type { LevelKind, Step } from './mission';
 import type { SaveShape } from './progress';
 import { seeded } from './random';
@@ -574,8 +574,8 @@ export function createApi(host: DebugHost): GameApi {
           y: trees[o + 2],
           z: trees[o + 3],
           scale: trees[o + 5],
-          height: treeSize(TREE_KINDS[trees[o]]).top * trees[o + 5],
-          spread: treeSize(TREE_KINDS[trees[o]]).radius * trees[o + 5],
+          height: TREE_SHAPE[TREE_KINDS[trees[o]]].top * trees[o + 5],
+          spread: TREE_SHAPE[TREE_KINDS[trees[o]]].radius * trees[o + 5],
           d,
         });
       }

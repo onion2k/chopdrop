@@ -3,14 +3,13 @@
  * island; a sway over the island's trees, with the thickest wood on it to try it in; and the trees watched, to see
  * which of them a step or a question looks at.
  */
-import { TREE_GIVE, TREE_KINDS, theIsland } from '../src/arena';
+import { TREE_GIVE, TREE_KINDS, TREE_SHAPE, theIsland } from '../src/arena';
 import type { Canopy, CanopyKind } from '../src/canopy';
 import { DOWNWASH } from '../src/downwash';
 import { Game } from '../src/game';
 import { HOVER_LIFT, type Ground } from '../src/helicopter';
 import type { Level } from '../src/mission';
 import { TREE_STRIDE } from '../src/island';
-import { treeSize } from '../src/meshes';
 import { seeded } from '../src/random';
 import { SWAY, Sway } from '../src/sway';
 
@@ -57,7 +56,7 @@ export function islandSway(capacity = SWAY.capacity, trees = theIsland().trees):
       count: island.treeCount,
       bounds: island.bounds,
       give: TREE_KINDS.map((kind) => TREE_GIVE[kind]),
-      top: TREE_KINDS.map((kind) => treeSize(kind).top),
+      top: TREE_KINDS.map((kind) => TREE_SHAPE[kind].top),
     },
     capacity,
   );

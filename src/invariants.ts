@@ -17,6 +17,7 @@
  * Checked by the fuzzer after everything it does, and by the unit tests.
  * Each broken rule is a line saying what and where.
  */
+import type { CanopyKind } from './canopy';
 import { CHASE, type ChaseCamera } from './chase';
 import { washAt, type Wash } from './downwash';
 import type { Game } from './game';
@@ -25,7 +26,6 @@ import { FIRE, PATCH } from './fire';
 import { bucketAt, bucketInWater } from './bucket';
 import { HELICOPTER, HOVER_OVER_WATER, type Controls } from './helicopter';
 import { TREE_STRIDE } from './island';
-import type { TreeSize } from './meshes';
 import { BOARD, fireOf, inWindow, loadFor, onBoard, onPad, type Step } from './mission';
 import { SWAY, type Sway } from './sway';
 import { DROP, NO_WATER, SCOOP } from './water';
@@ -479,7 +479,7 @@ export function checkSway(sway: Sway): string[] {
  * not from the canopy the camera keeps over, so a canopy that runs under a crown is caught.
  */
 export function insideCrown(
-  size: Pick<TreeSize, 'top' | 'radius'> & { profile?: readonly number[] },
+  size: Pick<CanopyKind, 'top' | 'radius' | 'profile'>,
   scale: number,
   x: number,
   y: number,
@@ -519,7 +519,7 @@ function offView(eye: readonly number[], target: readonly number[], h: { x: numb
 export function checkCamera(
   camera: ChaseCamera,
   game: Game,
-  sizes: readonly Pick<TreeSize, 'top' | 'radius'>[],
+  sizes: readonly Pick<CanopyKind, 'top' | 'radius'>[],
 ): string[] {
   if (camera.mode !== 'chase') return [];
   const p = camera.position;

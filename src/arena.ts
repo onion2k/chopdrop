@@ -14,6 +14,89 @@ import type { Block } from './solids';
 export const TREE_KINDS = ['broadleaf', 'pine', 'poplar', 'palm', 'bush'] as const;
 export type TreeKind = (typeof TREE_KINDS)[number];
 
+/** A kind of tree at a size of one, foot at the origin: what the game goes by, however it is drawn. */
+export interface TreeShape {
+  /** How tall it stands, and how far any of it is from its axis. */
+  top: number;
+  radius: number;
+  /** How wide its trunk is at the foot, a radius. */
+  trunk: number;
+  /** The most any of it is from its axis in each equal band of its height, the lowest first. */
+  profile: readonly number[];
+}
+
+/** So many bands running, each of them so wide. */
+const bands = (...runs: readonly (readonly [count: number, wide: number])[]): readonly number[] =>
+  runs.flatMap(([count, wide]) => Array.from({ length: count }, () => wide));
+
+/**
+ * The size of each kind of tree, which the camera and the pilot keep over, the wash is taken at and a burnt tree's pole is
+ * sized by. They are to the last digit what the trees drawn measure, which a test holds: every level is laid out and every
+ * time was flown over these, so that when the trees are drawn otherwise it is they that are made to fit, and no way flown moves.
+ */
+export const TREE_SHAPE: Readonly<Record<TreeKind, TreeShape>> = {
+  broadleaf: {
+    top: 10.347999572753906,
+    radius: 5.383313213737482,
+    trunk: 0.6200000047683716,
+    profile: bands(
+      [2, 0.6200000047683716],
+      [3, 0.6699638937204502],
+      [1, 4.519280300544803],
+      [5, 5.383313213737482],
+      [1, 4.769965093152645],
+      [1, 4.205688318628226],
+      [1, 4.145718108409693],
+      [2, 3.682152004503692],
+    ),
+  },
+  pine: {
+    top: 13.199999809265137,
+    radius: 3.5960001304687412,
+    trunk: 0.5,
+    profile: bands(
+      [2, 0.5],
+      [3, 3.5960001304687412],
+      [3, 3.0160001511529884],
+      [3, 2.3200000560123106],
+      [5, 1.6240000688565228],
+    ),
+  },
+  poplar: {
+    top: 12.199999809265137,
+    radius: 1.9127153597919428,
+    trunk: 0.4000000059604645,
+    profile: bands(
+      [2, 0.4000000059604645],
+      [2, 1.5133773418991028],
+      [6, 1.9127153597919428],
+      [2, 1.8075480145766494],
+      [2, 1.4903189696661867],
+      [1, 1.047106166767203],
+      [1, 0.5841649298424518],
+    ),
+  },
+  palm: {
+    top: 9.02737808227539,
+    radius: 6.165349390950261,
+    trunk: 0.4199589096366309,
+    profile: bands([4, 0.5674300833536834], [3, 0.9087613329962396], [3, 1.3685705908187527], [6, 6.165349390950261]),
+  },
+  bush: {
+    top: 1.8924999237060547,
+    radius: 1.8772593507615207,
+    trunk: 0.20000000298023224,
+    profile: bands(
+      [1, 1.5029387805387828],
+      [1, 1.597927781318784],
+      [9, 1.8772593507615207],
+      [2, 1.597927781318784],
+      [1, 1.1771041686564154],
+      [2, 0.8088015397698773],
+    ),
+  },
+};
+
 /**
  * How much each kind of tree gives to the helicopter's downwash, against a broadleaf's one: a palm and a poplar,
  * tall and slender, bend the most, and a pine and a bush, stiff and low, the least.

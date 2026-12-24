@@ -552,7 +552,8 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   fuzzer flies it, off the pads and onto them, and low at rising land.
 - **The trees**, for scenery there are thousands of: placed by habitat in
   `island.ts`, shaped to about a hundred and fifty triangles a crown in
-  `meshes.ts`, and drawn by `scene.ts` instanced, a trunk group and a crown
+  `meshes.ts` to the size `TREE_SHAPE` in `arena.ts` says, which the game goes
+  by, and drawn by `scene.ts` instanced, a trunk group and a crown
   group a kind, each tree's colour moved a little by its own shade. They
   are moving groups, since a still one cannot be written again, and a kind
   is written only on a frame one of its trees moves.

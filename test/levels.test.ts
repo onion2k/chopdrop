@@ -4,12 +4,21 @@
  * makes it the level it is: over the water, over the range, up the mountain.
  */
 import { describe, expect, it } from 'vitest';
-import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS, STRUCTURES, TREE_KINDS, theIsland } from '../src/arena';
+import {
+  COLLECTIBLES,
+  FIRES,
+  LEVELS,
+  PACKAGES,
+  RESCUE_SPOTS,
+  STRUCTURES,
+  TREE_KINDS,
+  TREE_SHAPE,
+  theIsland,
+} from '../src/arena';
 import { PILOT } from '../src/autopilot';
 import { HELICOPTER } from '../src/helicopter';
 import { DROP, inDrop } from '../src/water';
 import { SEA, TREE_STRIDE } from '../src/island';
-import { treeSize } from '../src/meshes';
 import { RING, RINGS, crossed, type Gate, type Level, type Ring } from '../src/mission';
 import { Solids, type Block } from '../src/solids';
 import { DT } from './helpers';
@@ -119,7 +128,7 @@ describe('the levels', () => {
 /** Every tree's foot, the height of its top above the sea, and how far its crown spreads, as drawn. */
 const TREES = Array.from({ length: treeCount }, (_, t) => {
   const o = t * TREE_STRIDE;
-  const size = treeSize(TREE_KINDS[trees[o]]);
+  const size = TREE_SHAPE[TREE_KINDS[trees[o]]];
   return {
     x: trees[o + 1],
     y: trees[o + 2],

@@ -27,6 +27,7 @@ import {
   STRUCTURES,
   TREE_GIVE,
   TREE_KINDS,
+  TREE_SHAPE,
   theIsland,
   type FirePlace,
 } from './arena';
@@ -37,7 +38,6 @@ import { Finds } from './finds';
 import { Fire, treesOnPatches, type PatchTrees } from './fire';
 import { HELICOPTER, HOVER_OVER_WATER, Helicopter, IDLE, type Controls } from './helicopter';
 import { TREE_STRIDE, type Island } from './island';
-import { treeSize } from './meshes';
 import {
   BOARD_BESIDE,
   Mission,
@@ -225,10 +225,10 @@ export class Game {
     );
     const { trees, treeCount } = this.island;
     const give = TREE_KINDS.map((kind) => TREE_GIVE[kind]);
-    const top = TREE_KINDS.map((kind) => treeSize(kind).top);
+    const top = TREE_KINDS.map((kind) => TREE_SHAPE[kind].top);
     this.sway = new Sway({ trees, stride: TREE_STRIDE, count: treeCount, bounds, give, top });
     const grid = { trees, stride: TREE_STRIDE, count: treeCount, bounds };
-    const sizes = TREE_KINDS.map((kind) => treeSize(kind));
+    const sizes = TREE_KINDS.map((kind) => TREE_SHAPE[kind]);
     // the camera and the pilot keep over the crowns as they were built, whole, and not over the bare poles the trees on a
     // burning or burnt patch are drawn as: a little higher than they need to be over a fire, and out of scope for now
     this.canopy = new Canopy(

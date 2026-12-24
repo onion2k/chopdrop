@@ -6,14 +6,13 @@
  */
 import { SPRITE_CAPACITY, SPRITE_STRIDE } from 'artshape-render/game/particles';
 import { describe, expect, it } from 'vitest';
-import { FIRES, TREE_KINDS, theIsland } from '../src/arena';
+import { FIRES, TREE_KINDS, TREE_SHAPE, theIsland } from '../src/arena';
 import { COLUMN, Column } from '../src/column';
 import { washAt, type WashSource } from '../src/downwash';
 import { SMOKE, type FireView } from '../src/effects';
 import { PATCH } from '../src/fire';
 import { HELICOPTER } from '../src/helicopter';
 import { TREE_STRIDE } from '../src/island';
-import { treeSize } from '../src/meshes';
 import { windAt, type Wind } from '../src/wind';
 
 const WEST = FIRES[0];
@@ -50,7 +49,7 @@ const treetops = (() => {
   const { trees, treeCount } = theIsland();
   let most = 0;
   for (let t = 0; t < treeCount; t++)
-    most = Math.max(most, treeSize(TREE_KINDS[trees[t * TREE_STRIDE]]).top * trees[t * TREE_STRIDE + 5]);
+    most = Math.max(most, TREE_SHAPE[TREE_KINDS[trees[t * TREE_STRIDE]]].top * trees[t * TREE_STRIDE + 5]);
   return most;
 })();
 const fireZ = (p: (typeof FIRES)[number]) => p.patches[0].z;

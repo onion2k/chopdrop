@@ -25,6 +25,7 @@ import {
   LEVELS,
   PACKAGES,
   TREE_KINDS,
+  TREE_SHAPE,
   type Collectible,
   type FirePlace,
   type PackagePlace,
@@ -61,8 +62,6 @@ import {
   padSlab,
   tailRotor,
   treeShape,
-  treeSize,
-  trunkRadius,
 } from './meshes';
 
 /** Where the helicopter is and how it is tilted and spinning: what the scene draws it from. */
@@ -1574,9 +1573,9 @@ export class Scene {
         treeBurnt[t] = burnt;
         if (burnt) {
           const kind = TREE_KINDS[islandTrees[o]];
-          const wide = trunkRadius(kind) * CHARRED.wider * scale;
+          const wide = TREE_SHAPE[kind].trunk * CHARRED.wider * scale;
           place(pool, treeSlot[t], x, y, z, yaw, 0);
-          place(poles, k, x, y, z, yaw, wide, wide, treeSize(kind).top * scale);
+          place(poles, k, x, y, z, yaw, wide, wide, TREE_SHAPE[kind].top * scale);
         } else {
           place(pool, treeSlot[t], x, y, z, yaw, scale);
           place(poles, k, x, y, z, 0, 0);

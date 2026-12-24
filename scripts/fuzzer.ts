@@ -32,8 +32,7 @@ import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, Helicopter, IDLE, type Contro
 import { ChaseCamera } from '../src/chase';
 import { FlightWatch, checkCamera, checkInvariants } from '../src/invariants';
 import { TREE_STRIDE } from '../src/island';
-import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS, TREE_KINDS } from '../src/arena';
-import { treeSize } from '../src/meshes';
+import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS, TREE_KINDS, TREE_SHAPE } from '../src/arena';
 import { HANDLING, Progress, memoryStore } from '../src/progress';
 import { PATCH } from '../src/fire';
 import { NO_WATER, SCOOP } from '../src/water';
@@ -224,7 +223,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     const rig = new ChaseCamera(game.island.ground, game.crown, game.solids);
     const watch = new FlightWatch(game);
     rig.snap(heli);
-    const sizes = TREE_KINDS.map(treeSize);
+    const sizes = TREE_KINDS.map((kind) => TREE_SHAPE[kind]);
     const { bounds } = heli;
     const { ground, pads, trees, treeCount } = game.island;
     // how many structures were collected at the last check, which only ever goes up within a game
