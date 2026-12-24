@@ -19,7 +19,7 @@ import { standAside, workedAside } from './aside';
 import { cardImages } from './card-images';
 import { hullLayers } from './heli-paint';
 import { makeReliefs } from './reliefs';
-import { matter } from './matter';
+import { inWeather, matter } from './matter';
 import { openDevice } from './open-device';
 import { HeliCast } from './heli-cast';
 import { Ours } from './ours';
@@ -50,7 +50,10 @@ import {
 import { watersOf } from './water';
 import { Autopilot } from './autopilot';
 import { stepsIn } from './clock';
-import { DAY, EXPOSURE, SOIL, hourAt, lightAt, makeLight } from './day';
+import { DAY, EXPOSURE, SOIL, hourAt, lightAt, makeLight, struck, type Rgb } from './day';
+import { Falling } from './falling';
+import { Skies, isWeather, makeWeather, strokeAt, type Stroke } from './weather';
+import { WeatherBuilds, allOf } from './weather-builds';
 import { CLEAR, PLAIN, SHORE, shoreField } from './clear-water';
 import { createApi, levelRows } from './debug';
 import { bucketInWater } from './bucket';
@@ -85,7 +88,7 @@ import { SkyBake } from './sky-bake';
 import { SkyLight } from './sky-light';
 import { SoftEdge } from './soft-edge';
 import { trunksOf } from './trunks';
-import { crownsOver, hasBurnt, underfoot } from './underfoot';
+import { crownsOver, hasBurnt, underfoot, wetted } from './underfoot';
 import { TouchView } from './touch-view';
 
 /** The most of what the game has told that the page keeps for the test API to read. */
@@ -198,6 +201,11 @@ async function main() {
   });
   again.addEventListener('click', () => location.reload());
   bootMsg.textContent = 'compiling shaders…';
+  // first of all that see what is compiled, so that what it has builds of for the weather is what is drawn with
+  const inRain = new Splices(inWeather(SHORE.scale));
+  const foul = new WeatherBuilds(ctx.device, GPURenderPassEncoder.prototype, (code, label) =>
+    inRain.through(code, label),
+  );
   const lowerLooks = onlyLooksOf(
     ctx.device,
     RUNGS.map((rung) => rung.economy),
@@ -207,6 +215,7 @@ async function main() {
   const cast = new HeliCast(ctx.device);
   const opened = openDevice(ctx.device, {
     splices: new Splices(matter(SHORE.scale)),
+    weather: foul,
     ours: ours.buffer,
     clouds: clouds.picture,
     cast: cast.picture,
@@ -260,6 +269,29 @@ async function main() {
   const query = new URLSearchParams(location.search);
   // ?seed=N makes chance the same from before the game is built, for a test that wants the same game every run
   const seed = query.get('seed');
+  // ?weather=rain, storm or clear holds the one, as ?hour= does the light; without it, it comes and goes by the game's time
+  const skies = new Skies();
+  const wanted = query.get('weather');
+  if (isWeather(wanted)) skies.held = wanted;
+  /** The weather there is, and the stroke of lightning and the way toward it, written each frame in place. */
+  const weather = makeWeather();
+  const stroke: Stroke = { n: 0, bolt: 0, sky: 0 };
+  const toStroke: Rgb = [0, 0, 1];
+  const falling = new Falling(ctx.device, ctx.format);
+  /** Whether this machine will not have what the weather is drawn with, and there is none. */
+  let none = false;
+  /** What the weather is drawn with, compiled for all that has been built. A clear day wants none of it, so the first frame does not wait for it unless it was asked for. */
+  const weathered = async () => {
+    if (none) return;
+    await allOf([foul.prepare(), falling.prepare()]).catch((why: unknown) => {
+      // it is only looked at, so a machine that will not have it is told so and flown on under a clear sky
+      none = true;
+      console.error('The weather could not be made, and the sky is held clear.', why);
+      skies.held = 'clear';
+      altered = true;
+      settled.forget();
+    });
+  };
   /** How far the light runs ahead of the game's own time, in seconds: none, but for ?hour=N, which begins the day there, and the test API. */
   let ahead = 0;
   const setHour = (hour: number) => {
@@ -376,7 +408,7 @@ async function main() {
   renderer.setGroundTexture(pictures);
   for (const picture of pictures) picture.close();
   details.bake(opened.ground!, ground.kinds, opened.noise);
-  effects.underfoot = underfoot(ground, {
+  const under = underfoot(ground, {
     heightAt: (x, y) => game.island.terrain.heightAt(x, y),
     levelAt: (x, y) => scene.waterAt(x, y, game.waters.levelAt(x, y)),
     seaLevel: game.island.seaLevel,
@@ -386,6 +418,7 @@ async function main() {
     patches: FIRES.flatMap((f) => f.patches.map(({ x, y }) => ({ x, y, radius: PATCH.half }))),
     burnt: (k) => hasBurnt(game.fires, k),
   });
+  effects.underfoot = wetted(under, weather);
   // waited for here, since the shaders for what gives out light are asked for by the groups handed over next, and are not
   // what the first frame waits for: see `ready`
   const [sky] = await compiling;
@@ -485,7 +518,8 @@ async function main() {
   const cam = renderer.camera;
   cam.position = rig.position;
   cam.target = rig.target;
-  // a player who has asked their machine for less motion is given a level horizon and one width of view, from when they ask
+  // a player who has asked their machine for less motion is given a level horizon, one width of view and a slow glow for lightning, from when they ask; it is looked at only here,
+  // since a browser says that it has changed only where nobody has looked since it did
   const less = matchMedia('(prefers-reduced-motion: reduce)');
   const calm = () => {
     rig.calm = less.matches;
@@ -522,6 +556,7 @@ async function main() {
     Object.assign(WATER, governor.rung.ripples ? CLEAR : PLAIN);
     ours.ripples = governor.rung.ripples ? 1 : 0;
     bloom.wide = governor.rung.economy.shadows !== false;
+    falling.share = governor.rung.rain;
     resize();
   }
   takeRung();
@@ -555,18 +590,26 @@ async function main() {
   const sums = new Float64Array(scene.handed.length);
 
   /**
-   * The light of the hour, worked out from the game's own time, so that a game held behind the panel holds it: the sun and
-   * the sky, the haze, and the sky's light on things, drawn again every half a second of it.
+   * The weather, and the light of the hour under it, worked out from the game's own time, so that a game held behind the panel holds them: the sun and
+   * the sky, the haze, a stroke of lightning, and the sky's light on things, drawn again every half a second of it.
    */
   function dawn() {
-    lightAt(hourAt(game.t + ahead), light);
+    skies.at(game.t, weather);
+    lightAt(hourAt(game.t + ahead), light, weather);
+    foul.on = weather.cover > 0;
+    strokeAt(game.t, stroke, weather.storm, rig.calm);
+    if (stroke.sky > 0) {
+      falling.toward(toStroke, stroke, game.helicopter);
+      struck(light, stroke, toStroke, rig.calm);
+    }
+    ours.weather(weather, light);
     const { look, fog, post } = renderer;
     look.ambient = light.ambient;
     fog.density = light.haze.density;
     fog.height = light.haze.height;
     post.bloom = light.bloom;
     halos.dark = light.dark;
-    skyLight.step(light.hour);
+    skyLight.step(light.hour, game.t, skies);
     // the water moves by the game's time, so a game held behind the panel holds it
     renderer.time = game.t;
     renderer.setRings(ripples.data, ripples.count);
@@ -604,6 +647,8 @@ async function main() {
     scene.forest?.upload(moveTrees, tintTrees, view, lamps.lights, shining, governor.rung.economy.shadows !== false);
   }
 
+  /** The light on the sprites, which are coloured afresh each frame, and so by a stroke of lightning as well. */
+  const afresh = { air: light.airNow, dark: 0 };
   /**
    * What the effects emit for a frame of `dt` seconds, handed to the renderer, and the rotor's air for it: a frame of no
    * time, as when the game is paused or held behind the panel, emits nothing and the particles do not move.
@@ -619,7 +664,7 @@ async function main() {
     air.vy = h.vy;
     air.strength = washStrength(h);
     // the wind is the game's time's, so the same time gives the same smoke, and a game held behind the panel holds it
-    particleWindAt(game.t, blow);
+    particleWindAt(game.t, blow, weather.blows);
     // the water falls from the bucket's bottom while the pour goes, over the ground there, from wherever the bucket is now
     effects.pouring(game.pour > 0, h.x, h.y, game.bucket.bottom, game.island.ground.heightAt(h.x, h.y), h.vx, h.vy);
     wind[0] = blow.x;
@@ -629,11 +674,12 @@ async function main() {
     for (let k = 0; k < n; k++) if (!renderer.emit(effects.records[k])) refused++;
     renderer.setWash(effects.wash(h));
     // the column is where the game's time puts it, so a frame of no time draws it as it stands
-    sprites = column.step(game.t, game.fires, h, light);
+    afresh.dark = light.dark;
+    sprites = column.step(game.t, game.fires, h, afresh, skies.blow);
     ours.smoke(column.told);
     // the falls' mist after it, and then the beacon, as the scene last placed it
-    const falling = mist.write(column.data, sprites, game.t, rig.position, light);
-    renderer.setSprites(column.data, shaft(column.data, falling, scene.beacon, game.t, light.air[1], rig.position));
+    const misted = mist.write(column.data, sprites, game.t, rig.position, afresh);
+    renderer.setSprites(column.data, shaft(column.data, misted, scene.beacon, game.t, light.airNow[1], rig.position));
   }
 
   /**
@@ -662,7 +708,7 @@ async function main() {
     scene.write(game.helicopter, game.sway, game.mission, game.collection.ids, game.finds.ids, game.winch, drawn);
     scene.handed.forEach(moveMade);
     lies.write();
-    cover?.write(game.t, game.helicopter, light.sunDir);
+    cover?.write(game.t, game.helicopter, light.sunDir, weather.blows);
     tellOfHelicopter(craftTold, scene.pools[0], game.helicopter, game.t, light.dark);
     beneath.tell(craftTold, TOLD_UNDER, game.helicopter);
     ours.carry(craftTold);
@@ -710,7 +756,30 @@ async function main() {
     const hangs = Math.max(scene.slungTo, pail);
     // the clouds are settled by themselves, so they have the lens as it is before it is moved a part of a pixel for this frame
     if (!settled.run.resting) clouds.draw(cam, settled.run.fresh);
-    return settled.frame(target, cam, body, footAt(h.height), hangs, h.rotor, drawScene);
+    const shown = settled.frame(target, cam, body, footAt(h.height), hangs, h.rotor, drawScene);
+    if (shown) rain(target, depth);
+    return shown;
+  }
+
+  /** What the rain is told of a frame, written each frame in place. */
+  const falls = { rain: 0, wet: 0, slant: 1, time: 0, width: 0, height: 0, ground: 0, mast: HELICOPTER.size.mastTop, lit: [0, 0, 0], dark: 0, lamps: lamps.lights, count: 0 }; // prettier-ignore
+  /** The rain and the lightning, over a picture that is otherwise done. */
+  function rain(target: GPUTextureView, depth: GPUTexture) {
+    const h = game.helicopter;
+    falls.rain = weather.rain;
+    falls.wet = weather.wet;
+    falls.slant = weather.slant;
+    falls.time = game.t;
+    falls.width = width;
+    falls.height = height;
+    falls.ground = Math.max(land.heightAt(h.x, h.y), air.level);
+    // a drop has the whole of the sky in it, and is seen by being brighter than what is behind it
+    const bright = EXPOSURE * Math.max(1.35, 1.15 * light.ambient);
+    for (let k = 0; k < 3; k++) falls.lit[k] = light.horizon[k] * bright;
+    falls.dark = light.dark;
+    falls.count = shining;
+    falling.tell(falls, cam, h, stroke);
+    falling.draw(target, depth, opened.noise);
   }
 
   /** Whether a frame is being measured: the frame loop stands still while one is. */
@@ -776,6 +845,7 @@ async function main() {
     cover.stand();
   }
   lies.stand();
+  if (skies.held && skies.held !== 'clear') await weathered();
   if (!card.lost) boot.classList.add('gone');
   stats.hidden = false;
   help.hidden = false;
@@ -848,6 +918,8 @@ async function main() {
   // the test's, of a length it chose
   let paused = query.has('paused');
   let ready = false;
+  /** Whether everything there is to be compiled is, the weather's too. */
+  let whole = false;
   let bootMs = 0;
   window.game = createApi({
     game,
@@ -870,8 +942,21 @@ async function main() {
     home,
     play,
     setHour,
-    light: () => ({ hour: light.hour, dark: light.dark, lights: shining }),
-    picture: () => ({ rung: governor.at, width, height, share, still: settled.run.resting, unmet: opened.missed }),
+    light: () => ({ hour: light.hour, dark: light.dark, lights: shining, ambient: light.ambient }),
+    setWeather: (name) => {
+      skies.held = name;
+      altered = true;
+      settled.forget();
+    },
+    weather: () => ({ rain: weather.rain, storm: weather.storm, cover: weather.cover, wet: weather.wet, ready: whole && !none, flash: stroke.sky, ...falling.drawn }), // prettier-ignore
+    picture: () => ({
+      rung: governor.at,
+      width,
+      height,
+      share,
+      still: settled.run.resting,
+      unmet: whole ? [...opened.missed, ...inRain.missed] : opened.missed,
+    }),
     cut: () => settled.forget(),
     screen: () => (panel.shown ? 'panel' : 'flying'),
     toast: () => hud.toast,
@@ -913,7 +998,7 @@ async function main() {
       return;
     }
     // not while the last of the shaders compile, which slows a machine that is not slow
-    if (ready && governor.frame(gap, worked)) takeRung();
+    if (whole && governor.frame(gap, worked)) takeRung();
     const steps = stepsIn(dt);
     for (let k = 0; k < steps; k++) simulate(dt / steps);
     const began = performance.now();
@@ -929,4 +1014,10 @@ async function main() {
   await lowerLooks(within(renderer).scenePipelines);
   settled.forget();
   ready = true;
+  // and last of all what the weather is drawn with, of which there is none for the first minutes
+  await weathered();
+  foul.finish();
+  // a picture that came to rest in weather before they were in is a dry one
+  if (weather.cover > 0) settled.forget();
+  whole = true;
 }

@@ -6,6 +6,7 @@
 import { CAST_AT } from './matter/rotor-shade';
 import { OURS } from './ours';
 import type { Splices } from './splices';
+import type { WeatherBuilds } from './weather-builds';
 
 /** What is bound beside the renderer's own things: the noise at these places, by the label of the group. */
 const NOISE: Readonly<Record<string, readonly [picture: number, sampler: number]>> = {
@@ -29,6 +30,8 @@ const GROUND = [10, 11];
 
 export interface Opened {
   splices: Splices;
+  /** Told of every shader as it is made, for what it is in weather (`weather-builds.ts`). */
+  weather: Pick<WeatherBuilds, 'note'>;
   /** The buffer of numbers. */
   ours: GPUBuffer;
   /** The picture of the clouds (`cloud-bank.ts`). */
@@ -42,7 +45,7 @@ export interface Opened {
 }
 
 /** Opens `device`, before anything is made with it, and gives back the broad noise, yet to be painted, and where the ground's texture will be. */
-export function openDevice(device: GPUDevice, { splices, ours, clouds, cast, layers, sharp }: Opened) {
+export function openDevice(device: GPUDevice, { splices, weather, ours, clouds, cast, layers, sharp }: Opened) {
   const noise = device.createTexture({
     label: 'broad noise',
     size: [1024, 1024],
@@ -69,7 +72,13 @@ export function openDevice(device: GPUDevice, { splices, ours, clouds, cast, lay
   };
 
   const module = device.createShaderModule.bind(device);
-  device.createShaderModule = (d) => module(d.label ? { ...d, code: splices.through(d.code, d.label) } : d);
+  device.createShaderModule = (d) => {
+    if (!d.label) return module(d);
+    const code = splices.through(d.code, d.label);
+    const made = module({ ...d, code });
+    weather.note(made, d.code, d.label, code);
+    return made;
+  };
 
   const layout = device.createBindGroupLayout.bind(device);
   device.createBindGroupLayout = (d) => {

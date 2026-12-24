@@ -924,6 +924,10 @@ describe('the wind on the smoke', () => {
     expect(wind.y).toBe(metres.y);
     const out = { x: 0, y: 0 };
     expect(particleWindAt(T, out)).toBe(out);
+    // and so many times as hard where it blows harder
+    const hard = particleWindAt(T, { x: 0, y: 0 }, 2.6);
+    expect(hard.x).toBeCloseTo(2.6 * out.x, 6);
+    expect(hard.y).toBeCloseTo(2.6 * out.y, 6);
     // and nothing scales it: the factor that once did, for a unit of 100 mm, is gone
     expect('WIND_SCALE' in effectsModule).toBe(false);
   });

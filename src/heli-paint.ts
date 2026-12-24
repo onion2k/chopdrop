@@ -917,6 +917,12 @@ fn hullLamps(p: vec3f, n: vec3f) -> vec3f {
 `;
 
 /**
+ * How rough the helicopter's lacquer is, by which a shader that draws it among everything else that is made knows it (`matter/weathered.ts`): all of it is given this, what has no lacquer to be
+ * seen by it as well, and nothing else is.
+ */
+export const LACQUER = 0.09;
+
+/**
  * The brightest a lamp or the sun may be seen in the lacquer, for each of the light it gives, by `day` and by `night`. A light here is a point, and a
  * coat this smooth gives a point back thousands of times over, where the sun and the moon are discs and give no more than they are: with nothing to hold
  * it, the moon lay on the flat of the tailplane as a square white blot, brighter than anything there was to fly to.

@@ -7,6 +7,7 @@ import type { Under, Underfoot } from './dust';
 import { PATCH } from './fire';
 import { KINDS, type GroundMap } from './ground-map';
 import type { GridTrees } from './tree-grid';
+import type { Weather } from './weather';
 
 /** What goes up off each kind of ground: how much of it, and its colour in the sun, which is paler than the ground is, being dry and fine. */
 const LOOSE: Readonly<Record<keyof typeof KINDS | 'snow', { much: number; colour: Rgb }>> = {
@@ -148,6 +149,21 @@ const byTrees = (ground: Ground, x: number, y: number): boolean => {
     ground.crownAt(x, y - near) > -Infinity
   );
 };
+
+/** What the rotor lifts off ground that is wet through: the water on it, a little and as a mist, and nothing that lies there. */
+const SPRAY = { much: 0.18, colour: [0.55, 0.6, 0.65] } as const;
+
+/** What is under the rotor in a `weather` that is written over as it changes, where `dry` tells what it is on a dry day: wet, it is all held down. */
+export function wetted(dry: Underfoot, weather: Readonly<Weather>): Underfoot {
+  return (x, y, out) => {
+    dry(x, y, out);
+    const { wet } = weather;
+    if (wet <= 0 || out.level > out.z) return;
+    out.dust += (SPRAY.much - out.dust) * wet;
+    out.litter *= 1 - wet;
+    for (let c = 0; c < 3; c++) out.colour[c] += (SPRAY.colour[c] - out.colour[c]) * wet;
+  };
+}
 
 /** Of the picture, only its kinds are kept. */
 export function underfoot({ kinds, across }: Pick<GroundMap, 'kinds' | 'across'>, ground: Ground): Underfoot {

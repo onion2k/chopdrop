@@ -37,6 +37,7 @@ function api(over: Partial<DebugHost> = {}) {
     picture: () => ({ rung: 0, width: 1280, height: 800, share: 1, still: true }),
     cut: () => {},
     setHour: () => {},
+    weather: () => ({ rain: 0, storm: 0, cover: 0, wet: 0, flash: 0, drops: 0, bolt: 0, ready: true }),
     frame: () => 0,
     input: () => ({ by: 'keys', controls: { forward: 0, turn: 0, lift: 0 }, lever: 0 }),
     ...over,
@@ -53,6 +54,19 @@ describe('the test API and the hour', () => {
     expect(put).toEqual([23.5, 0]);
     expect(a.state().light).toEqual({ hour: 10.5, dark: 0, lights: 0 });
     for (const bad of [-1, 24.5, NaN]) expect(() => a.hour(bad)).toThrow(/hour/);
+    expect(put).toHaveLength(2);
+  });
+});
+
+describe('the test API and the weather', () => {
+  it('holds it at one or lets it go again, says what it is, and refuses one there is none of', () => {
+    const put: (string | null)[] = [];
+    const { api: a } = api({ setWeather: (name) => put.push(name) });
+    a.weather('storm');
+    a.weather(null);
+    expect(put).toEqual(['storm', null]);
+    expect(a.state().weather.cover).toBe(0);
+    expect(() => a.weather('snow' as 'rain')).toThrow(/no weather called snow/);
     expect(put).toHaveLength(2);
   });
 });

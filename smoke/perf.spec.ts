@@ -28,6 +28,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { LEVELS } from '../src/arena';
+import { MOST_DROPS } from '../src/falling';
 import { SPREAD } from '../src/fire';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
 import type { Ring } from '../src/mission';
@@ -144,7 +145,7 @@ test('boots, draws and downloads within budget, and as it did before', async ({ 
 test.describe('in a window as big as a desk has, at the most pixels to a point there are drawn', () => {
   test.use({ viewport: { width: 1728, height: 1000 }, deviceScaleFactor: 1.5 });
 
-  test('draws within budget, by day and by night with the lamps lit, over a fire, and out over the sea', async ({
+  test('draws within budget, by day and by night with the lamps lit, over a fire, out over the sea, and in a storm', async ({
     page,
   }, info) => {
     test.setTimeout(120_000);
@@ -187,8 +188,26 @@ test.describe('in a window as big as a desk has, at the most pixels to a point t
       g.step(60);
     });
     const sea = await at(11);
-    const figures = [noon.ms, night.ms, fire.ms, sea.ms].map((v) => Math.round(v * 1000) / 1000);
-    const words = `${figures[0]} ms at noon, ${figures[1]} ms at night, ${figures[2]} ms over a fire at night, ${figures[3]} ms over the sea`;
+    // and a storm over the two dearest of those: all of its drops, everything wet, the whitecaps
+    await expect.poll(() => page.evaluate(() => window.game!.state().weather.ready), { timeout: 30_000 }).toBe(true);
+    await page.evaluate(() => window.game!.weather('storm'));
+    const stormySea = await at(11);
+    await page.evaluate(
+      ([x, y]) => {
+        const g = window.game!;
+        g.teleport(x - 75, y - 20, 30, 0.26);
+        g.chase();
+        g.step(20);
+      },
+      [WEST.x, WEST.y] as const,
+    );
+    await settle(page, 200);
+    const stormyFire = await at(0.5);
+    const storm = await page.evaluate(() => window.game!.state());
+    expect(storm.weather.drops, 'every drop there is').toBe(MOST_DROPS);
+    expect(storm.picture).toMatchObject({ rung: 0, unmet: [] });
+    const figures = [noon, night, fire, sea, stormySea, stormyFire].map(({ ms }) => Math.round(ms * 1000) / 1000);
+    const words = `${figures[0]} ms at noon, ${figures[1]} ms at night, ${figures[2]} ms over a fire at night, ${figures[3]} ms over the sea, and in a storm ${figures[4]} ms over the sea and ${figures[5]} ms over a fire at night`;
     info.annotations.push({ type: 'perf-window', description: `${words}, each held to the budget` });
     console.log(`perf: a 1728 by 1000 window at 1.5 pixels a point, ${words} (held to the budget)`);
     for (const ms of figures) expect(ms, 'frame within budget').toBeLessThanOrEqual(BUDGET.frameMs);
@@ -429,7 +448,8 @@ test('a view over the west fire, every patch burning and then a drop pouring on 
 }, info) => {
   test.setTimeout(240_000);
   const problems = watch(page);
-  await start(page, { seed: 11, paused: true });
+  // it waits long enough for the first of the rain, which is not what is told here
+  await start(page, { seed: 11, paused: true, weather: 'clear' });
   await settle(page, 60);
   // the tank filled and the level begun with it full, the helicopter held well off, so the fire spreads while it waits
   // and the water is kept: ten patches lit at the start, one more every `SPREAD.every` seconds, all twenty by two and a half

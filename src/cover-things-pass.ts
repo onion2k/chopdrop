@@ -260,6 +260,12 @@ ${COMMON}
 @vertex fn vsMain(c: Corner) -> @builtin(position) vec4f { return through * vec4f(placed(c, things[c.which]).world, 1.0); }
 `;
 
+/** The shaders they are drawn by, each with its name: what is solid, and what is cards. */
+export const THINGS = [
+  { label: 'cover solids', code: coverSource(STAGE, SOLIDS) },
+  { label: 'cover cards', code: coverSource(STAGE, CARDS) },
+];
+
 /** The builds the things are drawn by, which want the renderer and nothing of the island. */
 export interface ThingsBuilds {
   layout: GPUBindGroupLayout;
@@ -292,8 +298,8 @@ export async function thingsBuilds(device: GPUDevice, scene: GPUBindGroupLayout)
     { arrayStride: 4, stepMode: 'instance', attributes: [{ shaderLocation: 3, offset: 0, format: 'uint32' }] },
   ];
   const pipes = device.createPipelineLayout({ bindGroupLayouts: [scene, layout] });
-  const build = (label: string, fragment: string, cullMode: GPUCullMode) => {
-    const module = device.createShaderModule({ label, code: coverSource(STAGE, fragment) });
+  const build = ({ label, code }: (typeof THINGS)[number], cullMode: GPUCullMode) => {
+    const module = device.createShaderModule({ label, code });
     return device.createRenderPipelineAsync({
       label,
       layout: pipes,
@@ -305,8 +311,8 @@ export async function thingsBuilds(device: GPUDevice, scene: GPUBindGroupLayout)
   };
   const shade = device.createShaderModule({ label: 'cover sun', code: SHADE });
   const [solids, cards, sun] = await Promise.all([
-    build('cover solids', SOLIDS, 'back'),
-    build('cover cards', CARDS, 'none'),
+    build(THINGS[0], 'back'),
+    build(THINGS[1], 'none'),
     device.createRenderPipelineAsync({
       label: 'cover sun',
       layout: device.createPipelineLayout({ bindGroupLayouts: [sunLayout, layout] }),

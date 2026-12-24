@@ -3,11 +3,11 @@
  * it, that the lamps come on and go off, and that the picture steps down when it is put on a lower rung. What the light is at each
  * hour is held in `test/day.test.ts` and which lamps shine in `test/lamps.test.ts`; how it all looks is `look.spec.ts`'s.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { DAY } from '../src/day';
 import { RUNGS, pixelsFor, shareFor } from '../src/quality';
-import { rested, start, watch } from './game';
+import { drawnWith, rested, start, watch } from './game';
 
 test('opens in the morning with no lamp lit, and the hour goes on with the game and stops with it', async ({
   page,
@@ -85,36 +85,6 @@ test('begins at the hour asked for in the address', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-/** What the page draws with, written down as it draws: the label of each pipeline set and each batch of drawing begun, once each and in order. */
-async function drawnWith(page: Page): Promise<() => Promise<string[]>> {
-  await page.addInitScript(() => {
-    const told = new Set<string>();
-    (window as unknown as { drawnWith: Set<string> }).drawnWith = told;
-    const pass = GPURenderPassEncoder.prototype;
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const { setPipeline } = pass;
-    pass.setPipeline = function (pipeline) {
-      told.add(pipeline.label);
-      setPipeline.call(this, pipeline);
-    };
-    const device = GPUDevice.prototype;
-    // eslint-disable-next-line @typescript-eslint/unbound-method
-    const { createCommandEncoder } = device;
-    device.createCommandEncoder = function (described) {
-      told.add(`begun ${described?.label ?? ''}`);
-      return createCommandEncoder.call(this, described);
-    };
-  });
-  // what has been written down since it was last asked for
-  return () =>
-    page.evaluate(() => {
-      const { drawnWith: told } = window as unknown as { drawnWith: Set<string> };
-      const lines = [...told];
-      told.clear();
-      return lines;
-    });
-}
-
 /** What each rung draws with, from its pipelines' names: that its edges are smoothed over several frames, as they are on every one, and in no other way, and whether it has lamps, shadows and its water. */
 const DRAWN = [
   { settled: true, otherwise: false, lamps: true, shadows: true, water: true },
@@ -151,15 +121,25 @@ test('compiles the shaders of the looks a rung has and of no other, and before t
     compiled: (window as unknown as { compiled: { label: string; at: number }[] }).compiled,
     boot: window.game!.bootMs,
   }));
-  const looks = (when: (at: number) => boolean) => [
+  const looks = (when: (at: number) => boolean, inWeather = false) => [
     ...new Set(
       compiled
-        .filter(({ label, at }) => label.startsWith('game scene') && when(at))
-        .map(({ label }) => label.split(' ')[2].split('-').slice(0, 3).join('-')),
+        .filter(
+          ({ label, at }) => label.startsWith('game scene') && label.endsWith(', in weather') === inWeather && when(at),
+        )
+        .map(({ label }) => label.split(' ')[2].replace(',', '').split('-').slice(0, 3).join('-')),
     ),
   ];
   expect(looks((at) => at < boot)).toEqual(['culled-points-shadowed']);
   expect(looks((at) => at >= boot).sort()).toEqual(['culled-sun-flat', 'culled-sun-shadowed']);
+  // and what each is drawn with in the rain, of those and of no other
+  await expect.poll(() => page.evaluate(() => window.game!.state().weather.ready), { timeout: 30_000 }).toBe(true);
+  const since = await page.evaluate(
+    () => (window as unknown as { compiled: { label: string; at: number }[] }).compiled,
+  );
+  compiled.splice(0, compiled.length, ...since);
+  expect(looks((at) => at < boot, true)).toEqual([]);
+  expect(looks(() => true, true).sort()).toEqual(looks(() => true).sort());
   expect(compiled.filter(({ label }) => label.includes('toon'))).toEqual([]);
   expect(problems).toEqual([]);
 });

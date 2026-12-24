@@ -41,7 +41,8 @@ const DRAWING_SHARE = 0.65;
 
 /**
  * What the picture is drawn with on a rung: the renderer's economy; the most pixels to a point of the screen that are shown, and that the scene is
- * drawn with; whether the water has its fine ripples, with whatever else of its look is dear; and how much of what covers the ground is drawn, 0 to 1.
+ * drawn with; whether the water has its fine ripples, with whatever else of its look is dear, the rings the rain makes among it; and how much of what covers the ground is drawn, and how
+ * many of the drops in the air, 0 to 1.
  */
 export interface Rung {
   economy: GameEconomy;
@@ -49,6 +50,7 @@ export interface Rung {
   drawn: number;
   ripples: boolean;
   cover: number;
+  rain: number;
 }
 
 /** Everything the renderer can draw, written out so that the browser's tests, which cannot load the renderer, can read the ladder. */
@@ -64,20 +66,28 @@ const WHOLE: GameEconomy = {
 };
 
 /** The renderer asks its grass to be so thick, and what covers the ground stands in the place of that. */
-const rung = (pixels: number, drawn: number, cover: number, less: Partial<GameEconomy> = {}, ripples = true): Rung => ({
+const rung = (
+  pixels: number,
+  drawn: number,
+  cover: number,
+  rain: number,
+  less: Partial<GameEconomy> = {},
+  ripples = true,
+): Rung => ({
   pixels,
   drawn,
   ripples,
   cover,
+  rain,
   economy: { ...WHOLE, grass: cover, ...less },
 });
 
 /** The rungs, from everything there is down to the cheapest picture that can still be flown by. */
 export const RUNGS: readonly Rung[] = [
-  rung(1.5, 1.08, 1),
-  rung(1.5, 0.85, 1),
-  rung(1.5, 0.75, 0.5, { points: false }, false),
-  rung(1, 0.6, 0.25, { points: false, shadows: false }, false),
+  rung(1.5, 1.08, 1, 1),
+  rung(1.5, 0.85, 1, 0.75),
+  rung(1.5, 0.75, 0.5, 0.5, { points: false }, false),
+  rung(1, 0.6, 0.25, 0.3, { points: false, shadows: false }, false),
 ];
 
 /** How many pixels are shown to a point on `rung`, on a screen that has `screen` of them. */

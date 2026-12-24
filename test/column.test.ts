@@ -17,7 +17,8 @@ import { STANDS } from '../src/matter/smoke';
 import { HELICOPTER } from '../src/helicopter';
 import { TREE_STRIDE } from '../src/island';
 import { SHAFT } from '../src/props/shaft';
-import { windAt, type Wind } from '../src/wind';
+import { Skies, WEATHERS, type WeatherName } from '../src/weather';
+import { WIND, windAt, type Wind } from '../src/wind';
 
 const WEST = FIRES[0];
 const NO_FIRE: FireView = { states: new Uint8Array(WEST.patches.length).fill(PATCH.out), burning: 0 };
@@ -148,6 +149,50 @@ describe('the column', () => {
     );
     // all that the page puts there with them
     expect(FallMist.sprites + SHAFT.puffs).toBeLessThanOrEqual(left);
+  });
+
+  it('is carried off by a storm no faster than the storm blows, and hardly more to and fro than on a clear day', () => {
+    const fastest = (held: WeatherName, from: number) => {
+      const skies = new Skies();
+      skies.held = held;
+      const column = new Column(FIRES);
+      let [most, was] = [0, null as { x: number; y: number } | null];
+      for (let k = 0; k <= 30 * 10; k++) {
+        column.step(from + k / 10, ALL, undefined, undefined, skies.blow);
+        // the middle of it, part of the way up, which is what is seen to move
+        const mid = { x: 0, y: 0, of: 0 };
+        for (const p of puffsOf(column, COLUMN.puffs)) {
+          const near = Math.max(0, 1 - Math.abs(p.z - fireZ(WEST) - 100) / 30) * p.alpha;
+          mid.x += near * p.x;
+          mid.y += near * p.y;
+          mid.of += near;
+        }
+        const now = { x: mid.x / mid.of, y: mid.y / mid.of };
+        if (was) most = Math.max(most, Math.hypot(now.x - was.x, now.y - was.y) * 10);
+        was = now;
+      }
+      return most;
+    };
+    const [clear, storm] = [fastest('clear', 760), fastest('storm', 760)];
+    expect(storm).toBeLessThan(WIND.speed * WEATHERS.storm.blows * 2);
+    expect(storm - clear).toBeLessThan(WIND.speed * (WEATHERS.storm.blows - 1));
+  });
+
+  it('leans the further the harder it blows, by the wind each puff rose through, and as it always has where nothing else is said', () => {
+    const lean = (blow?: (t: number, out: Wind) => Wind) => {
+      const column = new Column(FIRES);
+      column.step(300, ALL, undefined, undefined, blow);
+      return Math.hypot(column.told[2], column.told[3]);
+    };
+    expect(lean((t, out) => windAt(t, out))).toBe(lean());
+    expect(lean((t, out) => windAt(t, out, 2.6)) / lean()).toBeGreaterThan(1.8);
+    const asked: number[] = [];
+    lean((t, out) => {
+      asked.push(t);
+      return windAt(t, out);
+    });
+    expect(Math.min(...asked)).toBeLessThan(299);
+    expect(Math.max(...asked)).toBeLessThanOrEqual(300);
   });
 
   it('draws the puffs of every burning fire, wherever the camera is, and none for a fire that is out', () => {

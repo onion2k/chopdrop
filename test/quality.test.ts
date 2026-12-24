@@ -27,6 +27,8 @@ describe('the quality ladder', () => {
     expect(has[0]).toEqual([1.08, 1, 1, 1, 1, 1.5]);
     // the first step is taken in pixels alone, and what each rung after it takes is of a kind the ones before it left
     expect(has[1].slice(1)).toEqual(has[0].slice(1));
+    // each draws fewer of the drops, and the last still enough to be rain
+    expect(RUNGS.map((r) => r.rain)).toEqual([1, 0.75, 0.5, 0.3]);
     // the fine ripples go on the rung the lamps' light does
     expect(RUNGS.map((r) => r.ripples)).toEqual([true, true, false, false]);
     expect(RUNGS.map((r) => r.economy.points)).toEqual([true, true, false, false]);

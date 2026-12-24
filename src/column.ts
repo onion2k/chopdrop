@@ -105,13 +105,14 @@ export class Column {
    * The puffs of the fires, at game time `t`, written into `data`, and how many there are to draw: the fires are `views`, in
    * the order of the places, and `source` is the rotor's wash if it is blowing. A fire that is out has its puffs' places and nothing in them, since
    * a puff is told from the next by its place, and the others would change their shapes as one went out; with none burning there are none. Each is in
-   * the light the air has, and the lowest in the fire's own.
+   * the light the air has, and the lowest in the fire's own; and `blowing` tells how the wind blew at a time, which each puff leans by.
    */
   step(
     t: number,
     views: readonly FireView[],
     source?: Readonly<WashSource>,
     { air, dark: night }: Readonly<OnSmoke> = DAYLIGHT,
+    blowing: (t: number, out: Wind) => Wind = windAt,
   ): number {
     const {
       puffs,
@@ -161,7 +162,7 @@ export class Column {
         const climbed = phase < 0 ? phase + 1 : phase;
         // carried by the wind of the moment it rose through, half its age ago, at a share of it that grows as it climbs
         const age = climbed * life;
-        const blow = windAt(t - age / 2, this.wind);
+        const blow = blowing(t - age / 2, this.wind);
         const carried = age * (wind.at + ((wind.top - wind.at) * climbed) / 2);
         const round = Math.floor(turns);
         const across =

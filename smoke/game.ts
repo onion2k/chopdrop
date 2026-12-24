@@ -18,6 +18,7 @@ import type { GameApi } from '../src/debug';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
 import { WINCH_MIDDLE } from '../src/mission';
 import { HANDLING } from '../src/progress';
+import type { WeatherName } from '../src/weather';
 
 /**
  * The lift that climbs at 4.48 m/s, a slow rise: the pictures and the frames measured while it rose were taken at the
@@ -59,7 +60,8 @@ export const SAVE_KEY = 'chopdrop-save-v1';
  * run, so everything after is the test's own stepping. `save` is what the
  * player has done, as the game writes it, or a string to be kept as it is,
  * written once before the page first loads, so a reload reads what the game
- * wrote since: times handed in as a table are times flown on the flight as it is now. Nothing is begun: the game is flying free.
+ * wrote since: times handed in as a table are times flown on the flight as it is now. `weather` is one it is held at, and without it the weather
+ * comes and goes, the first of it two and a half minutes in. Nothing is begun: the game is flying free.
  */
 export async function start(
   page: Page,
@@ -67,9 +69,10 @@ export async function start(
     seed?: number;
     paused?: boolean;
     save?: { best: Record<string, number>; collected?: string[]; found?: string[] } | string;
+    weather?: WeatherName;
   } = {},
 ) {
-  const { seed, paused, save } = options;
+  const { seed, paused, save, weather } = options;
   if (save !== undefined)
     await page.addInitScript(
       ({ key, json }) => {
@@ -82,8 +85,39 @@ export async function start(
   const query = new URLSearchParams();
   if (seed !== undefined) query.set('seed', String(seed));
   if (paused) query.set('paused', '1');
+  if (weather) query.set('weather', weather);
   await page.goto(query.size ? `/?${query.toString()}` : '/');
   await ready(page);
+}
+
+/** What the page draws with, written down as it draws: the label of each pipeline set and each batch of drawing begun, once each and in order. */
+export async function drawnWith(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript(() => {
+    const told = new Set<string>();
+    (window as unknown as { drawnWith: Set<string> }).drawnWith = told;
+    const pass = GPURenderPassEncoder.prototype;
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const { setPipeline } = pass;
+    pass.setPipeline = function (pipeline) {
+      told.add(pipeline.label);
+      setPipeline.call(this, pipeline);
+    };
+    const device = GPUDevice.prototype;
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const { createCommandEncoder } = device;
+    device.createCommandEncoder = function (described) {
+      told.add(`begun ${described?.label ?? ''}`);
+      return createCommandEncoder.call(this, described);
+    };
+  });
+  // what has been written down since it was last asked for
+  return () =>
+    page.evaluate(() => {
+      const { drawnWith: told } = window as unknown as { drawnWith: Set<string> };
+      const lines = [...told];
+      told.clear();
+      return lines;
+    });
 }
 
 /** The pads each delivery is picked up from and set down on, by their place in the island's list, by level. */

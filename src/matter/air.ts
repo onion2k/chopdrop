@@ -19,7 +19,7 @@ import { swap } from '../splices';
  * above against that, the one passing into the other about the `level`, or the line of that would be seen through it; and is that `share` of it: a shape, and no
  * more. Nothing as far off as the haze is laid, which is the sea and not land whatever its height comes to.
  */
-const LOOK = {
+export const LOOK = {
   clear: 480,
   most: 1.7,
   first: [0.72, 0.94, 1.3],

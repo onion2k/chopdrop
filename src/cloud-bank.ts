@@ -310,6 +310,20 @@ export class CloudBank {
     const { device } = this;
     const painter = device.createShaderModule({ label: 'cloud shapes', code: SHAPES });
     const module = device.createShaderModule({ label: 'clouds', code: CLOUDS_WGSL });
+    // laid out here and not by its shader, so that what is bound for it is bound as well for the one that has the weather in it (`weather-builds.ts`)
+    const F = GPUShaderStage.FRAGMENT;
+    const layout = device.createBindGroupLayout({
+      label: 'clouds',
+      entries: [
+        { binding: 0, visibility: F, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: F, buffer: { type: 'uniform' } },
+        { binding: 2, visibility: F, texture: {} },
+        { binding: 3, visibility: F, texture: { viewDimension: '3d' } },
+        { binding: 4, visibility: F, sampler: {} },
+        { binding: 5, visibility: F, texture: {} },
+        { binding: 6, visibility: F, sampler: {} },
+      ],
+    });
     const [paint, pipeline] = await Promise.all([
       device.createComputePipelineAsync({
         label: 'cloud shapes',
@@ -318,7 +332,7 @@ export class CloudBank {
       }),
       device.createRenderPipelineAsync({
         label: 'clouds',
-        layout: 'auto',
+        layout: device.createPipelineLayout({ label: 'clouds', bindGroupLayouts: [layout] }),
         vertex: { module, entryPoint: 'vsMain' },
         fragment: { module, entryPoint: 'fsMain', targets: [{ format: 'rgba16float' }] },
       }),
@@ -348,7 +362,7 @@ export class CloudBank {
     });
     this.bound = device.createBindGroup({
       label: 'clouds',
-      layout: pipeline.getBindGroupLayout(0),
+      layout,
       entries: [
         { binding: 0, resource: { buffer: ours } },
         { binding: 1, resource: { buffer: this.lens } },

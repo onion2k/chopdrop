@@ -22,6 +22,7 @@ import {
 } from './heli-mesh';
 import { HELICOPTER } from './helicopter';
 import { placeFrame, placePart } from './matrix';
+import { LACQUER } from './heli-paint';
 import { HULL, SCRATCHED } from './reliefs';
 
 type Rgb = [number, number, number];
@@ -48,7 +49,7 @@ const PAINTED: Made = {
   roughness: 0.42,
   surface: {
     coat: 0.9,
-    coatRoughness: 0.09,
+    coatRoughness: LACQUER,
     relief: HULL,
     slope: 1,
     cavity: 0.4,
@@ -61,6 +62,8 @@ const BARE_PAINT: Made = {
   albedo: [BARE, BARE, BARE],
   roughness: BARE_ROUGH,
   surface: {
+    // it has no coat for this to be seen in, but is known by it to be of the helicopter
+    coatRoughness: LACQUER,
     relief: SCRATCHED,
     scale: 1.3,
     slope: 0.35,

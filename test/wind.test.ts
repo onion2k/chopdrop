@@ -4,7 +4,7 @@
  * record made once so that asking for it makes nothing.
  */
 import { describe, expect, it } from 'vitest';
-import { WIND, windAt, windSpeed, windYaw, type Wind } from '../src/wind';
+import { WIND, blownBy, windAt, windSpeed, windYaw, type Wind } from '../src/wind';
 
 const at = (t: number): Wind => windAt(t, { x: 0, y: 0 });
 
@@ -75,5 +75,38 @@ describe('the wind', () => {
   it('is calm of no time and of no number: a time that is not a number blows as time nought', () => {
     expect(at(NaN)).toEqual(at(0));
     expect(at(-Infinity)).toEqual(at(0));
+  });
+
+  it('blows so many times as hard in weather, the same way and with the same gusts', () => {
+    for (const t of [0, 5, 77.7, 900]) {
+      const [fair, foul] = [at(t), windAt(t, { x: 0, y: 0 }, 2.6)];
+      expect(foul.x).toBeCloseTo(2.6 * fair.x, 9);
+      expect(foul.y).toBeCloseTo(2.6 * fair.y, 9);
+    }
+  });
+
+  it('has carried what is in it as far as it has blown, all its gusts told, after a minute as after ten hours', () => {
+    // each frame's going is that frame's wind, which a wind times the clock is not: that threw a drop of rain eighty metres after ten minutes
+    for (const from of [0, 60, 600, 7200, 36000]) {
+      let worst = 0;
+      const was = blownBy(from, { x: 0, y: 0 });
+      let [x, y] = [was.x, was.y];
+      for (let k = 1; k <= 1200; k++) {
+        const now = blownBy(from + k / 60, { x: 0, y: 0 });
+        const blew = at(from + (k - 0.5) / 60);
+        worst = Math.max(worst, Math.hypot((now.x - x) * 60 - blew.x, (now.y - y) * 60 - blew.y));
+        [x, y] = [now.x, now.y];
+      }
+      expect(worst, `after ${from} s`).toBeLessThan(0.02);
+    }
+  });
+
+  it('carries nothing before it has begun to blow, and never so far that a number is too coarse to say where', () => {
+    const none = blownBy(0, { x: 5, y: 5 });
+    expect(Math.hypot(none.x, none.y)).toBeCloseTo(0, 9);
+    for (let t = 0; t < 40000; t += 37) {
+      const { x, y } = blownBy(t, { x: 0, y: 0 });
+      expect(Math.hypot(x, y)).toBeLessThan(1000);
+    }
   });
 });

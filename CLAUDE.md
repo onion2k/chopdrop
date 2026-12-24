@@ -28,7 +28,8 @@ into a lake or the sea, and emptied by itself over a fire; the fires burn
 in flames and smoke drawn by the renderer's particles, blown by a wind that
 gusts and turns once round in six minutes. It is drawn to look like a real
 place, gritty and not cartoony, lit by a sun and a moon that go round in twenty
-minutes of the game, with lamps by night, and all of it is made by code as the
+minutes of the game, with lamps by night, under weather that comes and goes, rain
+and a storm in a round of twenty-six minutes, and all of it is made by code as the
 page loads. The plan the game was first
 built by has all landed, and there is no physics. What is being built now,
 the handling, the look and the wash made better, is in
@@ -65,12 +66,12 @@ The three properties, and what holds each:
 
 Numbers, held by gates, on this machine at 1280×800:
 
-| Property                                                                                                                               | Budget                       | Held by |
-| -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------- |
-| Boot, page start to the frame loop running                                                                                             | 3000 ms                      | `perf`  |
-| Download, scripts and styles gzipped                                                                                                   | 400 kB; baseline to the byte | `perf`  |
-| A frame drawn, the least of 24 at the standard view                                                                                    | 8 ms                         | `perf`  |
-| The same in a 1728×1000 window at 1.5 pixels a point, at noon, by night with the lamps lit, over a fire by night, and out over the sea | 8 ms                         | `perf`  |
+| Property                                                                                                                                                              | Budget                       | Held by |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------- |
+| Boot, page start to the frame loop running                                                                                                                            | 3000 ms                      | `perf`  |
+| Download, scripts and styles gzipped                                                                                                                                  | 400 kB; baseline to the byte | `perf`  |
+| A frame drawn, the least of 24 at the standard view                                                                                                                   | 8 ms                         | `perf`  |
+| The same in a 1728×1000 window at 1.5 pixels a point, at noon, by night with the lamps lit, over a fire by night, out over the sea, and over both of those in a storm | 8 ms                         | `perf`  |
 
 A budget is what the game may cost at all; a baseline is what it cost at
 the last commit, held both ways, so a step toward a budget is noticed as
@@ -89,7 +90,9 @@ frame has to compile is weighed before it is added. The renderer compiles a
 thing's shaders when it is first handed one, so a speck of each kind there is
 is handed over before the island is built (`firstOfEach`), and the first frame
 waits for those and for our own; those of what gives out light come in behind it,
-as the boot screen fades, and `window.game.ready` is true once they are.
+as the boot screen fades, and `window.game.ready` is true once they are. What the
+weather is drawn with is last of all, after `ready`, and `state().weather.ready` is true once that is in:
+it is compiled before the first frame only where the address asks for weather.
 
 The game itself is held too, played by the autopilot:
 
@@ -262,13 +265,13 @@ says why. Look at every picture.
   Where things stand is the game's, and what is drawn is drawn there: a tree
   within its `TREE_SHAPE`, a structure within its blocks, the helicopter to its
   `HELICOPTER.size`. The light goes by the game's time (`day.ts`, `hourAt`), as all
-  that moves in the picture does, so the same steps give the same picture. And
+  that moves in the picture does, and the weather with them (`weather.ts`, `weatherAt`), so the same steps give the same picture. And
   nothing that is only drawn looks solid where a helicopter can fly, nor hides what
   a player has to find.
 - `src/quality.ts` is the ladder the picture steps down on a machine that
   cannot keep up, two seconds of slow frames to a rung, four at the most, and
   never back up: first the pixels the scene is drawn with, then what the lamps
-  light, the water's finest ripples and half of what grows, then the shadows.
+  light, the water's finest ripples and half of what grows, then the shadows; and fewer of the drops of rain at each.
   Never the particles, which a fire and a flare are found by. The game does not
   know of it. `?rung=N` holds one.
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
@@ -303,7 +306,8 @@ bridge`, `landed 6` and `touched 0.90 0.00`, the skids down, which
   camera (`look` parks it, `chase` sends it back, and `state().camera` has
   its lens as drawn, the lean and the width), the light (`hour`, which puts
   it at one, and `state().light`: the hour, how dark it is and how many lights
-  are lit), the picture's rung and size, and whether it has come to rest
+  are lit), the weather (`weather`, which holds one or, with `null`, lets it come and go again, and
+  `state().weather`; a test that steps past the first two and a half minutes is in the rain unless it holds `clear`), the picture's rung and size, and whether it has come to rest
   (`state().picture`), how it is being flown
   (`state().input`: keys, touch or pad, the controls read and the lever) and
   measuring. Real fingers come from `fingers` in `smoke/game.ts`, through
@@ -550,6 +554,17 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   `light-low-sun.png`, `night-pad.png`, `night-rings.png`, `night-towers.png`,
   `night-fire.png`, `night-flare.png`, `night-package.png`, `night-phone.png`,
   `rung-least.png` and `rung-least-night.png`).
+- **The weather**, for anything that comes and goes with the game's clock and is only looked
+  at: when and how hard in `weather.ts`, a pure sum of the time that nothing under
+  `game.ts` reads; put into the light by `lightAt` and `struck` (`day.ts`), into the wind by `Skies.blow`, into what
+  the rotor raises by `wetted`; into the shaders by `matter/weathered.ts`, in the second builds
+  `weather-builds.ts` keeps, and where a machine refuses one the sky is held clear; its drops, its lightning and its mist drawn by `falling.ts`; a share of the drops to each rung; held by
+  `?weather=` and by `debug.ts` (`weather`, `state().weather`); ruled by `test/weather.test.ts` (no jump
+  over two rounds, never three flashes passed in a second), `test/weather-light.test.ts` (flown in at
+  every hour), `test/falling.test.ts` (no drop carried further than a frame's fall, after two hours as after two minutes),
+  `test/weather-builds.test.ts` and `test/splices.test.ts`; a spell let come and go, every rung,
+  and a round of it run through, in `smoke/weather.spec.ts`; its frames held to the budget by the perf gate; pictured (`rain.png`,
+  `rain-coming.png`, `rain-pad.png`, `rain-pad-night.png`, `rain-sea.png`, `storm.png`, `storm-sea.png`, `storm-night.png`, `storm-phone.png`).
 - **The stub's ball**, for a body: a body kind in `arena.ts`, drawn by
   `scene.ts`, banked by `game.ts`, counted by `invariants.ts`, read by
   `debug.ts`, and pictured, all in `eda26d8`.
@@ -623,6 +638,8 @@ For anything new in the arena, check what it does:
 - **save:** saved, reloaded, and loaded from an old save without the field
 - **scale:** many at once, at capacity; and what it costs a frame at that
   many
+- **the hour and the weather:** by night, with the sun low, in rain and in a storm:
+  still found, and still told from what is behind it
 - **phone:** narrow screen, touch where there is no keyboard, and a slower
   GPU: which rung it steps down to
 

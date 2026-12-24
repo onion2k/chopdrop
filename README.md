@@ -81,7 +81,16 @@ rings and flags show themselves, a fire lights the wood round it and the
 smoke over it, and the helicopter carries a landing light that points where
 its nose does. The hour is only light: nothing is easier or harder by it,
 nothing waits for it, and it is not kept in the save. Adding `?hour=23` to
-the address begins at that hour. On a machine that cannot keep up the
+the address begins at that hour.
+
+Now and then it clouds over and rains, and once in a while there is a storm,
+with lightning, whitecaps on the sea and the smoke of the fires blown low. The
+first shower comes two and a half minutes in, and a round of weather lasts
+twenty-six, so each comes at another hour the next time. It is only looked at,
+as the hour is: rain puts out no fire, and a storm does not move the
+helicopter. Adding `?weather=rain`, `storm` or `clear` to the address holds the
+one. A player whose machine asks for less motion has a slow glow for
+lightning, and no flashes. On a machine that cannot keep up the
 picture is made plainer by itself, a step at a time.
 
 ## How it is played
@@ -184,6 +193,9 @@ is fixed, and no baseline is moved to make it green.
     src/cover*.ts      what covers the ground: grass, plants, stones and dead wood
     src/settled.ts     the picture made whole over several frames, each drawn with one sample a pixel
     src/day.ts         the light at any hour of the day and the night
+    src/weather.ts     when it rains and storms, how hard, and the lightning
+    src/falling.ts     the rain as it is drawn, the lightning, and the mist the rotor lifts
+    src/weather-builds.ts  the shaders as they are in weather, kept beside those of a clear day
     src/lamps.ts       what is lit by night, and which of it lights anything on the screen
     src/ground-map.ts  the land's colour, painted from above as the page loads
     src/quality.ts     what the picture gives up on a machine that cannot keep up

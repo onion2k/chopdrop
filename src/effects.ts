@@ -39,10 +39,11 @@ export const PARTICLES = { capacity: 32768, emitters: 128 };
 
 /**
  * The island's wind at game time `t` as the renderer's particles are handed it, written into `out`: metres a second, as
- * `windAt` has it and unscaled. The one place the page asks for it, so that the particles and the column lean together.
+ * `windAt` has it, so many times as hard as it `blows` in weather, and unscaled. They are carried by it from where they are, gusts and all; the column, which is put where the wind of a
+ * moment would have it, has its own (`Skies.blow`), with gusts no greater in a storm.
  */
-export function particleWindAt(t: number, out: Wind): Wind {
-  return windAt(t, out);
+export function particleWindAt(t: number, out: Wind, blows = 1): Wind {
+  return windAt(t, out, blows);
 }
 
 /**

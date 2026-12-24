@@ -97,12 +97,13 @@ export class Cover {
     within(this.renderer).grass = this;
   }
 
-  /** A frame's worth: the wind at the game's time `t`, the air of the rotor of `h`, and the way to the light. */
-  write(t: number, h: Readonly<WashSource>, sun: ArrayLike<number>): void {
+  /** A frame's worth: the wind at the game's time `t`, that blows so many times as hard as on a clear day, the air of the rotor of `h`, and the way to the light. */
+  write(t: number, h: Readonly<WashSource>, sun: ArrayLike<number>, blows = 1): void {
     const { wind, gust, rotor, sun: to } = this.frame;
     const yaw = windYaw(t);
     wind[0] = Math.cos(yaw);
     wind[1] = Math.sin(yaw);
+    wind[2] = GUST.bend * WIND.speed * blows;
     carriedAt(t, GUST.speed, this.carried);
     gust[0] = this.carried.x;
     gust[1] = this.carried.y;

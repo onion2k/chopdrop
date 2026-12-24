@@ -43,6 +43,7 @@ import type { LevelKind, Step } from './mission';
 import type { SaveShape } from './progress';
 import { seeded } from './random';
 import type { Block } from './solids';
+import { isWeather, type WeatherName } from './weather';
 
 declare global {
   interface Window {
@@ -149,8 +150,8 @@ export interface GameState {
   /**
    * The particles: how many slots of the renderer's pool may hold a live one, how many bursts the renderer has refused
    * since the page began (none, if the budget holds), and how many particles of each kind the page emitted at the last
-   * frame it drew: flames, smoke, the rescue's flares, the drop's spray and mist, and the rotor's spray over water;
-   * and how many sprites the column of smoke drew at it.
+   * frame it drew: flames, smoke, the rescue's flares, the drop's spray and mist, the rotor's spray over water and its dust
+   * over dry ground; and how many sprites the column of smoke drew at it.
    */
   particles: {
     live: number;
@@ -161,6 +162,7 @@ export interface GameState {
     flares: number;
     spray: number;
     wash: number;
+    dust: number;
   };
   /** The water as it is drawn: how many rings are spreading on it, and whether it has its finest ripples and the light on its bed, which a slow machine goes without. */
   water: { rings: number; ripples: boolean };
@@ -174,9 +176,24 @@ export interface GameState {
   badge: 'in' | 'out' | 'full';
   /**
    * The light as it was last drawn: the hour, 0 to 24, how dark it is (0 by day, 1 at night), and how many lights were
-   * handed to the renderer, the helicopter's beam, the lamps, the fires' and the flares', none by day.
+   * handed to the renderer, the helicopter's beam, the lamps, the fires' and the flares', none by day; and how much the
+   * sky lights the land, which a stroke of lightning adds to.
    */
-  light: { hour: number; dark: number; lights: number };
+  light: { hour: number; dark: number; lights: number; ambient: number };
+  /**
+   * The weather as it was last drawn: how hard it rains, how much of a storm it is, how much of the sky is under the cloud and how wet everything is, each 0 to 1; how bright
+   * the sky is with lightning; how many drops were drawn, and how many lengths of a bolt; and whether what it is drawn with is `ready`, which is compiled last of all.
+   */
+  weather: {
+    rain: number;
+    storm: number;
+    cover: number;
+    wet: number;
+    flash: number;
+    drops: number;
+    bolt: number;
+    ready: boolean;
+  };
   /**
    * How the picture is drawn: which rung of the quality ladder it is on, 0 the whole of it; how many pixels across and down it is shown with, and how
    * many are drawn each way for one of those; and whether it is `still`, at rest after so many frames with nothing changed, when it is
@@ -265,6 +282,8 @@ export interface GameApi {
   seed(n: number): void;
   /** The light put at an hour, 0 to 24, from which it goes on with the game's time. It is the page's alone, and nothing in the game knows of it. */
   hour(at: number): void;
+  /** The weather held at one, `clear`, `rain` or `storm`, or with null let come and go by the game's time again. As the hour, it is the page's alone. */
+  weather(name: WeatherName | null): void;
 
   state(): GameState;
   /**
@@ -388,6 +407,9 @@ export interface DebugHost {
   /** The light put at an hour, and as it was last drawn. */
   setHour(hour: number): void;
   light(): GameState['light'];
+  /** The weather held at one or let go, and as it was last drawn. */
+  setWeather(name: WeatherName | null): void;
+  weather(): GameState['weather'];
   /** The rung of the quality ladder the picture is on, its size, and whether it is at rest. */
   picture(): GameState['picture'];
   /** The picture begun afresh: what is drawn next is not what was drawn last moved a little. */
@@ -462,6 +484,10 @@ export function createApi(host: DebugHost): GameApi {
       if (!(at >= 0 && at <= 24)) throw new Error(`an hour is from 0 to 24, and not ${at}`);
       host.setHour(at);
     },
+    weather(name) {
+      if (name !== null && !isWeather(name)) throw new Error(`there is no weather called ${String(name)}`);
+      host.setWeather(name);
+    },
     seed(n) {
       game.random = seeded(n);
     },
@@ -525,6 +551,7 @@ export function createApi(host: DebugHost): GameApi {
         bucket: { out: game.bucket.out, ...host.bucket() },
         badge: host.badge(),
         light: host.light(),
+        weather: host.weather(),
         picture: host.picture(),
       };
     },

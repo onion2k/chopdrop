@@ -20,6 +20,7 @@ import { clouded, misted } from './sky';
 import { smoky } from './smoke';
 import { rotorOnWater, underRotor } from './rotor-shade';
 import { wet } from './water';
+import { WEATHERED } from './weathered';
 
 /** The scene's builds that draw the ground, those that do not, and the rest by what they are of. */
 const SCENE = /^game scene /;
@@ -102,3 +103,9 @@ export const matter = (shore: number): Splice[] => [
   // last of all, since it is done to whatever the rest have written
   { name: 'the finer pixel', on: /^(?:game scene|game clear(?: unshadowed)?$|cover (?!sun|grass grow))/, cut: finer },
 ];
+
+/** The same, and what the weather adds to them: what a shader has in it for as long as there is any. */
+export const inWeather = (shore: number): Splice[] => {
+  const all = matter(shore);
+  return [...all.slice(0, -1), ...WEATHERED, all[all.length - 1]];
+};

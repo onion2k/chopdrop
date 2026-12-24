@@ -343,6 +343,9 @@ const LIT = /* wgsl */ `
 }
 `;
 
+/** The shader the blades are drawn by, and its name. */
+export const BLADES = { label: 'cover grass', code: coverSource(STAGE, LIT) };
+
 /** The builds the grass is grown and drawn by, which want the renderer and nothing of the island. */
 export interface GrassBuilds {
   growLayout: GPUBindGroupLayout;
@@ -390,7 +393,7 @@ export async function grassBuilds(device: GPUDevice, scene: GPUBindGroupLayout):
       layout,
       compute: { module, entryPoint },
     });
-  const blades = device.createShaderModule({ label: 'cover grass', code: coverSource(STAGE, LIT) });
+  const blades = device.createShaderModule(BLADES);
   const [tally, scan, grow, draw] = await Promise.all([
     step('tally'),
     step('scan'),

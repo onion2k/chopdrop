@@ -43,11 +43,35 @@ export function windYaw(t: number): number {
   return WIND.yaw + (2 * Math.PI * sane(t)) / WIND.turn;
 }
 
-/** The wind at game time `t`, written into `out` and returned, so that nothing is made. */
-export function windAt(t: number, out: Wind): Wind {
-  const speed = windSpeed(t);
+/** The wind at game time `t`, written into `out` and returned, so that nothing is made: so many times as hard as on a clear day, where it `blows`. */
+export function windAt(t: number, out: Wind, blows = 1): Wind {
+  const speed = windSpeed(t) * blows;
   const yaw = windYaw(t);
   out.x = Math.cos(yaw) * speed;
   out.y = Math.sin(yaw) * speed;
+  return out;
+}
+
+/**
+ * How far the wind has carried what is in it by game time `t`, from where that was at the beginning, written into `out` and returned: every gust of it on every way it has
+ * blown, added up exactly. It is what a drop of rain is placed by. The wind of the moment times the clock is not it: that moves by all the time there has been whenever
+ * the wind does, and after ten minutes threw each drop eighty metres between one frame and the next.
+ */
+export function blownBy(t: number, out: Wind): Wind {
+  const time = sane(t);
+  const turns = (2 * Math.PI) / WIND.turn;
+  /** What a wind that goes round `rate` radians a second, begun at `yaw`, has come to. */
+  let x = (Math.sin(WIND.yaw + turns * time) - Math.sin(WIND.yaw)) / turns;
+  let y = (Math.cos(WIND.yaw) - Math.cos(WIND.yaw + turns * time)) / turns;
+  // a gust on a wind that turns is two winds that turn, the one as much faster as the other is slower
+  for (const { share, period } of WIND.gusts) {
+    const beat = (2 * Math.PI) / period;
+    const [fast, slow] = [beat + turns, beat - turns];
+    const [a, b] = [fast * time + WIND.yaw, slow * time - WIND.yaw];
+    x += (share / 2) * ((Math.cos(WIND.yaw) - Math.cos(a)) / fast + (Math.cos(WIND.yaw) - Math.cos(b)) / slow);
+    y += (share / 2) * ((Math.sin(WIND.yaw) - Math.sin(a)) / fast + (Math.sin(b) + Math.sin(WIND.yaw)) / slow);
+  }
+  out.x = x * WIND.speed;
+  out.y = y * WIND.speed;
   return out;
 }

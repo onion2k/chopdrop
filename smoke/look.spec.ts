@@ -41,6 +41,7 @@ import {
   scoop,
   settle,
 } from './fire';
+import { SPELLS } from '../src/weather';
 import { windYaw } from '../src/wind';
 
 /**
@@ -1801,6 +1802,89 @@ test.describe('the night on a phone, upright', () => {
     await hideStats(page);
     await rested(page);
     await expect(page).toHaveScreenshot('night-phone.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('the weather', () => {
+  /** Each held at its height, and taken with nothing moving: the drops stand in the air as the last step left them. */
+  const WEATHER = [
+    ['the valley in the rain, the smoke of the west fire going up into the cloud', 'rain', 'rain', 13, -150, 70, 30, -0.35],
+    ['home in the rain by night, the pad wet under its lamps and the beam', 'rain-pad-night', 'rain', 23.5, null, null, 0, 0],
+    ['home in the rain by day, pools standing on the pad and the sky in them', 'rain-pad', 'rain', 11, null, null, 0, 0],
+    ['the sea in the rain with the sun going down behind the cloud, and no path of it on the water', 'rain-sea', 'rain', 19.6, -430, -60, 25, 3.1],
+    ['the valley in a storm by day', 'storm', 'storm', 13, -150, 70, 30, -0.35],
+    ['a storm over the sea: the caps torn off it, and the far islands lost', 'storm-sea', 'storm', 11, -230, -470, 16, -2.2],
+    ['the valley in a storm by night, no darker than it can be flown in', 'storm-night', 'storm', 0.5, -150, 70, 30, -0.35],
+  ] as const; // prettier-ignore
+  for (const [what, name, weather, hour, x, y, up, yaw] of WEATHER)
+    test(what, async ({ page }) => {
+      const problems = watch(page);
+      await start(page, { seed: 11, paused: true, weather });
+      await page.evaluate(
+        ([hour, x, y, up, yaw]) => {
+          const g = window.game!;
+          g.hour(hour);
+          if (x !== null && y !== null) g.teleport(x, y, up, yaw);
+          g.chase();
+          g.fly(0, 0, 0);
+          g.step(60);
+          g.release();
+        },
+        [hour, x, y, up, yaw] as const,
+      );
+      expect(await page.evaluate(() => window.game!.state().weather.flash), 'between two strokes').toBe(0);
+      await hideStats(page);
+      await rested(page);
+      await expect(page).toHaveScreenshot(`${name}.png`, TOLERANCE);
+      expect(problems).toEqual([]);
+    });
+});
+
+test('the valley with the cloud closing over, a shower ten seconds off', async ({ page }) => {
+  const problems = watch(page);
+  await start(page, { seed: 11, paused: true });
+  await page.evaluate(
+    (frames) => {
+      const g = window.game!;
+      g.hour(13);
+      g.teleport(-150, 70, 30, -0.35);
+      g.chase();
+      g.fly(0, 0, 0);
+      g.step(frames);
+      g.release();
+    },
+    (SPELLS.each[0].at + 13) * 60,
+  );
+  await expect.poll(() => page.evaluate(() => window.game!.state().weather.ready), { timeout: 30_000 }).toBe(true);
+  const { cover, rain } = await page.evaluate(() => window.game!.state().weather);
+  expect(cover).toBeGreaterThan(0.3);
+  expect(cover).toBeLessThan(0.7);
+  expect(rain).toBe(0);
+  await hideStats(page);
+  await rested(page);
+  await expect(page).toHaveScreenshot('rain-coming.png', TOLERANCE);
+  expect(problems).toEqual([]);
+});
+
+test.describe('a storm on a phone, upright', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('low in a clearing, the words and the controls over it', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, weather: 'storm', save: { best: {} } });
+    await page.evaluate(() => {
+      const g = window.game!;
+      g.hour(14);
+      g.teleport(-60, -170, 3, 0.3);
+      g.chase();
+      g.fly(0, 0, 0);
+      g.step(60);
+      g.release();
+    });
+    await hideStats(page);
+    await rested(page);
+    await expect(page).toHaveScreenshot('storm-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
 });

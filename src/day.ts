@@ -16,6 +16,8 @@
  * the land, by the smoke and by the picture of the sky that lights the shade and lies in the water: said once, none of them can part from another.
  */
 
+import { WEATHERS, type Stroke, type Weather } from './weather';
+
 export type Rgb = [number, number, number];
 
 /** A colour written as it is seen, in the linear light the renderer lights. */
@@ -61,6 +63,8 @@ export interface Light {
   shine: number;
   /** How much of a path the light lays on the sea at the horizon, where the sea is all haze: over nothing for the sun's, under it for the moon's, and none by either when it is high. */
   lane: number;
+  /** How much of a glint what gives the light makes in the water and on what is wet: all of it where it is seen, and none from behind a cloud. */
+  glints: number;
   /** How much the sky lights what is under it. */
   ambient: number;
   /** The sky, overhead and at the level: toward the sun, away from it, and the two together, for what wants one colour for it. */
@@ -87,8 +91,10 @@ export interface Light {
   dark: number;
   /** How plain the stars are, nought to one. */
   stars: number;
-  /** What the air's smoke and spray are lit by, a share of what they are at noon in each colour. */
+  /** What the air's smoke and spray are lit by, a share of what they are at noon in each colour: for what keeps the colour it is let go with. */
   air: Rgb;
+  /** The same for this frame alone, with a stroke of lightning in it: for what is coloured afresh each frame. */
+  airNow: Rgb;
   /** What the sky baked is to be tinted by where the water mirrors it, for the water to have the sky that is drawn over it, by the `EXPOSURE` it is lit with. */
   mirror: Rgb;
 }
@@ -337,6 +343,7 @@ export function makeLight(): Light {
     sunColour: [0, 0, 0],
     shine: 0,
     lane: 0,
+    glints: 1,
     ambient: 0,
     zenith: [0, 0, 0],
     sunward: [0, 0, 0],
@@ -355,6 +362,7 @@ export function makeLight(): Light {
     dark: 0,
     stars: 0,
     air: [1, 1, 1],
+    airNow: [1, 1, 1],
     mirror: [1, 1, 1],
   };
 }
@@ -390,8 +398,87 @@ const inAir = (ambient: number, sky: number, light: number) => 0.25 * ambient * 
 /** The same as the game opens, which the smoke's own colours were chosen by. */
 const OPENING: Rgb = [0, 0, 0];
 
-/** What the light is at `hour`, 0 to 24, written into `out`, which is handed back. */
-export function lightAt(hour: number, out: Light): Light {
+/**
+ * What the cloud leaves of the light: the grey of it, and how much less red that is by a low sun, or with what is left of an orange sky it came to violet; the share of the sun that
+ * comes through it; and how high the haze of a wet day stands, in metres.
+ */
+const UNDER = { grey: [0.93, 1, 1.02], low: 0.2, sun: 0.05, haze: 420 } as const;
+
+/**
+ * What the light is at `hour`, 0 to 24, in such a `weather`, written into `out`, which is handed back: a clear sky's, and what the cloud leaves of it. The one cloud goes from side
+ * to side, brightest overhead and of one grey all round, and what the sun gave is in it.
+ */
+export function lightAt(hour: number, out: Light, { cover, gloom, haze }: Readonly<Weather> = WEATHERS.clear): Light {
+  const opened = clearAt(hour, out);
+  if (cover > 0) {
+    // by night and by a low sun the sky is held back and the lens open for the land as it is, so the cloud takes nothing more of the one and gives nothing to the other, or they were as bright
+    const day = smooth(-0.05, 0.4, out.sunAt[2]);
+    const level = bright(out.horizon[0], out.horizon[1], out.horizon[2]);
+    const whole = level * (1 - 0.72 * gloom * day + (0.3 - 0.28 * gloom) * (1 - day));
+    for (let k = 0; k < 3; k++) {
+      const grey = whole * UNDER.grey[k] * (k ? 1 : 1 - UNDER.low * (1 - day));
+      out.zenith[k] += (grey * 0.98 - out.zenith[k]) * cover;
+      out.sunward[k] += (grey * 0.84 - out.sunward[k]) * cover;
+      out.leeward[k] += (grey * 0.78 - out.leeward[k]) * cover;
+      out.horizon[k] = 0.35 * out.sunward[k] + 0.65 * out.leeward[k];
+      out.sunColour[k] *= 1 - (1 - UNDER.sun) * cover;
+      out.cloudLit[k] += (grey * (1.42 - 0.2 * gloom) - out.cloudLit[k]) * cover;
+      out.cloudShade[k] += (grey * (0.72 - 0.42 * gloom) - out.cloudShade[k]) * cover;
+      out.disc[k] *= 1 - cover;
+    }
+    out.glow *= 1 - cover;
+    out.shine *= 1 - (1 - UNDER.sun) * cover;
+    out.lane *= 1 - cover;
+    // what is left of the sun is in no one place, and makes no path on the sea: held to what a path may be at the most, a twentieth of it was a whole one
+    out.glints = 1 - cover;
+    out.stars *= 1 - cover;
+    // a dull day is not a dark one to an eye that is used to it, so the lens is opened for it, and the less the darker it is meant to be
+    out.ambient *= 1 + (1.25 * cover - 0.45 * gloom) * day;
+    out.haze.density *= haze;
+    out.haze.height += (UNDER.haze - out.haze.height) * cover;
+  }
+  derive(out, opened);
+  return out;
+}
+
+/** The light of a stroke of lightning at its brightest, on whatever faces it. */
+const STRUCK: Rgb = [4.4, 4.9, 6.4];
+
+/**
+ * The light with so much of a `stroke` of lightning in it, written over: the whole of the cloud lights up, and everything under it by that; and while the stroke gives more than
+ * the sun or the moon behind the cloud does, the shadows are its, from where it is, `toward`. For a player who is to be spared the flashing it is `calm`, and only the cloud's.
+ */
+export function struck(light: Light, { sky }: Readonly<Stroke>, toward: Readonly<Rgb>, calm: boolean): Light {
+  if (!(sky > 0)) return light;
+  const more = sky * (0.75 + 1.8 * light.dark);
+  light.ambient += more;
+  for (let k = 0; k < 3; k++) light.airNow[k] += inAir(more, 1, 0) / OPENING[k];
+  const { zenith, sunward, leeward, horizon, cloudLit, cloudShade, sunColour, sunDir } = light;
+  const add = (c: Rgb) => {
+    c[0] += 0.3 * sky;
+    c[1] += 0.345 * sky;
+    c[2] += 0.465 * sky;
+  };
+  add(zenith);
+  add(sunward);
+  add(leeward);
+  add(horizon);
+  add(cloudLit);
+  add(cloudShade);
+  mirrored(light);
+  const [its, had] = [bright(STRUCK[0], STRUCK[1], STRUCK[2]) * sky, bright(sunColour[0], sunColour[1], sunColour[2])];
+  if (calm || its <= had) return light;
+  // it is under the cloud, and is seen in the water as the sun behind that is not: from nothing, as it comes to be the brighter
+  light.glints += (1 - light.glints) * (1 - had / its);
+  for (let k = 0; k < 3; k++) {
+    sunDir[k] = toward[k];
+    sunColour[k] = STRUCK[k] * sky;
+  }
+  return light;
+}
+
+/** The light of a clear sky at `hour`, but for what comes of the rest of it (`derive`), written into `out`; and how far the lens is opened for it. */
+function clearAt(hour: number, out: Light): number {
   let row = 0;
   while (row < KEYS.length - 2 && hour >= KEYS[row + 1].hour) row++;
   const from = KEYS[row].hour;
@@ -425,6 +512,7 @@ export function lightAt(hour: number, out: Light): Light {
   else toward(out.beam, moonTurn, lean, 0.02);
 
   out.hour = hour;
+  out.glints = 1;
   out.shine = strength;
   // how steep a wave far off has to lie to send it to the eye, by how high it is: the water's own sum (`matter/water.ts`), so that the one path goes on as the other
   const steep = out.sunDir[2] / (1 + Math.sqrt(1 - out.sunDir[2] ** 2));
@@ -456,16 +544,26 @@ export function lightAt(hour: number, out: Light): Light {
     out.cloudLit[k] = (v(k) * (1 - white) + its * white) * v(18) * late + MOON[k] * CLOUD.moon * byMoon;
     out.cloudShade[k] = CLOUD.shade * (0.7 * out.horizon[k] + 0.3 * out.zenith[k]);
   }
+  return open;
+}
+
+/** What of a light comes of the rest of it, where the lens was `opened` so much for the land's own sun. */
+function derive(out: Light, opened: number): void {
+  const whole = mirrored(out);
   // the sky on the whole, half of it near the level: what colour its light is, and how much is to be made up for by `ambient`
   const { horizon, zenith, sunColour } = out;
-  const whole = 0.5 * (bright(horizon[0], horizon[1], horizon[2]) + bright(zenith[0], zenith[1], zenith[2]));
-  out.level = whole / BAKED;
   for (let k = 0; k < 3; k++) {
     const sky = (0.5 * (horizon[k] + zenith[k])) / whole;
-    out.air[k] = inAir(out.ambient, sky, sunColour[k] / open) / (OPENING[k] || 1);
+    out.air[k] = out.airNow[k] = inAir(out.ambient, sky, sunColour[k] / opened) / (OPENING[k] || 1);
     out.ground[k] = SOIL[k] * (BAKED * sky + (0.25 * sunColour[k] * out.sunDir[2]) / out.ambient);
-    out.mirror[k] = out.level / EXPOSURE;
   }
-  return out;
+}
+/** How bright the sky is on the whole, half of it near the level, which is handed back; and what is baked is turned up by for the water to have the sky that is drawn. */
+function mirrored(out: Light): number {
+  const { horizon, zenith } = out;
+  const whole = 0.5 * (bright(horizon[0], horizon[1], horizon[2]) + bright(zenith[0], zenith[1], zenith[2]));
+  out.level = whole / BAKED;
+  out.mirror.fill(out.level / EXPOSURE);
+  return whole;
 }
 lightAt(DAY.opens, makeLight()).air.forEach((v, k) => (OPENING[k] = v));

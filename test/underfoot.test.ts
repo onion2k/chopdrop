@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { nothingUnder } from '../src/dust';
 import { PATCH } from '../src/fire';
 import { KINDS } from '../src/ground-map';
-import { crownsOver, hasBurnt, underfoot, type Ground } from '../src/underfoot';
+import { crownsOver, hasBurnt, underfoot, wetted, type Ground } from '../src/underfoot';
+import { WEATHERS } from '../src/weather';
 import { FIRES } from '../src/arena';
 import { Game } from '../src/game';
 
@@ -163,4 +164,37 @@ describe('where a fire has been', () => {
 
 it('is asked of the whole land, off the edges of the picture too, and always has an answer', () => {
   for (const x of [-1e4, -0.001, 0, 49.999, 100, 1e4]) expect(at('sand', {}, x, -x).dust).toBeGreaterThan(0.95);
+});
+
+describe('what goes up off ground that is wet', () => {
+  const wet = (kind: keyof typeof KINDS, much: number, ground: Partial<Ground> = {}) => {
+    const out = nothingUnder();
+    wetted(underfoot(made(kind), { ...dry, ...ground }), { ...WEATHERS.clear, wet: much })(10, 10, out);
+    return out;
+  };
+
+  it('is what goes up off dry ground while there is no rain', () => {
+    expect(wet('sand', 0)).toEqual(at('sand'));
+    expect(wet('green', 0)).toEqual(at('green'));
+  });
+
+  it('is no dust and no litter once it is wet through, but a little of the water on it, as grey as the day, and goes from the one to the other by degrees', () => {
+    const through = wet('sand', 1);
+    const wood = { crownAt: () => 30 };
+    expect(wet('green', 0, wood).litter, 'leaves, under trees').toBeGreaterThan(0.2);
+    expect(wet('green', 1, wood).litter).toBe(0);
+    expect(through.dust).toBeLessThan(0.2);
+    expect(through.colour[2]).toBeGreaterThan(through.colour[0]);
+    let was = wet('sand', 0);
+    for (let k = 1; k <= 20; k++) {
+      const now = wet('sand', k / 20);
+      expect(now.dust).toBeLessThan(was.dust);
+      expect(was.dust - now.dust).toBeLessThan(0.06);
+      was = now;
+    }
+  });
+
+  it('is nothing off water, which has its own spray', () => {
+    expect(wet('sand', 1, { levelAt: () => 22 }).dust).toBe(0);
+  });
 });

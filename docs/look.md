@@ -12,7 +12,8 @@ download.
 
 ## A frame, from first to last
 
-1. `light` is written for the hour (`day.ts`), and `Ours` (`ours.ts`) with it:
+1. The weather is looked up (`weather.ts`), `light` is written for the hour under it
+   (`day.ts`), and `Ours` (`ours.ts`) with them:
    the few numbers our own lines in the shaders are told each frame. Where the
    columns of smoke stand is told once they have been moved.
 2. The clouds are drawn into a picture of their own (`cloud-bank.ts`), each
@@ -31,7 +32,9 @@ download.
    (`heli-through.ts`) and the lamps' glare (`halos.ts`); the glow of what is too
    bright is spread (`bloom.ts`), and the film is last (`matter/film.ts`).
 5. `settled.ts` lays that over the last few frames, each place looked for where
-   it was, and the main rotor (`rotor-disc.ts`) over the result.
+   it was, and the main rotor (`rotor-disc.ts`) over the result. The rain and the
+   lightning come after even that (`falling.ts`), straight on to the screen: laid over
+   its last few frames a drop would be a smear of eight.
 
 A game that is held is drawn thirty-two times more and then no more, until
 something changes: `state().picture.still`. A picture is taken then, and is the
@@ -142,6 +145,57 @@ By night `lamps.ts` says which lamps light anything on the screen, and
 (`trees/lit.ts`). The beam under the nose is set for whatever it falls on, by how far
 off that is and how pale, and goes on to the ground beside a tree that stands higher
 than the lamp. A thing that must be found by night gives out light of its own.
+
+## The weather
+
+`weather.ts` says what there is of it at a time of the game: `WEATHERS`, the clear day
+and the two others at their height, and `SPELLS`, when each comes in a round of
+twenty-six minutes. All of it is worked out from the time and none of it from the last
+frame, and the game never reads it: it moves no level's time.
+
+**No pace may be what the weather changes, times the clock.** The clock is all the time
+there has been, so a wind that is twice as hard at ten minutes in carries a drop
+another five hundred metres in the frame it gets up. What drifts goes at one pace in
+any weather (`DECK`, and the caps on the sea), and what the wind carries goes by
+`blownBy`, all of the wind there has been summed exactly, times a number that is fixed
+for the whole of a spell (`slant`). A storm blows the smoke harder and gusts it no more
+(`Skies.blow`): a puff is where the wind of this moment would have it by now, and by
+gusts as much greater as the wind it was whipped to and fro.
+
+**A clear day pays nothing for it.** The lines for wet things, storm water, thick air
+and the cloud that closes over are `matter/weathered.ts`, and are only in a second build
+of each shader. `weather-builds.ts` compiles those once the first frame is drawn, and has
+a pass draw with them in place of the first while there is any weather. So every one of
+its lines comes to nothing as the weather does, or the change would be seen. A pass that
+is to have one says its own layout, and not `auto`. Where a machine will not have one of
+them, none of them is used and the sky is held clear: half a picture is worse than none.
+
+Rain wets by the one rule whatever is not a leaf, bark nor the helicopter: darker, for
+what drinks it, and smooth, with water lying level where it is flat and rings in that
+where the drops fall. Stones and dead wood on the ground are only darkened, as much as
+it is. What is the helicopter is told by its lacquer, which nothing else has
+(`LACQUER`), and not by where it is: a box round it had the parcel in it, whoever is
+winched up, and the pad under its tail. Nothing under the sea is wetted. What is smooth
+mirrors the sky as it is drawn and not as it is let light the shade, or a wet pad is
+paler than a dry one; and a pool seen from over it has more of it than so thin a water
+would, or by day it is a stain. Painted things keep the colour they are seen by apart
+(`sfMatte`), and are wetted there.
+
+The sun behind the cloud is mirrored in nothing: `glints` (`day.ts`) goes as the cloud
+closes, and every shine of it, on the sea, a pool and wet ground, is multiplied by that.
+Lightning is under the cloud, and glints. The light a stroke adds is added to all that the
+light is read as, the sky in the water among them (`struck`), but not to what a puff is
+coloured by as it is let go (`air`), which it would keep: `airNow` is for what is coloured
+afresh each frame.
+
+Under the cloud the lens opens by day and not by night, and the shade is a cooler grey,
+which `test/weather-light.test.ts` holds at every hour: the ground, a wood and the sky
+are told apart, and nothing goes red or violet.
+
+A drop is a streak from where it was to where it is as the eye goes, standing in the
+world and hidden by what is before it, thrown out and down under the rotor. Lightning is
+never more than three flashes in a second, which is as many as is safe for eyes that
+flashing harms, and one slow glow for a player who has asked for less motion.
 
 ## The land
 
@@ -274,7 +328,8 @@ inside a ring a test holds them to, through one list written over each frame
 by a fire. `pour.ts` is a tankful let go: ropes of water that fall, the splash where
 they come down and the steam. `dust.ts` is what the rotor raises off dry ground, of
 whatever lies there, which `underfoot.ts` reads from the ground's own picture: it
-begins out from the middle, where the pad is that the player has come down to see. The
+begins out from the middle, where the pad is that the player has come down to see. Off
+wet ground it raises a little mist and nothing else (`wetted`). The
 dust is lit as the ground there is, which `underfoot.ts` finds by looking toward the
 sun for a crown or a hill: lit as in the open, it was the brightest thing in a wood.
 `trunks.ts` is what a fire climbs. `column.ts` is the tall smoke over each fire, placed
@@ -288,9 +343,9 @@ own fire hides nothing so.
 
 `quality.ts` is the ladder a machine that cannot keep up steps down, a rung at a
 time and never back up: first the pixels the scene is drawn with, then the water's
-finest ripples, half of what grows, and last the shadows. The particles are never
+finest ripples, half of what grows, and last the shadows, and fewer of the drops at each. The particles are never
 taken, since a fire and a flare are found by them.
 
 Judge a change at a window of 1728×1000 at 1.5 pixels a point, over a wood and by
-a fire at night, which cost the most. And look at it from the chase camera, by day,
+a fire at night, which cost the most, on a clear day and in a storm (`?weather=storm`). And look at it from the chase camera, by day,
 with the sun low and by night, close to and from afar, still and moving.
