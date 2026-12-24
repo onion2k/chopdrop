@@ -8,7 +8,8 @@
  * number of frames stepped, so the same machine draws the same pixels every
  * run. The pictures are in `smoke/screens/`. They are this machine's GPU:
  * another one will draw them a little differently, so the pictures are not
- * worth arguing with from elsewhere.
+ * worth arguing with from elsewhere. The picture is made whole over some thirty frames, so each is taken once it has come to rest
+ * (`rested`), and what is held is what a player sees who keeps still.
  *
  * The pictures of the page's own things, the panel, the toasts and the touch
  * controls, are taken over one flat colour in place of the island
@@ -25,7 +26,7 @@ import { COLLECTIBLES, FIRES, LEVELS, PACKAGES } from '../src/arena';
 import { CHASE } from '../src/chase';
 import { HELICOPTER, HOVER_LIFT } from '../src/helicopter';
 import type { Gate, Ring } from '../src/mission';
-import { DELIVERIES, SLOW_CLIMB, WOOD, fingers, leverTravel, standardView, start, watch } from './game';
+import { DELIVERIES, SLOW_CLIMB, WOOD, fingers, leverTravel, rested, standardView, start, watch } from './game';
 import {
   sceneAfar,
   sceneBurnt,
@@ -430,6 +431,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true });
     await standardView(page);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('arena.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -439,6 +441,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true });
     await page.evaluate(() => window.game!.step(60));
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('chase.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -455,6 +458,7 @@ test.describe('what it looks like', () => {
       g.release();
     });
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('turning.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -475,6 +479,7 @@ test.describe('what it looks like', () => {
       g.release();
     });
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('banked.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -495,6 +500,7 @@ test.describe('what it looks like', () => {
       g.release();
     });
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('coming-down.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -517,6 +523,7 @@ test.describe('what it looks like', () => {
     );
     expect(bowed, 'trees bowed in the picture').toBeGreaterThan(20);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('downwash.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -549,6 +556,7 @@ test.describe('what it looks like', () => {
     );
     expect(bowed, 'trees bowed in the picture').toBeGreaterThan(30);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('downwash-wood.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -566,6 +574,7 @@ test.describe('what it looks like', () => {
     }, WOOD);
     expect(landed, 'set down in the clearing').toBe(true);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('clearing.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -580,6 +589,7 @@ test.describe('what it looks like', () => {
       g.step(45);
     });
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('level-loading.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -590,6 +600,7 @@ test.describe('what it looks like', () => {
     await carrying(page);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Deliver it to the hilltop pad');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('level-carrying.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -613,6 +624,7 @@ test.describe('what it looks like', () => {
     await carrying(page, 'over-the-water', 0.62);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Deliver it to the lakeside pad');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('level-over-the-water.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -623,6 +635,7 @@ test.describe('what it looks like', () => {
     await openingAhead(page, 'ring-trial', 1, 45);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Fly through ring 2 of 6');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('rings.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -633,6 +646,7 @@ test.describe('what it looks like', () => {
     await openingAhead(page, 'up-the-valley', 3, 40);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Fly through ring 4 of 9');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('rings-valley.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -643,6 +657,7 @@ test.describe('what it looks like', () => {
     await openingAhead(page, 'under-and-between', 1, 45);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Fly under the bridge');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('course-bridge.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -653,6 +668,7 @@ test.describe('what it looks like', () => {
     await openingAhead(page, 'under-and-between', 0, 35);
     await hideStats(page);
     await expect(page.locator('#hud .hint')).toBeVisible();
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('course-towers.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -662,6 +678,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true });
     await besideTower(page, 16);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('camera-drawn-in.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -671,6 +688,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true });
     await besideTower(page, 9.4);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('camera-over.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -693,6 +711,7 @@ test.describe('what it looks like', () => {
     );
     await hideStats(page);
     await expect(page.locator('#hud .hint')).toBeVisible();
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('free.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -702,6 +721,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true });
     await before(page, TRIAL, 60, 9);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('start-ring.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -711,6 +731,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true });
     await before(page, TOWERS_GATE, 100, 12);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('start-towers.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -725,6 +746,7 @@ test.describe('what it looks like', () => {
     });
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('To the start · Ring trial');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('guided.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -752,6 +774,7 @@ test.describe('what it looks like', () => {
     await before(page, openingOf('shoulder-towers'), 70, 8);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).gold).toBe(2 + 2 + 2);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('collected-towers.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -761,6 +784,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true, save: SOME });
     await before(page, openingOf('gorge-bridge'), 55, 12);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('collected-bridge.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -774,6 +798,7 @@ test.describe('what it looks like', () => {
       g.step(1);
     });
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('collected-far.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -809,6 +834,7 @@ test.describe('what it looks like', () => {
     await lookAtPackage(page, INLAND, 45, 0.85);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).crates).toBe(10);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('package-near.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -819,6 +845,7 @@ test.describe('what it looks like', () => {
     await hoverBy(page, INLAND, 40, 22);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).radar.badge).toBe('heard');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('package-chase.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -829,6 +856,7 @@ test.describe('what it looks like', () => {
     await page.evaluate(() => window.game!.step(60));
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).radar).toMatchObject({ badge: 'quiet', step: 0 });
+    await rested(page);
     await expect(page).toHaveScreenshot('radar-quiet.png', { ...TOLERANCE, clip: CORNER });
     expect(problems).toEqual([]);
   });
@@ -839,6 +867,7 @@ test.describe('what it looks like', () => {
     await hoverBy(page, INLAND, 70, 25, 22);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).radar).toMatchObject({ badge: 'heard', step: 3 });
+    await rested(page);
     await expect(page).toHaveScreenshot('radar-heard.png', { ...TOLERANCE, clip: CORNER });
     expect(problems).toEqual([]);
   });
@@ -878,6 +907,7 @@ test.describe('what it looks like', () => {
     const gate = openingOf('west-bridge');
     await before(page, { ...gate, yaw: gate.yaw + Math.PI }, 55, 10);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('structure-west-bridge.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -887,6 +917,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true });
     await before(page, openingOf('southern-towers'), 70, 8);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('structure-southern-towers.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -901,6 +932,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect([now.people, now.smoke]).toEqual([3, 3]);
     expect(now.particles.live, 'the flare is in the air').toBeGreaterThan(100);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('rescue-far.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -911,6 +943,7 @@ test.describe('what it looks like', () => {
     await overWalker(page, 10, 6, -8, 1.4);
     await settle(page, 420);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('rescue-waiting.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -926,6 +959,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect([now.rope, now.smoke, now.people, now.helicopter.landed]).toEqual([false, 3, 3, true]);
     await expect(page.locator('#hud .loader .what')).toHaveText('The walker climbs aboard');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('rescue-boarding.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -939,6 +973,7 @@ test.describe('what it looks like', () => {
     await hideStats(page);
     const now = await page.evaluate(() => window.game!.state());
     expect([now.boats, now.people]).toEqual([1, 3]);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('boat-far.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -955,6 +990,7 @@ test.describe('what it looks like', () => {
     expect([now.rope, now.smoke, now.people, now.boats]).toEqual([true, 2, 2, 1]);
     expect(now.particles.flares, 'no flare is born at the sailor').toBe(0);
     await expect(page.locator('#hud .loader .what')).toHaveText('Winching up the sailor');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('rescue-winch.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -971,6 +1007,7 @@ test.describe('what it looks like', () => {
     }, SLOW_CLIMB);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Fly the walker to the home pad');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('rescue-going.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1010,6 +1047,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect(now.ground).toEqual({ burning: 30, burnt: 0 });
     expect(now.particles.refused).toBe(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-far.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1022,6 +1060,7 @@ test.describe('what it looks like', () => {
     await sceneAfar(page, 450);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).particles.refused).toBe(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-from-afar.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1047,6 +1086,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect(thrown, 'the rotor throwing the water up').toBeGreaterThan(0);
     expect(now.particles.refused).toBe(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('spray.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1064,6 +1104,7 @@ test.describe('what it looks like', () => {
       burnt: 7,
     });
     expect(now.particles.refused).toBe(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-near.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1082,6 +1123,7 @@ test.describe('what it looks like', () => {
     expect(now.burnt.trees).toBeGreaterThan(30);
     expect(now.burnt.pool).toBeGreaterThanOrEqual(now.burnt.trees);
     expect(now.particles.refused).toBe(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-burnt.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1098,6 +1140,7 @@ test.describe('what it looks like', () => {
     expect(now.pour).toBeLessThan(0.9);
     expect(now.particles.spray, 'the spray falling').toBeGreaterThan(0);
     expect(now.particles.refused).toBe(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-pour.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1108,6 +1151,7 @@ test.describe('what it looks like', () => {
     await sceneChase(page);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).particles.refused).toBe(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-chase.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1120,6 +1164,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect(now.particles.spray, 'the spray is pouring').toBeGreaterThan(0);
     expect(now.bucket).toMatchObject({ hung: true, full: false });
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-drop.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1142,6 +1187,7 @@ test.describe('what it looks like', () => {
     expect([now.badge, now.bucket.out, now.bucket.hung, now.tank.full]).toEqual(['out', true, true, false]);
     expect(now.helicopter.overWater).toBe(true);
     await expect(page.locator('#hud .loader .what')).toHaveText('Filling the bucket');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('bucket-dipped.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1156,6 +1202,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect([now.badge, now.bucket.full, now.mission.level]).toEqual(['full', true, 'west-lake-fire']);
     await expect(page.locator('#hud .goal')).toHaveText('Fly over the flames to drop · 10 burning');
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('fire-going.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1196,6 +1243,7 @@ test.describe('what it looks like', () => {
       await start(page, { seed: 11, paused: true, save: { best: {} } });
       await badgeScene(page, state);
       await hideStats(page);
+      await rested(page);
       await expect(page).toHaveScreenshot(`bucket-${state}.png`, { ...TOLERANCE, clip: CORNER });
       expect(problems).toEqual([]);
     });
@@ -1212,6 +1260,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect(now.particles.refused).toBe(0);
     expect(now.particles.sprites).toBeGreaterThan(0);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('wind-fire.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1225,6 +1274,7 @@ test.describe('what it looks like', () => {
     const now = await page.evaluate(() => window.game!.state());
     expect(now.particles.refused).toBe(0);
     expect(now.smoke).toBe(3);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('wind-flare.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1245,6 +1295,7 @@ test.describe('what it looks like', () => {
     await hideStats(page);
     let seen = '';
     try {
+      await rested(page);
       await expect(page.locator('#view')).toHaveScreenshot('arena.png', { ...TOLERANCE, timeout: 5000 });
     } catch (e) {
       seen = String(e);
@@ -1295,6 +1346,7 @@ test.describe('the first level on a phone, upright', () => {
     await start(page, { seed: 11, paused: true, save: { best: {} } });
     await carrying(page);
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('level-phone-carrying.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1315,6 +1367,7 @@ test.describe('the first level on a phone, upright', () => {
     await before(page, TRIAL, 45);
     await hideStats(page);
     await expect(page.locator('#hud .hint')).toBeVisible();
+    await rested(page);
     await expect(page).toHaveScreenshot('free-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1325,6 +1378,7 @@ test.describe('the first level on a phone, upright', () => {
     await openingAhead(page, 'ring-trial', 1, 45);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Fly through ring 2 of 6');
+    await rested(page);
     await expect(page).toHaveScreenshot('rings-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1335,6 +1389,7 @@ test.describe('the first level on a phone, upright', () => {
     await openingAhead(page, 'under-and-between', 1, 30);
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Fly under the bridge');
+    await rested(page);
     await expect(page).toHaveScreenshot('course-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1394,6 +1449,7 @@ test.describe('the first level on a phone, upright', () => {
     await hoverBy(page, INLAND, 70, 25, 22);
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).radar).toMatchObject({ badge: 'heard', step: 3 });
+    await rested(page);
     await expect(page).toHaveScreenshot('radar-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1408,6 +1464,7 @@ test.describe('a rescue on a phone, upright', () => {
     await winching(page);
     await hideStats(page);
     await expect(page.locator('#hud .loader .what')).toHaveText('Winching up the sailor');
+    await rested(page);
     await expect(page).toHaveScreenshot('rescue-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1418,6 +1475,7 @@ test.describe('a rescue on a phone, upright', () => {
     await boarding(page);
     await hideStats(page);
     await expect(page.locator('#hud .loader .what')).toHaveText('The walker climbs aboard');
+    await rested(page);
     await expect(page).toHaveScreenshot('rescue-boarding-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1435,6 +1493,7 @@ test.describe('the bucket on a phone, upright', () => {
       await badgeScene(page, state);
       await hideStats(page);
       await expect(page.locator('#hud .bucket .key')).toBeHidden();
+      await rested(page);
       await expect(page).toHaveScreenshot(`bucket-${state}-phone.png`, { ...TOLERANCE, clip: PHONE_CORNER });
       expect(problems).toEqual([]);
     });
@@ -1453,6 +1512,7 @@ test.describe('a fire on a phone, upright', () => {
     await hideStats(page);
     await expect(page.locator('#hud .goal')).toHaveText('Fly over the flames to drop · 10 burning');
     await expect(page.locator('#hud .bucket')).toHaveAttribute('data-state', 'full');
+    await rested(page);
     await expect(page).toHaveScreenshot('fire-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1489,6 +1549,7 @@ test.describe('the light, round the clock', () => {
         g.release();
       }, hour);
       await hideStats(page);
+      await rested(page);
       await expect(page).toHaveScreenshot(`light-${name}.png`, TOLERANCE);
       expect(problems).toEqual([]);
     });
@@ -1505,6 +1566,7 @@ test.describe('the light, round the clock', () => {
       g.step(90);
     });
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('night-pad.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1515,6 +1577,7 @@ test.describe('the light, round the clock', () => {
     await openingAhead(page, 'ring-trial', 1, 45);
     await atHour(page, 23.5);
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('night-rings.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1531,6 +1594,7 @@ test.describe('the light, round the clock', () => {
       g.step(60);
     }, opening);
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('night-towers.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1550,6 +1614,7 @@ test.describe('the light, round the clock', () => {
     );
     await settle(page, 200);
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('night-fire.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1567,6 +1632,7 @@ test.describe('the light, round the clock', () => {
     });
     await settle(page, 200);
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('night-flare.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1577,6 +1643,7 @@ test.describe('the light, round the clock', () => {
     await page.evaluate(() => window.game!.hour(0.5));
     await lookAtPackage(page, INLAND, 45, 0.85);
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('night-package.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1593,6 +1660,7 @@ test.describe('the light, round the clock', () => {
       g.step(120);
     });
     await hideStats(page);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('light-low-sun.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1652,6 +1720,7 @@ test.describe('the light, round the clock', () => {
         [hour, x, y, up, yaw] as const,
       );
       await hideStats(page);
+      await rested(page);
       await expect(page.locator('#view')).toHaveScreenshot(`${name}.png`, TOLERANCE);
       expect(problems).toEqual([]);
     });
@@ -1670,6 +1739,7 @@ test.describe('the light, round the clock', () => {
     });
     await hideStats(page);
     expect((await page.evaluate(() => window.game!.state())).water.rings).toBeGreaterThan(3);
+    await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('water-rings.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1694,6 +1764,7 @@ test.describe('the light, round the clock', () => {
         [x, y, azimuth, polar, radius] as const,
       );
       await hideStats(page);
+      await rested(page);
       await expect(page.locator('#view')).toHaveScreenshot(`${name}.png`, TOLERANCE);
       expect(problems).toEqual([]);
     });
@@ -1704,8 +1775,10 @@ test.describe('the light, round the clock', () => {
     await expect.poll(() => page.evaluate(() => window.game?.ready ?? false), { timeout: 60_000 }).toBe(true);
     await standardView(page);
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('rung-least.png', TOLERANCE);
     await atHour(page, 23.5);
+    await rested(page);
     await expect(page).toHaveScreenshot('rung-least-night.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
@@ -1726,6 +1799,7 @@ test.describe('the night on a phone, upright', () => {
       g.step(90);
     });
     await hideStats(page);
+    await rested(page);
     await expect(page).toHaveScreenshot('night-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });

@@ -10,7 +10,7 @@ import {
   type Ground,
 } from '../src/helicopter';
 import { placeFrame } from '../src/matrix';
-import { helicopterDark } from '../src/meshes';
+import { skids } from '../src/heli-mesh';
 import { RING, type Ring } from '../src/mission';
 import { seeded } from '../src/random';
 import { Solids, type Block } from '../src/solids';
@@ -897,7 +897,7 @@ describe('turning and tilting', () => {
 });
 
 describe('tilted near the ground', () => {
-  const metal = helicopterDark();
+  const metal = skids();
   const frame = new Float32Array(16);
   /** How far the lowest of its skids, as they are drawn, is over ground at `ground`: under nothing, it is in it. */
   const clearance = (h: Helicopter, ground = 0) => {

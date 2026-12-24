@@ -177,8 +177,13 @@ export interface GameState {
    * handed to the renderer, the helicopter's beam, the lamps, the fires' and the flares', none by day.
    */
   light: { hour: number; dark: number; lights: number };
-  /** How the picture is drawn: which rung of the quality ladder it is on, 0 the whole of it, and how many pixels across and down. */
-  picture: { rung: number; width: number; height: number };
+  /**
+   * How the picture is drawn: which rung of the quality ladder it is on, 0 the whole of it; how many pixels across and down it is shown with, and how
+   * many are drawn each way for one of those; and whether it is `still`, at rest after so many frames with nothing changed, when it is
+   * the same to the pixel however it was come to, and changes no more until something does. And what of the renderer was to be changed on its way
+   * to the card, and never came by the name it was looked for by: nothing, or something of it has been renamed.
+   */
+  picture: { rung: number; width: number; height: number; share: number; still: boolean; unmet: string[] };
 }
 
 /** A landing pad: where, the height of its top, its radius and which way its H faces. */
@@ -308,6 +313,8 @@ export interface GameApi {
   events(): string[];
   /** Flying free from home again: landed on the home pad, anything going abandoned (told), nothing guided. */
   home(): void;
+  /** The picture begun afresh, with nothing in the game changed, to come to rest again (`state().picture.still`): what `rested` in `smoke/game.ts` asks for twice. */
+  afresh(): void;
   /**
    * The helicopter put at the start of the level named `id`, with nothing begun and anything going abandoned (told): for
    * a delivery landed on its pickup pad, which then loads and begins as it is stepped; for a ring or an opening hovering
@@ -381,8 +388,10 @@ export interface DebugHost {
   /** The light put at an hour, and as it was last drawn. */
   setHour(hour: number): void;
   light(): GameState['light'];
-  /** The rung of the quality ladder the picture is on, and its size. */
+  /** The rung of the quality ladder the picture is on, its size, and whether it is at rest. */
   picture(): GameState['picture'];
+  /** The picture begun afresh: what is drawn next is not what was drawn last moved a little. */
+  cut(): void;
   /** What is on the screen. */
   screen(): GameState['screen'];
   /** The toast's words while it is shown, a level's or a structure's, or null. */
@@ -600,6 +609,7 @@ export function createApi(host: DebugHost): GameApi {
 
     events: () => host.events(),
     home: () => host.home(),
+    afresh: () => host.cut(),
     play: (id) => host.play(id),
     begin: (id) => game.begin(id),
     abandon: () => game.abandon(),
@@ -618,9 +628,16 @@ export function createApi(host: DebugHost): GameApi {
     teleport(x, y, height, yaw = helicopter.yaw) {
       helicopter.placeAbove(x, y, height, yaw);
       if (rig.mode === 'chase') rig.snap(helicopter);
+      host.cut();
     },
-    look: (x, y, view) => rig.park(x, y, view),
-    chase: () => rig.snap(helicopter),
+    look: (x, y, view) => {
+      rig.park(x, y, view);
+      host.cut();
+    },
+    chase: () => {
+      rig.snap(helicopter);
+      host.cut();
+    },
     measureFrame: (warm) => host.measureFrame(warm),
   };
 }

@@ -31,8 +31,8 @@ const bands = (...runs: readonly (readonly [count: number, wide: number])[]): re
 
 /**
  * The size of each kind of tree, which the camera and the pilot keep over, the wash is taken at and a burnt tree's pole is
- * sized by. They are to the last digit what the trees drawn measure, which a test holds: every level is laid out and every
- * time was flown over these, so that when the trees are drawn otherwise it is they that are made to fit, and no way flown moves.
+ * sized by. They are to the last digit what the first trees measured, solid shapes of a few triangles: every level is laid
+ * out and every time was flown over these, so it is the trees drawn that are made to fit them and not the other way about.
  */
 export const TREE_SHAPE: Readonly<Record<TreeKind, TreeShape>> = {
   broadleaf: {

@@ -133,6 +133,92 @@ describe('the rivers’ sheet', () => {
       }
   });
 
+  it('ends inside the hill where a pool stands over lower ground, further in than the swell can carry it, or it comes out through the wall in torn triangles', () => {
+    // a rim is a corner at the pool's level that is under land. The swell carries water sideways as far as it lifts it, which on a wall is up or down it by
+    // several times that, so a hand's breadth behind the face of one is not behind it
+    const levels = [
+      ...lakes.map((l) => l.level),
+      ...runs.flat().flatMap((p, k, all) => (k > 0 && all[k - 1].z === p.z ? [p.z] : [])),
+    ];
+    const pools = new Set(levels.map((z) => Math.fround(z)));
+    const fine = 6;
+    let [walls, out] = [0, 0];
+    for (const sq of squares) {
+      const corners = cornersOf(sq);
+      if (corners.some((v) => drawn.get(v)! > heights[v])) continue;
+      // but beside water that falls, whose own edge it is
+      if (
+        corners.some(
+          (v) =>
+            drawn.get(v)! < heights[v] - 1 &&
+            [v - 1, v + 1, v - cols, v + cols].some((u) => drawn.get(u)! > heights[u]),
+        )
+      )
+        continue;
+      const rim = Math.max(...corners.filter((v) => pools.has(drawn.get(v)!)).map((v) => drawn.get(v)!));
+      const foot = Math.min(...corners.map((v) => heights[v]));
+      if (!(rim - foot > 2)) continue;
+      walls++;
+      const steep = (rim - foot) / cell;
+      for (let j = 0; j < fine; j++)
+        for (let i = 0; i < fine; i++) {
+          const [x, y] = [
+            originX + ((sq % n) + (i + 0.5) / fine) * cell,
+            originY + (Math.floor(sq / n) + (j + 0.5) / fine) * cell,
+          ];
+          const ground = terrain.heightAt(x, y);
+          // but for the very top of it, where the water is
+          if (rim - ground > 1.2 && ground - heightAt(x, y) < lift * (1 + steep)) out++;
+        }
+    }
+    expect(walls).toBeGreaterThan(5);
+    expect(out).toBe(0);
+  });
+
+  it('faces up all round the rim of a pool, since what is told by the way it faces is that it falls, and the rim is ruled round in white', () => {
+    const levels = new Set(
+      [
+        ...lakes.map((l) => l.level),
+        ...runs.flat().flatMap((p, k, all) => (k > 0 && all[k - 1].z === p.z ? [p.z] : [])),
+      ].map((z) => Math.fround(z)),
+    );
+    let rims = 0;
+    for (let k = 0; k < positions.length / 3; k++) {
+      const v = cornerOf(k);
+      const z = positions[3 * k + 2];
+      const round = [-1, 0, 1].flatMap((j) => [-1, 0, 1].map((i) => v + j * cols + i));
+      // at the level of still water and under land, with lower ground beside it and no water going down there
+      if (!levels.has(z) || z > heights[v] || !round.some((u) => heights[u] < z - 3 && drawn.get(u)! < z - 3)) continue;
+      if (round.some((u) => drawn.get(u)! < z - 0.3 && drawn.get(u)! > heights[u])) continue;
+      rims++;
+      expect(sheet.normals[3 * k + 2], `${positions[3 * k]}, ${positions[3 * k + 1]}`).toBeGreaterThan(0.99);
+    }
+    expect(rims).toBeGreaterThan(3);
+  });
+
+  it('is let down no further beside a fall than the water that goes down there, or the fall is pinched in the middle where its edge runs uphill', () => {
+    const pools = new Set(
+      runs.flat().flatMap((p, k, all) => (k > 0 && all[k - 1].z === p.z ? [Math.fround(p.z)] : [])),
+    );
+    let beside = 0;
+    for (const [v, z] of drawn) {
+      const round = [-1, 0, 1].flatMap((j) => [-1, 0, 1].map((i) => v + j * cols + i));
+      if (z > heights[v] || !round.some((u) => pools.has(drawn.get(u)!) && drawn.get(u)! - heights[v] > 2)) continue;
+      const falling = [v - 1, v + 1, v - cols, v + cols].filter(
+        (u) => drawn.get(u)! > heights[u] && !pools.has(drawn.get(u)!),
+      );
+      if (!falling.length) continue;
+      beside++;
+      const lowest = Math.min(...falling.map((u) => drawn.get(u)!));
+      // or than the river has it there, where that is lower
+      const [x, y] = [originX + (v % cols) * cell, originY + Math.floor(v / cols) * cell];
+      const off = (p: { x: number; y: number }) => Math.hypot(p.x - x, p.y - y);
+      const level = points.reduce((a, b) => (off(b) < off(a) ? b : a)).z;
+      expect(z, `${x}, ${y}`).toBeGreaterThanOrEqual(Math.min(lowest, level, heights[v] - 2 * lift) - 0.1);
+    }
+    expect(beside).toBeGreaterThan(0);
+  });
+
   it('has its edge under land, by more than the swell lifts it, or at a lake or the sea that takes it on', () => {
     let [edges, seen] = [0, 0];
     for (const sq of squares) {

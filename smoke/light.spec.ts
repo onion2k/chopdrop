@@ -4,9 +4,10 @@
  * hour is held in `test/day.test.ts` and which lamps shine in `test/lamps.test.ts`; how it all looks is `look.spec.ts`'s.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { PNG } from 'pngjs';
 import { DAY } from '../src/day';
-import { RUNGS, pixelsFor } from '../src/quality';
-import { start, watch } from './game';
+import { RUNGS, pixelsFor, shareFor } from '../src/quality';
+import { rested, start, watch } from './game';
 
 test('opens in the morning with no lamp lit, and the hour goes on with the game and stops with it', async ({
   page,
@@ -60,8 +61,8 @@ test('goes on lighting the island through days on end: the sky is baked again an
 }) => {
   const problems = watch(page);
   await start(page, { seed: 11, paused: true });
-  // three days of it, an hour's tenth at a time, which is a bake a step: the browser compiles the bake again once it has run a
-  // few hundred times, and what it made of the renderer's own code threw at every one after, and the sky's light went out
+  // three days of it, an hour's tenth at a time, which is a bake a step: the renderer's own bake threw at every one after the first few
+  // hundred, once the browser had compiled it again, and the sky's light went out; ours is another, and is held to the same
   await page.evaluate(async () => {
     const g = window.game!;
     for (let k = 0; k < 720; k++) {
@@ -114,37 +115,52 @@ async function drawnWith(page: Page): Promise<() => Promise<string[]>> {
     });
 }
 
-/** What each rung draws with, from its pipelines' names: whether its edges are smoothed and how, and whether it has lamps, shadows and its water. */
+/** What each rung draws with, from its pipelines' names: that its edges are smoothed over several frames, as they are on every one, and in no other way, and whether it has lamps, shadows and its water. */
 const DRAWN = [
-  { msaa: true, fxaa: false, lamps: true, shadows: true, water: true },
-  { msaa: false, fxaa: true, lamps: true, shadows: true, water: true },
-  { msaa: false, fxaa: true, lamps: false, shadows: true, water: true },
-  { msaa: false, fxaa: false, lamps: false, shadows: false, water: true },
+  { settled: true, otherwise: false, lamps: true, shadows: true, water: true },
+  { settled: true, otherwise: false, lamps: true, shadows: true, water: true },
+  { settled: true, otherwise: false, lamps: false, shadows: true, water: true },
+  { settled: true, otherwise: false, lamps: false, shadows: false, water: true },
 ];
 const readDrawn = (lines: string[]) => ({
-  msaa: lines.some((l) => l.endsWith('-x4')),
-  fxaa: lines.some((l) => l.includes('fxaa')),
+  settled: lines.some((l) => l.startsWith('settled ')),
+  otherwise: lines.some((l) => l.endsWith('-x4') || l.includes('fxaa')),
   lamps: lines.some((l) => l.includes('points')),
-  shadows: lines.some((l) => l.includes('shadow depth')) && lines.some((l) => l.includes('shadowed')),
+  // the helicopter's own shadow is there on every rung, since it is landed by, and is drawn as those are
+  shadows: lines.some((l) => l.includes('shadow depth')) && lines.some((l) => /\bshadowed/.test(l)),
   water: lines.some((l) => l === 'game clear' || l === 'game clear unshadowed'),
 });
 
-test('compiles the shaders of the one look it has, and none of the toon one’s', async ({ page }) => {
+test('compiles the shaders of the looks a rung has and of no other, and before the first frame only the first rung’s', async ({
+  page,
+}) => {
   const problems = watch(page);
   await page.addInitScript(() => {
-    const told: string[] = [];
-    (window as unknown as { compiled: string[] }).compiled = told;
+    const compiled: { label: string; at: number }[] = ((
+      window as unknown as { compiled: { label: string; at: number }[] }
+    ).compiled = []);
     // eslint-disable-next-line @typescript-eslint/unbound-method
-    const compile = GPUDevice.prototype.createRenderPipelineAsync;
+    const real = GPUDevice.prototype.createRenderPipelineAsync;
     GPUDevice.prototype.createRenderPipelineAsync = function (described) {
-      told.push(described.label ?? '');
-      return compile.call(this, described);
+      compiled.push({ label: described.label ?? '', at: performance.now() });
+      return real.call(this, described);
     };
   });
   await start(page, { seed: 11, paused: true });
-  const compiled = await page.evaluate(() => (window as unknown as { compiled: string[] }).compiled);
-  expect(compiled.filter((l) => l.startsWith('game scene')).length).toBeGreaterThan(20);
-  expect(compiled.filter((l) => l.includes('toon'))).toEqual([]);
+  const { compiled, boot } = await page.evaluate(() => ({
+    compiled: (window as unknown as { compiled: { label: string; at: number }[] }).compiled,
+    boot: window.game!.bootMs,
+  }));
+  const looks = (when: (at: number) => boolean) => [
+    ...new Set(
+      compiled
+        .filter(({ label, at }) => label.startsWith('game scene') && when(at))
+        .map(({ label }) => label.split(' ')[2].split('-').slice(0, 3).join('-')),
+    ),
+  ];
+  expect(looks((at) => at < boot)).toEqual(['culled-points-shadowed']);
+  expect(looks((at) => at >= boot).sort()).toEqual(['culled-sun-flat', 'culled-sun-shadowed']);
+  expect(compiled.filter(({ label }) => label.includes('toon'))).toEqual([]);
   expect(problems).toEqual([]);
 });
 
@@ -154,9 +170,9 @@ test('has the sky’s light on everything from the first frame a player sees', a
   await start(page, { seed: 11, paused: true });
   const lines = await drawn();
   // until it is baked whatever is in the shade is black, and on a first visit that was most of a second of it
-  expect(lines).toContain('begun env bake');
+  expect(lines).toContain('begun sky baked');
   expect(lines).toContain('begun game frame');
-  expect(lines.indexOf('begun env bake')).toBeLessThan(lines.indexOf('begun game frame'));
+  expect(lines.indexOf('begun sky baked')).toBeLessThan(lines.indexOf('begun game frame'));
   expect(problems).toEqual([]);
 });
 
@@ -185,6 +201,37 @@ test('has its water from the first frame a player sees, its shaders asked for be
   expect(problems).toEqual([]);
 });
 
+test('mirrors in a lake what stands beyond it, and not the helicopter hung over it on the near side', async ({
+  page,
+}) => {
+  const problems = watch(page);
+  await start(page, { seed: 11, paused: true });
+  await page.evaluate(() => {
+    const g = window.game!;
+    g.hour(11);
+    // low over the west lake, with the far bank and its wood ahead, whose light is what the water sends back
+    g.teleport(-224, -197, 16, 0.6);
+    g.chase();
+    g.fly(0, 0, 0);
+    g.step(150);
+  });
+  await rested(page);
+  const { data, width } = PNG.sync.read(await page.screenshot());
+  // the water to either side of the tail and under the skids, where the wood is mirrored green, and the red of the hull hung in blocks
+  let red = 0;
+  let water = 0;
+  for (let y = 560; y < 660; y++)
+    for (let x = 500; x < 780; x++) {
+      if (Math.abs(x - width / 2) < 14) continue;
+      const [r, g] = data.subarray((y * width + x) * 4);
+      water++;
+      if (r > g) red++;
+    }
+  console.log(`red in the lake: ${red} of ${water}`);
+  expect(red / water).toBeLessThan(0.002);
+  expect(problems).toEqual([]);
+});
+
 for (const [k, rung] of RUNGS.entries())
   test(`is drawn on rung ${k} of the quality ladder, by day and by night, with nothing wrong`, async ({ page }) => {
     const problems = watch(page);
@@ -206,7 +253,7 @@ for (const [k, rung] of RUNGS.entries())
       return { picture: s.picture, ripples: s.water.ripples, view: { width, height } };
     });
     const pixels = pixelsFor(rung, 1);
-    expect(picture).toEqual({ rung: k, width: 1280 * pixels, height: 800 * pixels });
+    expect(picture).toMatchObject({ rung: k, width: 1280 * pixels, height: 800 * pixels, share: shareFor(rung, 1) });
     expect(view).toEqual({ width: 1280 * pixels, height: 800 * pixels });
     expect(ripples, 'the finest ripples, which go with the pixels').toBe(rung.ripples);
     expect(problems).toEqual([]);
@@ -232,7 +279,7 @@ test('steps its picture down by itself on a machine that cannot keep up, all the
   expect((await at()).rung).toBe(0);
   await expect.poll(async () => (await at()).rung, { timeout: 40_000 }).toBe(RUNGS.length - 1);
   const { pixels } = RUNGS[RUNGS.length - 1];
-  expect(await at()).toEqual({ rung: RUNGS.length - 1, width: 1280 * pixels, height: 800 * pixels });
+  expect(await at()).toMatchObject({ rung: RUNGS.length - 1, width: 1280 * pixels, height: 800 * pixels });
   await drawn();
   await page.waitForTimeout(500);
   expect(readDrawn(await drawn())).toEqual(DRAWN[RUNGS.length - 1]);

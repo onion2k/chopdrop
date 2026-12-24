@@ -28,6 +28,8 @@ import {
   scoop,
   settle,
   smokePixels,
+  CLEAR_SKY,
+  WEST_SKY,
 } from './fire';
 
 const state = (page: Page) => page.evaluate(() => window.game!.state());
@@ -235,7 +237,9 @@ test('the bucket out, filled and taken to the west fire begins its level on arri
   // a patch burning and the same patch out are drawn the same, and a patch that caught on the way would add its trees
   expect(after.burnt).toBeGreaterThanOrEqual(trees.burnt);
   expect(done.burnt).toEqual({ trees: after.burnt, pool: after.pool });
-  expect(done.ground.burnt).toBe(done.fires[0].patches.filter((p) => p === 2).length);
+  // the ground goes from alight to black in a little over two seconds, and the fire is lit again after three
+  await settle(page, 150);
+  expect((await state(page)).ground.burnt).toBe(done.fires[0].patches.filter((p) => p === 2).length);
   expect(done.particles.refused).toBe(0);
   expect(await page.evaluate(() => window.game!.invariants())).toEqual([]);
   // lit again at its start once it has been left: the trees on the patches that are not lit are whole again
@@ -281,7 +285,8 @@ test('then the autopilot puts it out: the toast "Fire out!", the time on the pan
   await expect(page.locator('#hud .toast .t')).toHaveText(/^\d:\d\d · ★ New best$/);
   expect(done.toast).toMatch(/^Fire out! \d:\d\d ★ New best$/);
   expect(done.fires[0].burning).toBe(0);
-  expect(done.ground.burning).toBe(20);
+  await settle(page, 150);
+  expect((await state(page)).ground.burning).toBe(20);
   // the time on the panel
   await page.keyboard.press('Escape');
   const row = page.locator('#panel .row.fire').first();
@@ -388,15 +393,11 @@ test('hovering 3 m over the west lake throws the rotor’s spray up, and over th
 });
 
 /**
- * How many pixels of smoke are in the upper picture from 450 m: measured on the game before the column was drawn (at
- * b62c135, the same scene, hud hidden) it was `BEFORE`. The renderer's haze takes whatever is drawn over the sky to the
- * colour of the sky, by the depth behind it, so the west fire's column, which stands against sky from here, hardly shows,
- * while the south fire's, against its wood at the picture's right, is plain: what is counted is both.
+ * The west fire is looked for from across the island by its smoke against the sky, and that is what is held: a column that was hazed as the sky
+ * behind it is, or drawn as pale as a cloud, would be drawn and not seen. The same sky with nothing burning under it is counted too, and
+ * must have none, or it is the clouds that are being counted.
  */
-const BEFORE = { pixels: 10179 };
-const SKY = { x0: 0, x1: 1280, y0: 0, y1: 320 };
-
-test('450 m from the west fire the column of smoke is plainly in the picture, over the horizon', async ({ page }) => {
+test('450 m from the west fire its column stands plain against the sky, over the horizon', async ({ page }) => {
   test.setTimeout(120_000);
   const problems = watch(page);
   await start(page, { seed: 11, paused: true, save: { best: {} } });
@@ -408,37 +409,11 @@ test('450 m from the west fire the column of smoke is plainly in the picture, ov
   expect(column % 3, 'the same puffs for each of three fires').toBe(0);
   expect(column, 'sprites drawn').toBeGreaterThan(0);
   const picture = await page.screenshot();
-  const smoke = await smokePixels(page, picture, SKY);
-  console.log(`smoke pixels in the upper picture from 450 m: ${smoke} (before the column: ${BEFORE.pixels})`);
-  // 36,376 when this was written: three and a half times what there was, and held at twice
-  expect(smoke, 'smoke in the upper picture').toBeGreaterThan(2 * BEFORE.pixels);
-  expect(problems).toEqual([]);
-});
-
-/**
- * The west fire's column where it stands against open sky from 450 m: the patch of sky over the fire, above the
- * horizon. The renderer's haze took a particle or a sprite by what lay behind it, the far end of the haze over open
- * sky, and left the column there all but lost (`BEHIND` smoke pixels, measured on a1189c2); hazed by its own distance
- * it stands plain, which is what a player looks for from across the island.
- */
-const WEST_SKY = { x0: 520, x1: 760, y0: 0, y1: 170 };
-const BEHIND = { pixels: 2 };
-
-test('450 m from the west fire its column stands plain against the sky, hazed by its own distance', async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  const problems = watch(page);
-  await start(page, { seed: 11, paused: true, save: { best: {} } });
-  await sceneAfar(page, 450);
-  for (const id of ['#stats', '#hud'])
-    await page.locator(id).evaluate((el: HTMLElement) => (el.style.display = 'none'));
-  const smoke = await smokePixels(page, await page.screenshot(), WEST_SKY);
-  console.log(
-    `smoke pixels in the sky over the west fire from 450 m: ${smoke} (hazed by what is behind: ${BEHIND.pixels})`,
-  );
-  // 13,861 when this was written, against the 2 there were: held at under half of it, and a thousand times the before
-  expect(smoke, 'the west column against the sky').toBeGreaterThan(Math.max(6000, 1000 * BEHIND.pixels));
+  const [smoke, none] = [await smokePixels(page, picture, WEST_SKY), await smokePixels(page, picture, CLEAR_SKY)];
+  const whole = (WEST_SKY.x1 - WEST_SKY.x0) * (WEST_SKY.y1 - WEST_SKY.y0);
+  console.log(`smoke against the sky from 450 m: ${smoke} pixels of ${whole}, and ${none} where nothing burns`);
+  expect(smoke / whole, 'the west column against the sky').toBeGreaterThan(0.2);
+  expect(none, 'smoke where nothing burns').toBeLessThan(smoke / 20);
   expect(problems).toEqual([]);
 });
 

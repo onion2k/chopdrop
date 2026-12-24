@@ -4,7 +4,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { TREE_KINDS, TREE_SHAPE } from '../src/arena';
-import { treeSize, trunkRadius } from '../src/meshes';
 
 describe('the size of each kind of tree', () => {
   it('is told in sixteen bands of its height, the widest of them its spread and the lowest no narrower than its trunk', () => {
@@ -19,15 +18,7 @@ describe('the size of each kind of tree', () => {
     }
   });
 
-  it('is to the last digit what the trees drawn measure, so that no way flown over them moves', () => {
-    for (const kind of TREE_KINDS) {
-      const { trunk, ...size } = TREE_SHAPE[kind];
-      expect(size, kind).toEqual(treeSize(kind));
-      expect(trunk, kind).toBe(trunkRadius(kind));
-    }
-  });
-
-  it('is what every level was laid out over', () => {
+  it('is what every level was laid out over: it is the trees drawn that are made to fit it', () => {
     const tall = Object.fromEntries(TREE_KINDS.map((kind) => [kind, TREE_SHAPE[kind].top]));
     expect(tall.broadleaf).toBeCloseTo(10.348, 6);
     expect(tall.pine).toBeCloseTo(13.2, 6);

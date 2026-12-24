@@ -11,45 +11,87 @@
  * gives the same picture, and `draw` only shows where things have got to.
  * There is no game logic here.
  */
+import { View } from './view';
+import { Bloom } from './bloom';
+import { within } from './within';
+import { DETAILS, Details } from './detail';
+import { standAside, workedAside } from './aside';
+import { cardImages } from './card-images';
+import { hullLayers } from './heli-paint';
+import { makeReliefs } from './reliefs';
+import { matter } from './matter';
+import { openDevice } from './open-device';
+import { HeliCast } from './heli-cast';
+import { Ours } from './ours';
+import { Splices } from './splices';
+import { CloudBank } from './cloud-bank';
+import { Cover, coverBuilds } from './cover';
+import { keptBare } from './cover-kept';
+import { CoverLand, asDrawn } from './cover-land';
+import { Settled, footAt, sumOf } from './settled';
+import { RotorDisc } from './rotor-disc';
 import { createContext } from 'artshape-render/gpu/context';
-import { bakeEnvironment, envPipelinesReady } from 'artshape-render/render/env';
 import { noFog, type Fog } from 'artshape-render/game/fog';
 import { LightPool } from 'artshape-render/game/lights';
 import { GameRenderer, type Look, type Post } from 'artshape-render/game/renderer';
 import type { Sky } from 'artshape-render/game/sky';
 import { CHASE, ChaseCamera, fovFor } from './chase';
-import { COLLECTIBLES, FIRES, LEVELS, PACKAGES } from './arena';
+import {
+  COLLECTIBLES,
+  FIRES,
+  LEVELS,
+  PACKAGES,
+  RESCUE_SPOTS,
+  STRUCTURES,
+  TREE_KINDS,
+  TREE_SHAPE,
+  theIsland,
+} from './arena';
+import { watersOf } from './water';
 import { Autopilot } from './autopilot';
 import { stepsIn } from './clock';
-import { DAY, EXPOSURE, HAZE_AMBIENT, hourAt, lightAt, makeLight } from './day';
+import { DAY, EXPOSURE, SOIL, hourAt, lightAt, makeLight } from './day';
 import { CLEAR, PLAIN, SHORE, shoreField } from './clear-water';
 import { createApi, levelRows } from './debug';
 import { bucketInWater } from './bucket';
 import { Column } from './column';
+import { SHAFT, shaft } from './props/shaft';
+import { washStrength } from './downwash';
 import { MM_PER_UNIT, PARTICLES, Effects, particleWindAt, rescuePeople, waitingFlares, type Air } from './effects';
-import { steadyFoam } from './far-foam';
+import { PATCH } from './fire';
 import { frameCost } from './frame-cost';
 import { Game } from './game';
-import { keepGroundPicture } from './ground-fade';
 import { groundMap, toImages } from './ground-map';
 import { HELICOPTER } from './helicopter';
+import { FallMist } from './falls';
+import { HELICOPTER_GROUPS, TOLD, TOLD_UNDER, tellOfHelicopter } from './heli-draw';
+import { BENEATH, HeliGround } from './heli-ground';
+import { Halos } from './halos';
+import { HeliThrough } from './heli-through';
+import { LaidPass } from './props/laid-pass';
 import { Hud } from './hud';
 import { Input } from './input';
-import { FLOODS, Lamps, lampsOn, type Craft, type Seen } from './lamps';
-import { withoutToon } from './one-look';
+import { FLOODS, LAMPS, Lamps, lampsOn, lit, type Craft, type Seen } from './lamps';
+import { onlyLooksOf } from './one-look';
 import { Panel } from './panel';
 import { Progress, browserStore } from './progress';
 import type { Wind } from './wind';
-import { Governor, pixelsFor } from './quality';
+import { Governor, pixelsFor, RUNGS, shareFor } from './quality';
 import { seeded } from './random';
 import { Ripples, type Stirred } from './ripples';
-import { Scene, firstGround, firstWater, type Drawn } from './scene';
+import { startFlags } from './props/course';
+import { Scene, firstOfEach, type Drawn } from './scene';
+import { SkyBake } from './sky-bake';
 import { SkyLight } from './sky-light';
-import { steadyDevice } from './steady-device';
+import { SoftEdge } from './soft-edge';
+import { trunksOf } from './trunks';
+import { crownsOver, hasBurnt, underfoot } from './underfoot';
 import { TouchView } from './touch-view';
 
 /** The most of what the game has told that the page keeps for the test API to read. */
 const EVENTS_KEPT = 500;
+/** The longest between two frames, in seconds of the game, that what moves by itself is followed over from the one to the other. */
+const FOLLOWED = 0.1;
 /** Room for every lamp, fire and flare there is and the helicopter's beam: the renderer is made before they are counted, so this is a little over. */
 const LIGHT_CAPACITY = 48,
   EFFECT_CAPACITY = 16;
@@ -77,42 +119,42 @@ const LOOK: Partial<Look> = {
   // how far a lamp carries: down to half at this many metres
   falloffHalf: FLOODS.half,
   clear: WATER,
-  // four samples a pixel once the frame loop is running, and not before: see `ready`
+  // one sample a pixel, its place moved a little each frame: the edges are smoothed over several (`settled.ts`)
   antialias: 'none',
 };
-/** The sky: from the colour at the level to the colour overhead, and under the level the level's own, so the haze meets it. */
-const SKY: Sky = { zenith: light.zenith, horizon: light.horizon, height: 0.5, below: light.horizon };
+/** The sky, for the renderer to know that there is one: all that is in it is read by its shader from the hour's own numbers (`matter/sky.ts`). */
+const SKY: Sky = { zenith: light.zenith, horizon: light.horizon };
 
 /**
- * How the frame is brought to the screen: the soft shoulder, which shows a colour as it is until it nears white and
- * then eases it over keeping its hue, no grain, a little vignette, and the eight-bit steps of a dusk sky dithered away. The
- * bloom is the hour's.
+ * How the frame is brought to the screen: the soft shoulder, which is where the film is laid on (`matter/film.ts`), a little vignette, and the eight-bit steps of a dusk sky
+ * dithered away. No grain: it would go by how many frames had been drawn, and a picture of the game wants to be the same picture. The bloom is the hour's.
  */
-const POST: Partial<Post> = { tone: 'soft', vignette: 0.14, grain: 0, dither: 1 };
+const POST: Partial<Post> = { tone: 'soft', vignette: 0.1, grain: 0, dither: 1 };
+
+/** The haze: how far it reaches, which is as far as is seen. How thick it lies is the hour's, and its colour the sky's own that way (`matter/air.ts`). */
+const HAZE: Partial<Fog> = { base: 0, reach: CHASE.far, cones: 0 };
 
 /**
- * The haze: a mist that lies low and thickens toward the horizon, in the colour of the sky there, so the far coast
- * and the sea fade into it, the sky pales to the horizon, and the sea's cut edge at `CHASE.far` is gone (which also wants
- * the sea to mirror the sky that is over it, and not the one the renderer bakes: see `mirror` in `day.ts`). It is lit by the sun as air is, so `day.ts` works its colour out from the horizon's at every hour, and says how thick it lies.
+ * What is painted beside the page while it boots (`aside.ts`), each a third of a second and more of work that wants nothing but the island, which is
+ * built from its recipe again there: that is sooner done than sent.
  */
-const HAZE: Partial<Fog> = {
-  base: 0,
-  colour: light.haze.colour,
-  ambient: HAZE_AMBIENT,
-  anisotropy: 0,
-  reach: CHASE.far,
-  steps: 16,
-  cones: 0,
+const PAINTED = {
+  /** The land's pictures and what they were painted from. */
+  ground: async () => {
+    const island = theIsland();
+    const ground = groundMap(island, watersOf(island), {
+      // a palm's is all gaps, and what grows under it is grass
+      crowns: TREE_KINDS.map((kind) => TREE_SHAPE[kind].radius * (kind === 'palm' ? 0.5 : 1)),
+      // whoever put the towers up has been all round their feet
+      trodden: STRUCTURES.filter((b) => b.kind === 'tower').map(({ x, y }) => ({ x, y, reach: 7.5 })),
+      // a hidden package is found by its blue against the grass
+      grazed: PACKAGES.map(({ x, y }) => ({ x, y, reach: 18 })),
+    });
+    return { ground, pictures: await toImages(ground) };
+  },
+  /** The leaves' cards, and what is raised on the surface of things made. */
+  things: async () => ({ cards: await cardImages(), reliefs: [...makeReliefs(), ...hullLayers()] }),
 };
-
-/** How big the sky's light is baked: 64 across and five blurs of it, which takes the GPU 3.6 ms, and is not told from twice the size, on the land or in the water. */
-const SKY_BAKE = { size: 64, mips: 5 };
-
-const canvas = document.getElementById('view') as HTMLCanvasElement;
-const boot = document.getElementById('boot')!;
-const bootMsg = document.getElementById('bootMsg')!;
-const stats = document.getElementById('stats')!;
-const help = document.getElementById('help')!;
 
 /** A frame to the browser, so what the page has just said is on the screen before the thread is busy; a hidden page gets no frames, so it waits no longer than a moment for one. */
 function nextFrame(): Promise<void> {
@@ -122,19 +164,56 @@ function nextFrame(): Promise<void> {
   });
 }
 
-main().catch((err: unknown) => {
-  bootMsg.textContent = err instanceof Error ? err.message : String(err);
-  console.error(err);
-});
+// this script is the page's, and that of the threads it paints on
+if (typeof document === 'undefined') standAside(PAINTED);
+else
+  main().catch((err: unknown) => {
+    document.getElementById('bootMsg')!.textContent = err instanceof Error ? err.message : String(err);
+    console.error(err);
+  });
 
 async function main() {
+  const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const boot = document.getElementById('boot')!;
+  const bootMsg = document.getElementById('bootMsg')!;
+  const again = document.getElementById('again')!;
+  const stats = document.getElementById('stats')!;
+  const help = document.getElementById('help')!;
+  // the longest of what is to be waited for, begun before anything
+  const painting = workedAside(import.meta.url, PAINTED, 'ground');
+  const coating = workedAside(import.meta.url, PAINTED, 'things');
+
   // ---- the renderer ----
 
   const ctx = await createContext(canvas);
+  /** Whether the card is gone, as when its driver starts again or a laptop wakes: nothing drawn after that is seen, and nothing throws. */
+  const card: { lost: boolean } = { lost: false };
+  // the game is held where it is, or it would fly on behind a picture that has stopped; to build it all again in place is what a reload does
+  void ctx.device.lost.then(() => {
+    card.lost = true;
+    bootMsg.textContent = 'The graphics stopped, and the game with them. Your best times are saved.';
+    boot.className = 'lost';
+    // not given the keys: one held to climb would press it before it was read
+    again.hidden = false;
+  });
+  again.addEventListener('click', () => location.reload());
   bootMsg.textContent = 'compiling shaders…';
-  keepGroundPicture();
-  withoutToon(ctx.device);
-  steadyFoam(ctx.device, SHORE.scale);
+  const lowerLooks = onlyLooksOf(
+    ctx.device,
+    RUNGS.map((rung) => rung.economy),
+  );
+  const ours = new Ours(ctx.device);
+  const clouds = new CloudBank(ctx.device, innerHeight > innerWidth);
+  const cast = new HeliCast(ctx.device);
+  const opened = openDevice(ctx.device, {
+    splices: new Splices(matter(SHORE.scale)),
+    ours: ours.buffer,
+    clouds: clouds.picture,
+    cast: cast.picture,
+    layers: DETAILS,
+    sharp: 4,
+  });
+  const softEdge = new SoftEdge(ctx.device);
   const renderer = new GameRenderer(ctx, LIGHT_CAPACITY, EFFECT_CAPACITY, PARTICLES.capacity, MM_PER_UNIT);
   renderer.look = { ...renderer.look, ...LOOK, sky: SKY };
   renderer.post = { ...renderer.post, ...POST };
@@ -142,11 +221,6 @@ async function main() {
   // the smoke and the spray hazed by their own distance, and not by what lies behind them: over open sky that is the
   // far end of the haze, which all but erased a fire's column against the sky, where a player looks for it from afar
   renderer.particleFog = 'own';
-  const baking = { ...ctx, device: steadyDevice(ctx.device) };
-  const skyLight = new SkyLight(
-    ({ skySun: sun, sunSize }) => bakeEnvironment(baking, 'daylight', { ...SKY_BAKE, sun, sunSize }),
-    (env) => renderer.setEnvironment(env.specular, env.brdf, env.mips),
-  );
   renderer.camera.near = CHASE.near;
   renderer.camera.far = CHASE.far;
 
@@ -155,9 +229,34 @@ async function main() {
   // the island takes most of a second to build, on the one thread, so the page is given a frame to say so first
   bootMsg.textContent = 'building the island…';
   // what the first frame cannot do without, compiling while the island is built, and not after it
-  renderer.setStatic([firstGround(), firstWater()]);
-  const compiling = Promise.all([renderer.prepare(), envPipelinesReady(baking.device)]);
-  await nextFrame();
+  renderer.setStatic(firstOfEach());
+  const through = new HeliThrough(ctx.device, renderer);
+  const halos = new Halos(ctx.device, renderer);
+  // stains, burnt ground and the water at a hull
+  const lies = new LaidPass(ctx.device, renderer);
+  cast.prepare(renderer);
+  // what lays each frame over the last few, and the main rotor over that
+  const rotor = new RotorDisc(EXPOSURE);
+  const settled = new Settled(ctx.device, ctx.format, rotor);
+  const details = new Details(ctx.device);
+  const bloom = new Bloom(ctx.device, renderer);
+  const compiling = Promise.all([
+    SkyBake.make(ctx.device),
+    renderer.prepare(),
+    clouds.prepare(opened.noise, ours.buffer),
+    settled.ready,
+    through.ready,
+    halos.ready,
+    lies.ready,
+    details.ready,
+    bloom.ready,
+  ]);
+  // the ground's cover as well; without it there is still a game, so a machine that will not have it is told so and flown on
+  const covering = coverBuilds(ctx.device, renderer).catch((err: unknown) => {
+    console.error('The grass and the plants could not be made, and are left out.', err);
+    return null;
+  });
+  await Promise.all([nextFrame(), painting.begun, coating.begun]);
   const query = new URLSearchParams(location.search);
   // ?seed=N makes chance the same from before the game is built, for a test that wants the same game every run
   const seed = query.get('seed');
@@ -165,6 +264,7 @@ async function main() {
   let ahead = 0;
   const setHour = (hour: number) => {
     ahead = ((hour - DAY.opens) / 24) * DAY.seconds - game.t;
+    settled.forget();
   };
   /**
    * What the game has told, written down for the test API, which takes it away as it reads it; the oldest go once
@@ -181,11 +281,9 @@ async function main() {
     console.warn(
       `The save could not be read (${progress.refused}), so the game starts afresh, and writes over it once a level is done.`,
     );
-  // what is emitted into the renderer's particles; the game's events tell it a drop, so it is built before the game
-  const people = rescuePeople(LEVELS);
-  const effects = new Effects(FIRES, people);
   // the column of smoke over each fire, placed as sprites each frame from the game's own time
-  const column = new Column(FIRES);
+  // with room after it for the falls' mist and the beacon's shaft
+  const column = new Column(FIRES, FallMist.sprites + SHAFT.puffs);
   // built before the game, which tells it the end; what its button does is below, where the game is put back
   const hud = new Hud(
     {
@@ -228,6 +326,18 @@ async function main() {
       },
     },
   });
+  // what is emitted into the renderer's particles, the flames of a fire each on the island's own ground
+  const people = rescuePeople(LEVELS);
+  const effects = new Effects(
+    FIRES,
+    people,
+    (x, y) => game.island.ground.heightAt(x, y),
+    trunksOf(
+      game.patchTrees,
+      game.island.trees,
+      TREE_KINDS.map((kind) => TREE_SHAPE[kind].top),
+    ),
+  );
   const panel = new Panel(game.levels, game.island.pads, game.collection.collectibles, game.finds.places, {
     guide: (id) => {
       game.guide(id);
@@ -243,28 +353,77 @@ async function main() {
   // ---- the scene ----
 
   bootMsg.textContent = 'laying out the land…';
-  await nextFrame();
   const scene = new Scene();
-  const ground = groundMap(game.island, game.waters);
-  renderer.setGroundTexture(await toImages(ground));
-  // waited for here, since the shaders for what gives out light are asked for by the groups handed over next, and are not
-  // what the first frame waits for: see `ready`
-  await compiling;
-  renderer.setStatic(scene.static(game.island, ground, game.solids.blocks));
+  // all that wants no paint first, while the paint is made
+  const still = scene.still(game.island, game.solids.blocks);
+  const mist = new FallMist(scene.falls);
   renderer.setShoreField(shoreField(game.island, game.waters));
   const { bulbs, floods } = lampsOn(game.island.pads, game.solids.blocks);
-  renderer.setDynamic(scene.dynamic(game.island, game.patchTrees, bulbs));
+  const bare = keptBare({
+    pads: game.island.pads,
+    packages: PACKAGES,
+    people: RESCUE_SPOTS,
+    flags: LEVELS.flatMap(startFlags),
+    fires: FIRES.flatMap((f) => f.patches),
+    blocks: game.solids.blocks,
+  });
+  const moving = scene.dynamic(game.island, game.patchTrees, bulbs, bare);
+  const { cards, reliefs } = await coating.made;
+  renderer.setRelief(reliefs);
+  renderer.setCardImages(cards);
+  const { ground, pictures } = await painting.made;
+  await details.ready;
+  renderer.setGroundTexture(pictures);
+  for (const picture of pictures) picture.close();
+  details.bake(opened.ground!, ground.kinds, opened.noise);
+  effects.underfoot = underfoot(ground, {
+    heightAt: (x, y) => game.island.terrain.heightAt(x, y),
+    levelAt: (x, y) => scene.waterAt(x, y, game.waters.levelAt(x, y)),
+    seaLevel: game.island.seaLevel,
+    crownAt: crownsOver(game.canopy),
+    light,
+    pads: game.island.pads,
+    patches: FIRES.flatMap((f) => f.patches.map(({ x, y }) => ({ x, y, radius: PATCH.half }))),
+    burnt: (k) => hasBurnt(game.fires, k),
+  });
+  // waited for here, since the shaders for what gives out light are asked for by the groups handed over next, and are not
+  // what the first frame waits for: see `ready`
+  const [sky] = await compiling;
+  // the sky's light on things is one picture, drawn over as the hour goes
+  const skyLight = new SkyLight((hour) => sky.draw(hour));
+  renderer.setEnvironment(sky.picture, sky.table, sky.levels);
+  renderer.setStatic([...scene.land(ground), ...still]);
+  renderer.setDynamic(moving);
+  halos.place(bulbs);
+  lies.lay(scene.laid);
   renderer.setSunShadow(scene.shadowBox, scene.shadowFit);
   // the lamps, the fires' light, the flares' and the helicopter's own beam, of which there are none at all by day
   const { ground: land } = game.island;
   const lamps = new Lamps(floods, FIRES, people, {
+    landAt: (x, y) => land.heightAt(x, y),
     heightAt: (x, y) => Math.max(land.heightAt(x, y), game.crown.heightAt(x, y)),
     distanceAt: (x, y, z) => game.solids.distanceAt(x, y, z),
+    paleAt: (x, y, z) => {
+      poolAt.x = x;
+      poolAt.y = y;
+      poolAt.z = z;
+      beneath.tell(poolTold, 0, poolAt);
+      return 0.2126 * SOIL[0] * poolTold[0] + 0.7152 * SOIL[1] * poolTold[1] + 0.0722 * SOIL[2] * poolTold[2];
+    },
   });
   if (lamps.capacity > LIGHT_CAPACITY) throw new Error(`${lamps.capacity} lights are more than ${LIGHT_CAPACITY}`);
   const pool = new LightPool(LIGHT_CAPACITY);
   /** How many of them were handed over at the last frame, for the test API. */
   let shining = 0;
+  /** What the light is told of the helicopter, written each frame in place. */
+  const craftTold = new Float32Array(TOLD);
+  const beneath = new HeliGround(ground, game.island.bounds, game.island.pads, game.solids.blocks, {
+    heightAt: (x, y) => land.heightAt(x, y),
+    surfaceAt: (x, y) => game.waters.surfaceAt(x, y),
+  });
+  /** Where the pool of the helicopter's beam lies, and what the ground is there, written each frame in place. */
+  const poolAt = { x: 0, y: 0, z: 0 };
+  const poolTold = new Float32Array(BENEATH);
   /** Where the helicopter is, for its beam, written each frame in place. */
   const craft: Craft = { x: 0, y: 0, z: 0, yaw: 0 };
 
@@ -282,6 +441,7 @@ async function main() {
   function play(id: string) {
     game.moveToStart(id);
     rig.snap(game.helicopter);
+    settled.forget();
     input.touch.reset();
     hud.fly();
     carryOn();
@@ -290,6 +450,7 @@ async function main() {
   function home() {
     game.home();
     rig.snap(game.helicopter);
+    settled.forget();
     input.touch.reset();
     hud.fly();
     carryOn();
@@ -337,28 +498,40 @@ async function main() {
   const governor = new Governor(asked === null ? undefined : +asked);
   let width = 1,
     height = 1;
+  /** How many pixels are drawn each way for one of the screen's. */
+  let share = 1;
   const resize = () => {
     const dpr = pixelsFor(governor.rung, devicePixelRatio);
+    share = shareFor(governor.rung, devicePixelRatio);
     width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
     height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     canvas.width = width;
     canvas.height = height;
+    const across = Math.round(width * share);
+    const down = Math.round(height * share);
+    renderer.resize(across, down);
+    clouds.lay(across, down);
+    // the screen's shape, and not that of the nearest whole number of pixels to its share
     cam.aspect = width / height;
-    renderer.resize(width, height);
+    settled.forget();
   };
   addEventListener('resize', resize);
   /** The picture as its rung has it. */
   function takeRung() {
     renderer.economy = governor.rung.economy;
     Object.assign(WATER, governor.rung.ripples ? CLEAR : PLAIN);
+    ours.ripples = governor.rung.ripples ? 1 : 0;
+    bloom.wide = governor.rung.economy.shadows !== false;
     resize();
   }
   takeRung();
 
   /** What is on the screen, for which lights reach it, its angle written each frame in place. */
   const seen: Seen = { eye: rig.position, toward: rig.target, half: 0 };
+  /** The same, asked of what is drawn whole whichever way the camera looks. */
+  const view = new View();
   /** What the scene draws besides what is going, handed to it each frame: written in place, so nothing is made. */
-  const drawn: Drawn = { fires: game.fires, light, eye: rig.position };
+  const drawn: Drawn = { fires: game.fires, light, eye: rig.position, view };
   /** Which people are waiting, for their flares, written each frame in place. */
   const waiting = new Uint8Array(people.length);
   /** Where the helicopter is and the water under it, for the rotor's spray, written each frame in place. */
@@ -374,18 +547,25 @@ async function main() {
   /** How many bursts the renderer has refused, for the test API: none, while the budget holds. */
   let refused = 0;
 
+  /** Whether anything the picture is drawn from has changed since the last frame, but for the camera and the helicopter, which `settled` asks after itself; and the time and the hour that was drawn at. */
+  let altered = true;
+  let drawnAt = NaN;
+  let drawnHour = NaN;
+  /** What each of the scene's groups was seen to hold when last looked into. */
+  const sums = new Float64Array(scene.handed.length);
+
   /**
    * The light of the hour, worked out from the game's own time, so that a game held behind the panel holds it: the sun and
-   * the sky, the haze, and the sky's light on things, baked again every five seconds of it and every second or less while the sun is low.
+   * the sky, the haze, and the sky's light on things, drawn again every half a second of it.
    */
   function dawn() {
     lightAt(hourAt(game.t + ahead), light);
     const { look, fog, post } = renderer;
     look.ambient = light.ambient;
-    SKY.height = light.skyHeight;
     fog.density = light.haze.density;
     fog.height = light.haze.height;
     post.bloom = light.bloom;
+    halos.dark = light.dark;
     skyLight.step(light.hour);
     // the water moves by the game's time, so a game held behind the panel holds it
     renderer.time = game.t;
@@ -403,6 +583,8 @@ async function main() {
     ripples.step(game.t, stirred);
   }
 
+  /** Those of the lamps that shine, for what falls of them on the rotor, written each frame in place. */
+  const caught = { lights: lamps.lights, count: 0 };
   /** The lamps and all else that throws light by night, those near enough to be seen, handed to the renderer. */
   function shine() {
     const h = game.helicopter;
@@ -410,12 +592,16 @@ async function main() {
     craft.y = h.y;
     craft.z = h.z;
     craft.yaw = h.yaw;
-    // to a corner of the screen, whichever way it leans
-    seen.half = Math.atan(Math.tan((cam.fov * Math.PI) / 360) * Math.hypot(1, cam.aspect));
+    lamps.padWanted = game.mission.target;
+    halos.want(game.mission.target);
     shining = lamps.step(game.t, light.dark, seen, craft, game.fires, waiting);
+    caught.count = shining;
+    rotor.turn(h, light, caught, craftTold[13]);
     pool.clear();
     for (let k = 0; k < shining; k++) pool.set(k, lamps.lights[k]);
     renderer.setLights(pool);
+    // and the trees, last, which are chosen by what is on the screen and told which of the lamps they are lit by
+    scene.forest?.upload(moveTrees, tintTrees, view, lamps.lights, shining, governor.rung.economy.shadows !== false);
   }
 
   /**
@@ -429,10 +615,13 @@ async function main() {
     air.y = h.y;
     air.z = h.z;
     air.level = scene.waterAt(h.x, h.y, game.waters.levelAt(h.x, h.y));
+    air.vx = h.vx;
+    air.vy = h.vy;
+    air.strength = washStrength(h);
     // the wind is the game's time's, so the same time gives the same smoke, and a game held behind the panel holds it
     particleWindAt(game.t, blow);
     // the water falls from the bucket's bottom while the pour goes, over the ground there, from wherever the bucket is now
-    effects.pouring(game.pour > 0, h.x, h.y, game.bucket.bottom, game.island.ground.heightAt(h.x, h.y));
+    effects.pouring(game.pour > 0, h.x, h.y, game.bucket.bottom, game.island.ground.heightAt(h.x, h.y), h.vx, h.vy);
     wind[0] = blow.x;
     wind[1] = blow.y;
     renderer.setWind(wind);
@@ -441,23 +630,87 @@ async function main() {
     renderer.setWash(effects.wash(h));
     // the column is where the game's time puts it, so a frame of no time draws it as it stands
     sprites = column.step(game.t, game.fires, h, light);
-    renderer.setSprites(column.data, sprites);
+    ours.smoke(column.told);
+    // the falls' mist after it, and then the beacon, as the scene last placed it
+    const falling = mist.write(column.data, sprites, game.t, rig.position, light);
+    renderer.setSprites(column.data, shaft(column.data, falling, scene.beacon, game.t, light.air[1], rig.position));
   }
+
+  /**
+   * The trees that have come near or gone, or been leaned, handed over: their groups are among the scene's, from `treesAt`. They are written every
+   * frame that one leans or a lamp is lit, and never otherwise than before unless the time, the light, the eye or a patch of fire is another.
+   */
+  const moveTrees = (k: number, matrices: Float32Array, count: number) =>
+    renderer.move(scene.treesAt + k, matrices, count);
+  const tintTrees = (k: number, colours: Float32Array) => renderer.tint(scene.treesAt + k, colours);
+
+  const moveMade = (pool: Float32Array, k: number) => {
+    if (!scene.changed[k]) return;
+    // some are written every frame, moved or not: the helicopter's own, which `settled` asks after, and a few more, looked into once nothing else moves
+    if (k >= HELICOPTER_GROUPS && game.t === drawnAt && light.hour === drawnHour) {
+      const sum = sumOf(pool, scene.counts[k] * 16);
+      if (sum !== sums[k]) altered = true;
+      sums[k] = sum;
+    }
+    renderer.move(k, pool, scene.counts[k]);
+  };
 
   /** Where the helicopter is now, written into the groups the renderer draws, and only the groups that moved. */
   function upload() {
     drawn.bucket = game.bucket;
+    drawn.t = game.t;
     scene.write(game.helicopter, game.sway, game.mission, game.collection.ids, game.finds.ids, game.winch, drawn);
-    scene.pools.forEach((pool, k) => {
-      if (scene.changed[k]) renderer.move(k, pool);
-    });
+    scene.handed.forEach(moveMade);
+    lies.write();
+    cover?.write(game.t, game.helicopter, light.sunDir);
+    tellOfHelicopter(craftTold, scene.pools[0], game.helicopter, game.t, light.dark);
+    beneath.tell(craftTold, TOLD_UNDER, game.helicopter);
+    ours.carry(craftTold);
+    through.write(scene.pools[0], game.helicopter, game.t, light.dark, lit(LAMPS.dusk.first, light.dark));
   }
 
-  /** The camera's lens as the rig has it now, wider at speed, over what the shape of the screen asks for, and leaned; set for every frame drawn, measured ones too. */
+  /** The camera's lens as the rig has it now, wider at speed, over what the shape of the screen asks for, and leaned; set for every frame drawn, measured ones too, and before anything is written for it, which is chosen by what is in view. */
   function setLens() {
     cam.fov = fovFor(cam.aspect, rig.wide);
     cam.roll = rig.roll;
     cam.update();
+    // to a corner of the screen, whichever way it leans
+    seen.half = Math.atan(Math.tan((cam.fov * Math.PI) / 360) * Math.hypot(1, cam.aspect));
+    view.look(seen, light.sunDir);
+  }
+
+  let passing = 0;
+  /** The scene drawn, a frame of `passing` seconds. */
+  const drawScene = (to: GPUTextureView) => {
+    cast.draw(craftTold, light.sunDir);
+    softEdge.follow(renderer);
+    return renderer.frame(to, 'redraw', passing);
+  };
+  /**
+   * The picture settled over several frames, each of `dt` seconds. A game that is held still has a picture that comes to rest, and then no more of
+   * the scene is drawn until something changes, `anyway` or by itself.
+   */
+  function show(target: GPUTextureView, dt: number, anyway = false): boolean {
+    const { colour, depth } = within(renderer);
+    if (!colour || !depth) return false;
+    const [body] = scene.pools;
+    const changed = anyway || altered || dt > 0 || game.t !== drawnAt || light.hour !== drawnHour;
+    settled.next(changed, cam, body, colour, depth, width, height);
+    // how far what moves by itself has gone since the last frame: nowhere, where the game has gone back or a long way on
+    const since = game.t - drawnAt;
+    altered = false;
+    drawnAt = game.t;
+    drawnHour = light.hour;
+    ours.write(light, game.t, settled.run.phase, share, since > 0 && since < FOLLOWED ? since : 0);
+    passing = dt;
+    if (cover) cover.share = share;
+    const { helicopter: h, bucket } = game;
+    // the parcel, and the bucket as far as it is out of the water, which is not to be taken for what hangs in it
+    const pail = bucket.hung ? Math.max(0, h.z - Math.max(bucket.bottom, game.water.surfaceAt(h.x, h.y))) : 0;
+    const hangs = Math.max(scene.slungTo, pail);
+    // the clouds are settled by themselves, so they have the lens as it is before it is moved a part of a pixel for this frame
+    if (!settled.run.resting) clouds.draw(cam, settled.run.fresh);
+    return settled.frame(target, cam, body, footAt(h.height), hangs, h.rotor, drawScene);
   }
 
   /** Whether a frame is being measured: the frame loop stands still while one is. */
@@ -475,17 +728,17 @@ async function main() {
       format: ctx.format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
-    const view = target.createView();
+    const to = target.createView();
     measuring = true;
     try {
       return await frameCost(
         () => {
           dawn();
-          upload();
           setLens();
+          upload();
           emitEffects(1 / 60);
           shine();
-          return renderer.frame(view, 'redraw', 1 / 60);
+          return show(to, 1 / 60, true);
         },
         () => ctx.device.queue.onSubmittedWorkDone(),
         warm,
@@ -499,7 +752,31 @@ async function main() {
   const from = query.get('hour');
   if (from !== null && Number.isFinite(+from)) setHour(+from);
   dawn();
-  boot.classList.add('gone');
+  const covers = await covering;
+  const cover =
+    covers &&
+    new Cover(ctx.device, renderer, covers, {
+      land: new CoverLand(
+        game.island,
+        asDrawn(
+          (x, y) => game.waters.levelAt(x, y),
+          (x, y, level) => scene.waterAt(x, y, level),
+        ),
+        ground,
+        bare,
+      ),
+      map: ground,
+      ground: opened.ground!,
+      view,
+      half: FLOODS.half,
+    });
+  if (cover) {
+    cover.settle(rig.position[0], rig.position[1]);
+    cover.write(game.t, game.helicopter, light.sunDir);
+    cover.stand();
+  }
+  lies.stand();
+  if (!card.lost) boot.classList.add('gone');
   stats.hidden = false;
   help.hidden = false;
   hud.show();
@@ -534,15 +811,15 @@ async function main() {
     if (helped !== input.by) help.dataset.by = helped = input.by;
     hud.draw(game, rig);
     dawn();
-    upload();
     setLens();
+    upload();
     // held behind the panel, as when paused, the particles neither are born nor move; a frame drawn with no `emit`, which
     // is the test API's `step`, moves them and bears none
     const held = panel.shown ? 0 : dt;
     emitEffects(emit ? held : 0);
     shine();
     const t = performance.now();
-    renderer.frame(ctx.context.getCurrentTexture().createView(), 'redraw', held);
+    show(ctx.context.getCurrentTexture().createView(), held);
     smoothed += (performance.now() - t - smoothed) * 0.05;
     if (++drawnFrames % 30 === 0) stats.textContent = `${smoothed.toFixed(1)} ms`;
   }
@@ -594,7 +871,8 @@ async function main() {
     play,
     setHour,
     light: () => ({ hour: light.hour, dark: light.dark, lights: shining }),
-    picture: () => ({ rung: governor.at, width, height }),
+    picture: () => ({ rung: governor.at, width, height, share, still: settled.run.resting, unmet: opened.missed }),
+    cut: () => settled.forget(),
     screen: () => (panel.shown ? 'panel' : 'flying'),
     toast: () => hud.toast,
     gold: () => scene.gold,
@@ -603,7 +881,7 @@ async function main() {
     boats: () => scene.boatsDrawn,
     smoke: () => effects.flaring,
     particles: () => ({ live: renderer.particles.live, refused, sprites, ...effects.counts }),
-    water: () => ({ rings: ripples.count, ripples: WATER.detailPixels > 0 }),
+    water: () => ({ rings: ripples.count, ripples: ours.ripples > 0 }),
     ground: () => scene.groundDrawn,
     burnt: () => scene.burntDrawn,
     bucket: () => scene.bucketDrawn,
@@ -624,6 +902,7 @@ async function main() {
 
   let last = performance.now();
   const frame = (now: number) => {
+    if (card.lost) return;
     requestAnimationFrame(frame);
     const gap = now - last;
     const dt = Math.min(gap / 1000, 1 / 20);
@@ -643,11 +922,11 @@ async function main() {
   };
   bootMs = performance.now();
   requestAnimationFrame(frame);
-  // The shaders that smooth its edges, and those of what gives out light, are more than a third of all there are to compile, a
-  // second of a first visit, so they are not waited for: they come in as the boot screen fades, on a morning with little lit,
-  // and a machine that has been here before has them within a frame or two. A test waits for them, so that every picture is
-  // of the game as it is.
-  renderer.look.antialias = 'msaa';
+  // The shaders of what gives out light, and those only a lower rung of the picture is drawn with, are not waited for: they come in
+  // as the boot screen fades, on a morning with little lit and with no rung stepped down to, and a machine that has been here before
+  // has them within a frame or two. A test waits for them, so that every picture is of the game as it is.
   await renderer.prepare();
+  await lowerLooks(within(renderer).scenePipelines);
+  settled.forget();
   ready = true;
 }

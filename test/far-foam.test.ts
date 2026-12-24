@@ -4,22 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { SHORE } from '../src/clear-water';
 import { WAS, steadyFoam } from '../src/far-foam';
 
-/** A device as the browser's is: its method refuses to be called on anything but itself. */
-class Device {
-  readonly made: { label?: string; code: string }[] = [];
-  createShaderModule(d: { label?: string; code: string }) {
-    if (!(this instanceof Device)) throw new TypeError('Illegal invocation');
-    this.made.push(d);
-    return d;
-  }
-}
-function handed(code: string, label = 'game clear') {
-  const device = new Device();
-  steadyFoam(device as unknown as GPUDevice, SHORE.scale);
-  device.createShaderModule({ label, code });
-  return device.made[0];
-}
-
 describe('the surf far off', () => {
   it('finds in the renderer’s shader the lines it puts right, each once, with shadows and without', () => {
     // a renderer that has changed these has perhaps put them right itself, and then this is not needed
@@ -29,8 +13,7 @@ describe('the surf far off', () => {
 
   it('eases a line of surf by a pixel as the shore field counts it and by no more than four of its metres, and the foam of thin water by its depth and no pixel', () => {
     for (const shadows of [true, false]) {
-      const { code, label } = handed(clearSource(shadows));
-      expect(label).toBe('game clear');
+      const code = steadyFoam(clearSource(shadows), SHORE.scale);
       // a pixel far out at a graze is hundreds of metres long, and eased by all of that the surf reached the horizon
       expect(code).toContain(`max(width * cw.foamOpt.x, min(4.0, perPixel * 0.75 * ${SHORE.scale}))`);
       const thin = code.split('\n').find((l) => l.includes('let thin ='))!;
@@ -40,14 +23,5 @@ describe('the surf far off', () => {
       expect(thin).not.toMatch(/\bstep\(/);
       for (const line of Object.values(WAS)) expect(code).not.toContain(line);
     }
-  });
-
-  it('leaves every other shader as it is', () => {
-    const code = 'fn anything() { let soft = 1.0; }';
-    const given = { label: 'game sky', code };
-    const device = new Device();
-    steadyFoam(device as unknown as GPUDevice, SHORE.scale);
-    device.createShaderModule(given);
-    expect(device.made[0]).toBe(given);
   });
 });

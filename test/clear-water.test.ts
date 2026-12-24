@@ -1,11 +1,18 @@
 /** The clear water: what the renderer is asked for, in metres and not a pond's millimetres, and how far each place is from a shore as the surf sees it. */
 import { resolveClear } from 'artshape-render/game/clear';
+import { clearSource } from 'artshape-render/game/shaders';
 import { checkShoreField } from 'artshape-render/game/shore';
 import { describe, expect, it } from 'vitest';
-import { theIsland } from '../src/arena';
-import { CLEAR, FALLS, PLAIN, SEA_SHEET, SHORE, shoreField } from '../src/clear-water';
+import { STRUCTURES, theIsland } from '../src/arena';
+import { CLEAR, FALLS, PLAIN, SEA_SHEET, SHORE, WATERS, shoreField } from '../src/clear-water';
+import { WAS } from '../src/far-foam';
+import { lightAt, makeLight } from '../src/day';
 import { SEA } from '../src/island';
+import { FLOODS, Lamps, lampsOn } from '../src/lamps';
+import { matter } from '../src/matter';
+import { HIGH } from '../src/matter/water';
 import { seeded } from '../src/random';
+import { Splices } from '../src/splices';
 import { NO_WATER, watersOf } from '../src/water';
 
 const island = theIsland();
@@ -65,14 +72,168 @@ describe('the look of clear water', () => {
     expect(sideways).toBeLessThanOrEqual(1.001 * waves.reduce((sum, w) => sum + w.amplitude, 0));
   });
 
-  it('is the same on a slow machine but for its fine ripples and the light on the bed, which cost the most', () => {
-    const { detailPixels, caustics, ...rest } = PLAIN;
-    expect([detailPixels, caustics]).toEqual([0, 0]);
+  it('is the same on a slow machine but for the light on the bed, and what the rung leaves out is told to the shader by one number', () => {
+    const { caustics, ...rest } = PLAIN;
+    expect(caustics).toBe(0);
     expect(CLEAR).toMatchObject(rest);
-    expect(CLEAR.detailPixels).toBeGreaterThan(0);
     expect(CLEAR.caustics).toBeGreaterThan(0);
+    // the renderer's own fine ripples are on none: ours are in their place, and the renderer's cost two samples a pixel under them
+    expect([CLEAR.detailPixels, PLAIN.detailPixels]).toEqual([0, 0]);
     // and nothing is taken by the renderer for nothing asked, which it has a size of its own for
     expect(resolveClear(PLAIN, 1000)).toMatchObject({ detailPixels: 0, caustics: 0 });
+    expect(resolveClear(CLEAR, 1000)).toMatchObject({ detailPixels: 0 });
+  });
+});
+
+describe('the colour of the water', () => {
+  const [sea, lakes, rivers] = [WATERS.sea.deep, WATERS.lakes.deep, WATERS.rivers.deep];
+
+  it('is a hill’s on a hill and a sea’s at sea: dark, greyer and less blue in the lakes and the rivers, and blue-green where it is salt', () => {
+    for (const [r, g, b] of [lakes, rivers]) {
+      // less of it than the sea has, and yet no green of the grass they run through, or from over it a river was a strip of shade
+      expect(b).toBeGreaterThanOrEqual(g);
+      expect(g).toBeGreaterThan(1.5 * r);
+      expect(b / r).toBeLessThan(0.5 * (sea[2] / sea[0]));
+      expect(b).toBeLessThan(0.5 * sea[2]);
+    }
+    expect(sea[2]).toBeGreaterThan(sea[1]);
+    expect(sea[1]).toBeGreaterThan(sea[0]);
+  });
+
+  it('is dark in them all, since what is bright on water is the sky in it and the sand under it', () => {
+    for (const c of [lakes, rivers]) expect(Math.max(...c)).toBeLessThan(0.05);
+    expect(Math.max(...sea)).toBeLessThan(0.15);
+  });
+
+  it('is told from the sea by height, for which the sea is at nought: the shader has no other way to know', () => {
+    expect(seaLevel).toBe(0);
+    for (const lake of island.lakes) expect(lake.level).toBeGreaterThan(2);
+  });
+});
+
+describe('the water’s shader, with all that is put into it', () => {
+  const made = [true, false].map((shadows) => {
+    const splices = new Splices(matter(SHORE.scale));
+    return splices.through(clearSource(shadows), shadows ? 'game clear' : 'game clear unshadowed');
+  });
+
+  it('keeps the far surf held still: the lines put in for that are there after all the rest, and neither of the renderer’s own', () => {
+    for (const code of made) {
+      for (const line of Object.values(WAS)) expect(code).not.toContain(line);
+      expect(code).toContain(`min(4.0, perPixel * 0.75 * ${SHORE.scale})`);
+      expect(code).toContain('* smoothstep(to2, to2 + width, shore)');
+    }
+  });
+
+  it('puts the clouds between the sun and the water wherever the sun is on it: its light on what is deep, on the bed and in the glitter', () => {
+    for (const code of made) {
+      const lines = code.split('\n');
+      const having = (what: string) => lines.filter((l) => l.includes(what));
+      expect(having('let clouded = mtSun(')).toHaveLength(1);
+      for (const what of ['* CLEAR_SUN', 'exp2(-over / 2.2)', 'lobe = lobe * clouded']) {
+        expect(having(what), what).toHaveLength(1);
+        expect(having(what)[0], what).toContain('* clouded');
+      }
+    }
+  });
+
+  it('leaves out the mirrored hills and the finest ripples where the page says the machine is behind, by the one number', () => {
+    for (const code of made) {
+      // the finest ripples are of none where it is nought, and the frame is not walked for what is mirrored
+      expect(code).toMatch(/wtSlope\([^\n]*select\(0\.0, 1\.0 - blown\.z, ours\.ripples > 0\.5\)\)/);
+      expect(code).toMatch(/if \(ours\.ripples > 0\.5 && shown > 0\.03\) \{\s+let seenIn = wtSeen\(/);
+      expect(code.match(/= wtSeen\(/g)).toHaveLength(1);
+    }
+  });
+
+  /** The share of the sky fresh water gives back, whichever way a ripple leans by so much, when it is so dark: the shader's own line for it, worked out here. */
+  const shareOf = (code: string) => {
+    const n = '([\\d.]+)';
+    const line = new RegExp(
+      `fn wtShare\\(lean: f32, dark: f32\\) -> f32 \\{ return mix\\(${n}, ${n}, dark\\) \\+ mix\\(${n}, ${n}, dark\\) \\* lean / \\(${n} \\+ abs\\(lean\\)\\); \\}`,
+    ).exec(code);
+    if (!line) throw new Error('the shader has no line for how much of the sky fresh water gives back');
+    const [day, night, byDay, byNight, ease] = line.slice(1).map(Number);
+    return (lean: number, dark: number) =>
+      day + (night - day) * dark + ((byDay + (byNight - byDay) * dark) * lean) / (ease + Math.abs(lean));
+  };
+
+  it('gives back more of the sky the more a ripple leans, by a slope and by no switch: over a lake there were two flat tones with a hard edge between', () => {
+    for (const code of made) {
+      const share = shareOf(code);
+      for (const dark of [0, 0.5, 1]) {
+        // most ripples lean by less than this, one way or the other
+        const most = 1.2;
+        const [least, all] = [share(-most, dark), share(most, dark) - share(-most, dark)];
+        expect(least).toBeGreaterThan(0);
+        for (let lean = -most; lean < most; lean += 0.1) {
+          const step = share(lean + 0.1, dark) - share(lean, dark);
+          // it never stands still, which is a flat tone, nor goes a good part of the way at once, which is an edge
+          expect(step, `${lean}`).toBeGreaterThan(all * 0.008);
+          expect(step, `${lean}`).toBeLessThan(all * 0.16);
+        }
+      }
+    }
+  });
+
+  it('gives back enough of it for a river to be no dark stain by day, and by night so much that still water is the pale thing among the land', () => {
+    for (const code of made) {
+      const share = shareOf(code);
+      expect(share(0, 0)).toBeGreaterThan(0.08);
+      expect(share(0, 0)).toBeLessThan(0.16);
+      expect(share(0, 1)).toBeGreaterThan(3 * share(0, 0));
+      // and it is the sky, which casts no shadow on it: the moon's light on fresh water was cut into bars by every tower there is
+      expect(code).not.toMatch(/lobe \+= fresh/);
+    }
+  });
+
+  it('is lit by the beam under the helicopter’s nose, on what is in the water and on its foam alike, as the land is by all the lamps', () => {
+    for (const code of made) {
+      expect(code).toMatch(/let beam = wtBeam\(in\.world, n\);\s+let lightOn = [^;]*\+ beam/);
+      expect(code).toContain('let p = points[0];');
+    }
+    // which it can be told by its place, having the first wherever there are any
+    const { floods } = lampsOn(island.pads, STRUCTURES);
+    const lamps = new Lamps(floods, [], [], {
+      heightAt: () => 0,
+      landAt: () => 0,
+      paleAt: () => 0,
+      distanceAt: () => Infinity,
+    });
+    const seen = { eye: [0, 0, 60] as const, toward: [1, 0, 60] as const, half: Math.PI };
+    let lit = 0;
+    for (let dark = 0.02; dark <= 1; dark += 0.02) {
+      if (lamps.step(9, dark, seen, { x: 0, y: 0, z: 50, yaw: 0 }, [], []) === 0) continue;
+      lit++;
+      expect(lamps.lights[0].cone).toEqual([...FLOODS.beam.cone]);
+    }
+    expect(lit).toBeGreaterThan(20);
+  });
+
+  it('has a truer path in it by a high moon, near by, and leaves a low moon’s and the sun’s as they are', () => {
+    const light = makeLight();
+    // how far it goes by the high moon's, as the shader has it
+    const high = (hour: number) => {
+      lightAt(hour, light);
+      const t = Math.min(1, Math.max(0, (light.sunDir[2] - HIGH.from) / (HIGH.to - HIGH.from)));
+      return light.dark * t * t * (3 - 2 * t);
+    };
+    for (const hour of [0.5, 1, 1.5]) expect(high(hour), `${hour}`).toBeGreaterThan(0.9);
+    // the path of the moon as it comes up is long and narrow and runs to the horizon
+    for (const hour of [6, 8, 12, 16, 19, 22.2, 22.6]) expect(high(hour), `${hour}`).toBeLessThan(0.01);
+    for (const code of made) {
+      expect(code).toContain(`let high = ours.dark * smoothstep(${HIGH.from}, ${HIGH.to}, toSun.z);`);
+      // each of what it changes is what it was where there is none of it
+      expect(code).toContain('smoothstep(mix(0.03, 0.015, high), mix(0.3, 0.6, high), perPixel)');
+      expect(code).toContain('wtGlint(v, toSun, drawn, mix(0.0022, 0.0014, high)) * mix(1.0, 0.2, high)');
+    }
+  });
+
+  it('is told how a fall lies by the sheet’s own way up, which the swell’s is put in the place of', () => {
+    for (const code of made) {
+      expect(code).toContain('  out.local = normal;');
+      expect(code).toContain('let falling = normalize(in.local);');
+    }
   });
 });
 
@@ -165,6 +326,27 @@ describe('the shore, as the surf sees it', () => {
     const mean = (of: typeof runs) => of.reduce((sum, r) => sum + shoreAt(r.x, r.y), 0) / of.length;
     expect(mean(drop)).toBeLessThan(0.7 * mean(run));
     expect(mean(drop)).toBeLessThan(CLEAR.foamWidth);
+  });
+
+  it('is white from the lip of a fall on, and not on the still water of the pool that it leaves', () => {
+    let lips = 0;
+    for (const { points: p } of rivers) {
+      const drop = (k: number) => (p[k - 2] - p[k + 2]) / (Math.hypot(p[k] - p[k - 4], p[k + 1] - p[k - 3]) || 1);
+      for (let k = 8; k + 2 < p.length; k += 4) {
+        if (drop(k) <= FALLS.slope || drop(k - 4) > FALLS.slope) continue;
+        const [x, y] = [p[k - 4], p[k - 3]];
+        const along = Math.hypot(p[k] - x, p[k + 1] - y);
+        // as far up the river from where it begins as its surf is felt, unless there is another fall by there
+        const back = felt / SHORE.ends / 2 + 2;
+        const [bx, by] = [x - (back * (p[k] - x)) / along, y - (back * (p[k + 1] - y)) / along];
+        if (waters.surfaceAt(bx, by) === NO_WATER || p[k - 2] < seaLevel + 3) continue;
+        const near = runs.filter((r) => r.most > FALLS.slope && Math.hypot(r.x - bx, r.y - by) < 14);
+        if (near.some((r) => (r.x - x) * (p[k] - x) + (r.y - y) * (p[k + 1] - y) < -0.01)) continue;
+        lips++;
+        expect(shoreAt(bx, by), `${bx}, ${by}`).toBeGreaterThan(4);
+      }
+    }
+    expect(lips).toBeGreaterThan(5);
   });
 
   it('never jumps over the surf from one texel of water to the next, at a river’s mouth or at a fall: that was a ruled line across the river', () => {

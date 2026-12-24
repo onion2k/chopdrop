@@ -11,7 +11,7 @@ import { LEVELS, PACKAGES, STRUCTURES } from '../src/arena';
 import { HELICOPTER, HOVER_LIFT, Helicopter, IDLE, type Controls } from '../src/helicopter';
 import { TREE_STRIDE } from '../src/island';
 import { placeFrame } from '../src/matrix';
-import { helicopterBody, helicopterDark, helicopterGlass, helicopterTrim } from '../src/meshes';
+import { bareMetal, glass, painted, skids } from '../src/heli-mesh';
 import type { Game } from '../src/game';
 import type { Gate } from '../src/mission';
 import { Solids, type Block } from '../src/solids';
@@ -171,7 +171,7 @@ const upward = (cam: ChaseCamera) => {
 };
 
 /** The helicopter's body as it is drawn, but for its rotors, which are seen through: the corners of each triangle, about its skids. */
-const BODY: Point[][] = [helicopterBody(), helicopterTrim(), helicopterGlass(), helicopterDark()].flatMap(
+const BODY: Point[][] = [painted(), bareMetal(), skids(), glass().clear, glass().smoked].flatMap(
   ({ positions: at, indices }) =>
     Array.from({ length: indices.length / 3 }, (_, k) =>
       [0, 1, 2].map((corner): Point => {

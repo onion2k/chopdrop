@@ -2,10 +2,11 @@
  * The picture stepped down on a machine that cannot keep up: a ladder, each rung taking one more thing away, and a governor
  * that watches how long frames take and steps down a rung when they are slow and stay slow.
  *
- * What a rung takes is what was measured to cost the most and to matter least to flying: the smooth edges, then the pixels a
- * sharp screen has over one to a point, the light the lamps throw, though not the lamps, and the water's finest ripples with the light
- * they throw on its bed, then the shadows. The haze and the
- * finish of the picture were measured to cost nothing that shows, and so they stay, and the particles stay whatever they cost,
+ * What a rung takes is what was measured to cost the most and to matter least to flying. First the pixels the scene is drawn with, which
+ * are fewer than the screen's on every rung, the picture being made whole over several frames (`settled.ts`): fewer still make it softer as it
+ * goes by, and take longer to come clear. Then the light the lamps throw, though not the lamps, the water's finest ripples with the
+ * light on its bed, and half of what grows and lies on the ground; and at the last the shadows, with the pixels a sharp screen is shown over one to a point. The
+ * haze and the finish of the picture were measured to cost nothing that shows, and so they stay, and the particles stay whatever they cost,
  * since a fire is found by its smoke and somebody waiting by their flare. The shadows go last because a helicopter is set down
  * by its own.
  *
@@ -38,11 +39,16 @@ const JUDGE_MS = 4000;
  */
 const DRAWING_SHARE = 0.65;
 
-/** What the picture is drawn with on a rung: the renderer's economy, the most pixels to a point of the screen, and whether the water has its fine ripples. */
+/**
+ * What the picture is drawn with on a rung: the renderer's economy; the most pixels to a point of the screen that are shown, and that the scene is
+ * drawn with; whether the water has its fine ripples, with whatever else of its look is dear; and how much of what covers the ground is drawn, 0 to 1.
+ */
 export interface Rung {
   economy: GameEconomy;
   pixels: number;
+  drawn: number;
   ripples: boolean;
+  cover: number;
 }
 
 /** Everything the renderer can draw, written out so that the browser's tests, which cannot load the renderer, can read the ladder. */
@@ -57,23 +63,31 @@ const WHOLE: GameEconomy = {
   occlusion: true,
 };
 
-const rung = (pixels: number, less: Partial<GameEconomy>, ripples = true): Rung => ({
+/** The renderer asks its grass to be so thick, and what covers the ground stands in the place of that. */
+const rung = (pixels: number, drawn: number, cover: number, less: Partial<GameEconomy> = {}, ripples = true): Rung => ({
   pixels,
+  drawn,
   ripples,
-  economy: { ...WHOLE, ...less },
+  cover,
+  economy: { ...WHOLE, grass: cover, ...less },
 });
 
 /** The rungs, from everything there is down to the cheapest picture that can still be flown by. */
 export const RUNGS: readonly Rung[] = [
-  rung(1.5, {}),
-  rung(1.5, { antialias: 'fxaa' }),
-  rung(1, { antialias: 'fxaa', points: false }, false),
-  rung(0.75, { antialias: 'none', points: false, shadows: false }, false),
+  rung(1.5, 1.08, 1),
+  rung(1.5, 0.85, 1),
+  rung(1.5, 0.75, 0.5, { points: false }, false),
+  rung(1, 0.6, 0.25, { points: false, shadows: false }, false),
 ];
 
-/** How many pixels are drawn to a point on `rung`, on a screen that has `screen` of them. */
+/** How many pixels are shown to a point on `rung`, on a screen that has `screen` of them. */
 export function pixelsFor(rung: Readonly<Rung>, screen: number): number {
   return Math.min(screen || 1, rung.pixels);
+}
+
+/** How many are drawn each way for each that is shown. */
+export function shareFor(rung: Readonly<Rung>, screen: number): number {
+  return Math.min(1, rung.drawn / pixelsFor(rung, screen));
 }
 
 export class Governor {

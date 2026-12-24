@@ -1,19 +1,7 @@
-/** The day and the night: a pure function of the game's time, that never jumps, and whose haze always meets its sky. */
-import { readFileSync } from 'node:fs';
-import { skyColour } from 'artshape-render/game/sky';
+/** The day and the night: a pure function of the game's time, that never jumps, and is the whole truth of the light there is. */
 import { describe, expect, it } from 'vitest';
-import {
-  DAY,
-  EXPOSURE,
-  HAZE_AMBIENT,
-  MIRROR,
-  bakedSky,
-  hourAt,
-  lightAt,
-  makeLight,
-  skyHour,
-  type Light,
-} from '../src/day';
+import { DAY, EXPOSURE, hourAt, lightAt, makeLight, skyHour, type Light, type Rgb } from '../src/day';
+import { airSky, given, greyOf, shown, skyOn } from './light-sums';
 
 const at = (hour: number) => lightAt(hour, makeLight());
 const sum = (c: readonly number[]) => c[0] + c[1] + c[2];
@@ -44,36 +32,30 @@ describe('the hour', () => {
 });
 
 describe('the light', () => {
-  it('is written into what it is given, and makes nothing', () => {
+  it('is written into what it is given, and makes nothing, however long the game goes on', () => {
     const out = makeLight();
-    const { sunDir, sunColour, zenith, horizon, haze, air, skySun } = out;
-    expect(lightAt(3, out)).toBe(out);
-    expect(lightAt(15, out)).toBe(out);
-    expect([out.sunDir, out.sunColour, out.zenith, out.horizon, out.haze, out.air, out.skySun]).toEqual([
-      sunDir,
-      sunColour,
-      zenith,
-      horizon,
-      haze,
-      air,
-      skySun,
-    ]);
-    expect(out.haze).toBe(haze);
+    // every array and record in it, by its name
+    const held = Object.entries(out).filter(([, v]) => typeof v === 'object');
+    expect(held.length).toBeGreaterThan(12);
+    for (let h = 0; h < 1000; h++) expect(lightAt((h * 7.3) % 24, out)).toBe(out);
+    for (const [name, was] of held) expect(out[name as keyof Light], name).toBe(was);
     // and written whole: whatever was in it before, an hour is the same
+    lightAt(15, out);
     expect(out).toEqual(at(15));
   });
 
-  it('as the game opens is the clear day that was picked, 23 December 2026: high in the south, a blue sky', () => {
+  it('as the game opens is the clear day: a hard warm sun high in the south, over a blue sky', () => {
     const opening = at(DAY.opens);
-    expect(opening.sunColour).toEqual([6.2, 5.7, 4.9]);
-    expect(opening.ambient).toBe(2);
-    expect(opening.zenith[2]).toBeGreaterThan(2 * opening.zenith[0]);
+    expect(opening.sunColour).toEqual([9.6, 8.6, 6.9]);
+    expect(opening.zenith[2]).toBeGreaterThan(3 * opening.zenith[0]);
     expect(opening.sunDir[0]).toBeGreaterThan(0.35);
     expect(opening.sunDir[0]).toBeLessThan(0.5);
     expect(opening.sunDir[2]).toBeGreaterThan(0.75);
+    // the sun gives ten times what the shade has, or the day is a dull one: a quarter of what falls on a thing comes back from it
+    expect((0.25 * opening.sunColour[1]) / (opening.ambient * 0.6)).toBeGreaterThan(3);
     // and at noon the same but for where the sun is, higher, and turned down for it
     const noon = at(13);
-    expect(noon.zenith).toEqual(opening.zenith);
+    noon.zenith.forEach((v, k) => expect(v).toBeCloseTo(opening.zenith[k], 9));
     expect(noon.sunDir[2]).toBeGreaterThan(0.85);
     expect(noon.sunDir[1]).toBeLessThan(-0.4);
     expect(noon.sunColour[1]).toBeLessThan(opening.sunColour[1]);
@@ -83,33 +65,44 @@ describe('the light', () => {
     expect(at(DAY.rise + 1).sunDir[0]).toBeGreaterThan(0.8);
     expect(at(DAY.set - 1).sunDir[0]).toBeLessThan(-0.8);
     for (const h of hours) {
-      const { sunDir, skySun } = at(h);
-      expect(Math.hypot(...sunDir), `${h}`).toBeCloseTo(1, 6);
-      expect(Math.hypot(...skySun), `${h}`).toBeCloseTo(1, 6);
+      const { sunDir, sunAt, moonAt, beam } = at(h);
+      for (const way of [sunDir, sunAt, moonAt, beam]) expect(Math.hypot(...way), `${h}`).toBeCloseTo(1, 6);
       expect(sunDir[2], `${h}`).toBeGreaterThan(0.12);
-      expect(skySun[2], `${h}`).toBeGreaterThan(0.04);
+      // what lights the clouds is never under them, or their floors would be the brightest of them
+      expect(beam[2], `${h}`).toBeGreaterThan(0.01);
     }
   });
 
   it('never jumps, from any second to the next, right round through midnight', () => {
-    /** The most each may move in a second, of about what it is at noon: a sixtieth of it a frame, which is not seen. */
+    /** The most each may move in a second, as a share of the most it ever is: a twentieth, and so less than a thousandth of it a frame, which is not seen. */
+    const least = (pick: (l: Light) => number) => Math.max(...hours.map((h) => Math.abs(pick(at(h))))) / 20;
+    const colours = [
+      'sunColour',
+      'zenith',
+      'sunward',
+      'leeward',
+      'horizon',
+      'disc',
+      'cloudLit',
+      'cloudShade',
+      'ground',
+      'air',
+      'mirror',
+    ] as const;
+    const single = ['ambient', 'dark', 'stars', 'bloom', 'level', 'skyHeight'] as const;
+    const limits = new Map<string, number>([
+      ...colours.map((c): [string, number] => [c, least((l) => Math.max(...l[c]))]),
+      ...single.map((c): [string, number] => [c, least((l) => l[c])]),
+    ]);
     const near = (a: Light, b: Light, where: string) => {
-      for (let k = 0; k < 3; k++) {
-        expect(Math.abs(a.sunColour[k] - b.sunColour[k]), `${where} sun ${k}`).toBeLessThan(0.3);
-        expect(Math.abs(a.zenith[k] - b.zenith[k]), `${where} zenith ${k}`).toBeLessThan(0.01);
-        expect(Math.abs(a.horizon[k] - b.horizon[k]), `${where} horizon ${k}`).toBeLessThan(0.03);
-        expect(Math.abs(a.air[k] - b.air[k]), `${where} air ${k}`).toBeLessThan(0.03);
-        expect(Math.abs(a.mirror[k] - b.mirror[k]), `${where} mirror ${k}`).toBeLessThan(0.05);
-        expect(Math.abs(a.skySun[k] - b.skySun[k]), `${where} sky sun ${k}`).toBeLessThan(0.03);
-      }
-      expect(Math.abs(a.ambient - b.ambient), `${where} ambient`).toBeLessThan(0.04);
-      expect(Math.abs(a.dark - b.dark), `${where} dark`).toBeLessThan(0.03);
-      expect(Math.abs(a.stars - b.stars), `${where} stars`).toBeLessThan(0.04);
-      expect(Math.abs(shines(a) - shines(b)), `${where} sun in the sky baked`).toBeLessThan(0.1);
-      expect(Math.abs(a.bloom - b.bloom), `${where} bloom`).toBeLessThan(0.01);
-      expect(Math.abs(a.haze.density - b.haze.density) / b.haze.density, `${where} haze`).toBeLessThan(0.03);
-      expect(Math.abs(a.haze.height - b.haze.height) / b.haze.height, `${where} haze height`).toBeLessThan(0.03);
-      expect(Math.abs(a.skyHeight - b.skyHeight), `${where} sky height`).toBeLessThan(0.01);
+      for (const c of colours)
+        for (let k = 0; k < 3; k++)
+          expect(Math.abs(a[c][k] - b[c][k]), `${where} ${c} ${k}`).toBeLessThan(limits.get(c)!);
+      for (const c of single) expect(Math.abs(a[c] - b[c]), `${where} ${c}`).toBeLessThan(limits.get(c)!);
+      // the brighter air about the sun goes as the sun does, in the quarter of a minute it takes to be gone
+      expect(Math.abs(a.glow - b.glow), `${where} glow`).toBeLessThan(0.08);
+      expect(Math.abs(a.haze.density / b.haze.density - 1), `${where} haze`).toBeLessThan(0.03);
+      expect(Math.abs(a.haze.height / b.haze.height - 1), `${where} haze height`).toBeLessThan(0.03);
     };
     for (let s = 1; s < hours.length; s++) near(at(hours[s]), at(hours[s - 1]), hours[s].toFixed(2));
     near(at(0), at(24 - 1e-6), 'midnight');
@@ -127,6 +120,24 @@ describe('the light', () => {
       expect(sum(b.sunColour), `${hours[s]}`).toBeLessThan(0.03);
     }
     expect(passed).toBe(2);
+    // and what is lit by its direction alone, as the smoke is, is told how much of it there is: none, on either side of that, and all of it by day and by the moon
+    for (let s = 1; s < hours.length; s++) {
+      const [a, b] = [at(hours[s - 1]), at(hours[s])];
+      expect(Math.abs(a.shine - b.shine), `${hours[s]}`).toBeLessThan(0.05);
+      if (Math.hypot(...a.sunDir.map((v, k) => v - b.sunDir[k])) < 0.02) continue;
+      expect(Math.max(a.shine, b.shine), `${hours[s]}`).toBeLessThan(0.01);
+    }
+    expect(at(13).shine).toBe(1);
+    expect(at(1).shine).toBe(1);
+    // and so with what lights the clouds, which have the sun for a while after the land has lost it
+    let turned = 0;
+    for (let s = 1; s < hours.length; s++) {
+      const [a, b] = [at(hours[s - 1]), at(hours[s])];
+      if (Math.hypot(...a.beam.map((v, k) => v - b.beam[k])) < 0.02) continue;
+      turned++;
+      expect(sum(a.cloudLit) + sum(b.cloudLit), `${hours[s]}`).toBeLessThan(0.002);
+    }
+    expect(turned).toBe(2);
     for (const h of [DAY.rise, DAY.set])
       for (const by of [-1e-6, 1e-6]) expect(sum(at(h + by).sunColour)).toBeLessThan(1e-6);
   });
@@ -137,7 +148,7 @@ describe('the light', () => {
     expect(noon.stars).toBe(0);
     expect(midnight.dark).toBe(1);
     expect(midnight.stars).toBe(1);
-    expect(sum(midnight.sunColour)).toBeLessThan(sum(at(DAY.opens).sunColour) / 6);
+    expect(sum(midnight.sunColour)).toBeLessThan(sum(at(DAY.opens).sunColour) / 3.5);
     expect(midnight.sunColour[2]).toBeGreaterThan(midnight.sunColour[0]);
     for (const h of hours) {
       const l = at(h);
@@ -158,67 +169,75 @@ describe('the light', () => {
     expect(dark).toBeLessThan(5.5 * 60);
   });
 
-  it('lights the haze to the very colour of the horizon at every hour, so there is no seam', () => {
+  it('has a dusk that is orange by the sun and blue behind, and a day that is nearly the one colour all round', () => {
+    const redder = ([r, , b]: readonly number[]) => r / b;
+    for (const h of [DAY.set - 0.5, DAY.set, DAY.rise + 0.4]) {
+      const l = at(h);
+      expect(redder(l.sunward), `${h}`).toBeGreaterThan(3);
+      expect(redder(l.leeward), `${h}`).toBeLessThan(0.7);
+      expect(redder(l.zenith), `${h}`).toBeLessThan(0.4);
+    }
+    const noon = at(13);
+    expect(redder(noon.sunward) / redder(noon.leeward)).toBeLessThan(1.5);
+    // one colour for the level, for what wants one, is between the two
+    for (const h of hours) {
+      const { sunward, leeward, horizon } = at(h);
+      for (let k = 0; k < 3; k++) {
+        expect(horizon[k], `${h}`).toBeGreaterThanOrEqual(Math.min(sunward[k], leeward[k]) - 1e-9);
+        expect(horizon[k], `${h}`).toBeLessThanOrEqual(Math.max(sunward[k], leeward[k]) + 1e-9);
+      }
+    }
+  });
+
+  it('has the water mirror the sky that is drawn, whatever brightness that is baked at', () => {
     for (const h of hours) {
       const l = at(h);
-      for (let k = 0; k < 3; k++)
-        expect(l.haze.colour[k] * (HAZE_AMBIENT + l.sunColour[k]), `${h} ${k}`).toBeCloseTo(l.horizon[k], 9);
+      // the sky is baked divided by how bright it is, and the renderer lights the water's mirror by the exposure and not the sky
+      for (const v of l.mirror) expect((v * EXPOSURE) / l.level, `${h}`).toBeCloseTo(1, 9);
     }
+    // by night there is a small part of it, as there is of the sky
+    expect(sum(at(0.5).mirror)).toBeLessThan(0.15 * sum(at(12).mirror));
   });
 
-  it('takes next to none of the haze’s light from the sun, so that a shadow lying in the air is not seen as specks', () => {
-    // the renderer looks for the sun's shadow in the haze every five hundred metres, and finds a mountain's by chance
-    for (const h of hours) for (const c of at(h).sunColour) expect(c / (HAZE_AMBIENT + c), `${h}`).toBeLessThan(0.01);
+  it('has a sun in the sky bright enough to bloom at every hour it is up, and so much less of one as it sets that it can be looked at', () => {
+    const noon = Math.max(...at(13).disc);
+    expect(Math.min(...at(13).disc)).toBeGreaterThan(20);
+    // past the white the glow is made of, and orange
+    const [r, , b] = at(DAY.set).disc;
+    expect(r).toBeGreaterThan(5);
+    expect(r).toBeLessThan(noon / 3);
+    expect(r).toBeGreaterThan(4 * b);
   });
 
-  it('has the water mirror the sky that is drawn and not the one the renderer bakes, a little over the level, at every hour', () => {
-    for (let h = 0; h < 24; h += 0.25) {
-      const l = at(h);
-      const baked = bakedSky(MIRROR.up, l.skySun);
-      // the sky as the renderer draws it, which it does without the exposure that it lights the water by
-      const drawn = skyColour({ zenith: l.zenith, horizon: l.horizon, height: l.skyHeight }, MIRROR.up);
-      for (let k = 0; k < 3; k++) expect(baked[k] * l.mirror[k] * EXPOSURE, `${h} ${k}`).toBeCloseTo(drawn[k], 6);
-      expect(Math.max(...l.mirror), `${h}`).toBeLessThan(2);
+  it('lays a path on the far sea by a low sun and by a low moon, each its own, and by neither when it is high or as the one gives way to the other', () => {
+    expect(at(20.9).lane).toBeGreaterThan(0.5);
+    expect(at(5.2).lane).toBeGreaterThan(0.5);
+    expect(at(21.75).lane).toBeLessThan(-0.1);
+    expect(Math.abs(at(13).lane)).toBeLessThan(0.02);
+    expect(Math.abs(at(1).lane)).toBeLessThan(0.1);
+    let was = at(0).lane;
+    for (let h = 0; h <= 24; h += 0.01) {
+      const { lane } = at(h);
+      expect(Math.abs(lane - was), `${h}`).toBeLessThan(0.08);
+      was = lane;
     }
-    // by night there is next to nothing in it
-    expect(sum(at(0.5).mirror)).toBeLessThan(0.12 * sum(at(12).mirror));
-  });
-
-  it('has a sun small enough in the baked sky to lay a lane on the water while it is up, and none to lay one once it has set', () => {
-    for (const h of [DAY.rise + 0.3, 12, 20.9, DAY.set - 0.3]) expect(at(h).sunSize, `${h}`).toBeLessThan(0.07);
-    // the disc is as much dimmer as it is wider, so five times across is a twenty-fifth as bright and lost in the sky round it
-    for (const h of [0, 3, DAY.rise - 0.2, DAY.set + 0.2, 22]) expect(at(h).sunSize, `${h}`).toBeGreaterThan(0.29);
-  });
-
-  it('knows the renderer’s baked sky as it is written, so that a renderer that changes its sky is noticed', () => {
-    const wgsl = readFileSync(new URL('../node_modules/artshape-render/src/render/env.ts', import.meta.url), 'utf8');
-    const sky = wgsl.slice(wgsl.indexOf('fn daylight'), wgsl.indexOf('// aureole'));
-    for (const line of [
-      'let sunHeight = clamp(sunDir.z, 0.05, 1.0);',
-      'let warmth = 1.0 - smoothstep(0.1, 0.6, sunHeight);',
-      'let zenith = mix(vec3f(0.28, 0.46, 0.85), vec3f(0.40, 0.42, 0.62), warmth * 0.6);',
-      'let horizon = mix(vec3f(0.78, 0.80, 0.82), vec3f(0.95, 0.72, 0.50), warmth);',
-      'var col = mix(horizon, zenith, pow(clamp(h, 0.0, 1.0), 0.55));',
-    ])
-      expect(sky).toContain(line);
-    expect(bakedSky(0, [0, 0, 1])).toEqual([0.78, 0.8, 0.82]);
-    expect(bakedSky(1, [0, 0, 1])).toEqual([0.28, 0.46, 0.85]);
-    bakedSky(0, [1, 0, 0]).forEach((v, k) => expect(v).toBeCloseTo([0.95, 0.72, 0.5][k], 9));
   });
 
   it('dims the smoke with the day: whole as the game opens, and a small part of it at night', () => {
     for (const v of at(DAY.opens).air) expect(v).toBeCloseTo(1, 6);
-    for (const v of at(0.5).air) {
-      expect(v).toBeGreaterThan(0.03);
-      expect(v).toBeLessThan(0.3);
-    }
+    // as much of it as there is of the light on the ground, a third or so, or it would shine
+    const [r, g, b] = at(0.5).air;
+    expect(0.2126 * r + 0.7152 * g + 0.0722 * b).toBeGreaterThan(0.2);
+    expect(0.2126 * r + 0.7152 * g + 0.0722 * b).toBeLessThan(0.45);
+    expect(b).toBeLessThan(0.7);
   });
 
   it('falls on level ground no harder at any hour than when the game opens, so sand and snow are never burnt out', () => {
     const light = makeLight();
     const falls = (hour: number) => {
       const { sunColour, sunDir, ambient } = lightAt(hour, light);
-      return [0, 1, 2].map((c) => sunColour[c] * Math.max(0, sunDir[2] / Math.hypot(...sunDir)) + ambient * 0.5);
+      // a quarter of the sun's comes back, and the sky is baked at six tenths
+      return [0, 1, 2].map((c) => 0.25 * sunColour[c] * sunDir[2] + ambient * 0.6);
     };
     const opening = falls(DAY.opens);
     for (let hour = 0; hour < 24; hour += 0.1) {
@@ -229,78 +248,106 @@ describe('the light', () => {
   });
 });
 
-describe('the hour the sky’s light is baked at', () => {
-  it('is rounded to a step of five seconds at the most, and the same however the hour was come to', () => {
-    const seen = new Set(hours.slice(0, -1).map(skyHour));
-    expect(seen.size).toBeGreaterThan(DAY.seconds / 10);
-    expect(seen.size).toBeLessThanOrEqual(DAY.seconds / 1.5);
-    expect(skyHour(23.999)).toBe(skyHour(0));
-    for (const h of hours.slice(0, -1)) expect(Math.abs(((skyHour(h) - h + 36) % 24) - 12)).toBeLessThan(0.1);
+describe('the land under the light', () => {
+  const GRASS: Rgb = [0.085, 0.105, 0.045];
+  const every = Array.from({ length: 240 }, (_, k) => at(k / 10));
+
+  it('is darker in the shade than the sky that lights it, at every hour: a dusk has silhouettes, and a night', () => {
+    for (const l of every) {
+      const flat = Math.hypot(l.sunAt[0], l.sunAt[1]);
+      // away from the sun, a little over the level, where the sky is at its darkest beside the land
+      const behind = airSky(l, [(-l.sunAt[0] / flat) * 0.998, (-l.sunAt[1] / flat) * 0.998, 0.06]);
+      const land = greyOf(given(l, GRASS, false));
+      expect(land / greyOf(behind), l.hour.toFixed(1)).toBeLessThan(0.62);
+      // and still there to be seen
+      expect(land, l.hour.toFixed(1)).toBeGreaterThan(0.012);
+    }
   });
 
-  it('comes round every second while the sun is low, so that its lane on the water is not seen to jump, and seldom while it is high', () => {
-    const apart = (from: number, to: number) => {
-      const seen = new Set<number>();
-      for (let h = from; h < to; h += SECOND / 4) seen.add(skyHour(h));
-      return (to - from) / SECOND / seen.size;
+  it('can be flown over at every hour: open ground, a wood and the sky are told apart on a screen in a lit room, and the sky is the brightest', () => {
+    // such a room lays some ten to fifteen of 255 over the whole of a screen, and what is darker than that is all one black
+    const CROWN: Rgb = [0.035, 0.048, 0.02];
+    for (const l of every) {
+      const flat = Math.hypot(l.sunAt[0], l.sunAt[1]);
+      const sky = skyOn(l);
+      const seen = (c: Rgb) => greyOf(shown(c, l.dark));
+      const behind = seen(airSky(l, [(-l.sunAt[0] / flat) * 0.998, (-l.sunAt[1] / flat) * 0.998, 0.06]));
+      const [grass, crown] = [GRASS, CROWN].map((c) => seen(given(l, c, false, sky)));
+      const when = l.hour.toFixed(1);
+      expect(grass, when).toBeGreaterThan(34);
+      expect(crown, when).toBeGreaterThan(20.5);
+      expect(grass - crown, when).toBeGreaterThan(11);
+      expect(behind - grass, when).toBeGreaterThan(14);
+    }
+  });
+
+  it('has moonlight and moon shade told apart as soon as the moon is up and until it goes, and more the higher it stands', () => {
+    /** How much brighter grass is shown in the moon's light than out of it. */
+    const apart = (h: number) => {
+      const l = at(h);
+      const sky = skyOn(l);
+      const [lit, not] = [true, false].map((by) => greyOf(shown(given(l, GRASS, by, sky), l.dark)));
+      return lit - not;
     };
-    for (const low of [DAY.rise + 0.1, DAY.set - 1.6]) expect(apart(low, low + 1.5)).toBeLessThan(1.1);
-    expect(apart(9, 17)).toBeGreaterThan(4);
+    const up = every.filter((l) => l.dark > 0.95 && l.shine > 0.98).map((l) => l.hour);
+    expect(up.length).toBeGreaterThan(48);
+    for (const h of up) expect(apart(h), h.toFixed(1)).toBeGreaterThan(10.5);
+    for (const h of [0, 1, 2]) expect(apart(h), `${h}`).toBeGreaterThan(13);
+    // and it is still a moon: never half of what the sun at noon is
+    for (const l of every)
+      if (l.sunAt[2] < 0) expect(greyOf(l.sunColour), l.hour.toFixed(1)).toBeLessThan(greyOf(at(13).sunColour) / 2.2);
   });
 
-  it('takes the sun’s lane off the water a little at each bake as it sets, and brings it back so as it rises', () => {
-    // how bright the disc is, not how big: widened evenly, it lost a third of its light at one bake and a third of the rest at the next
-    const bakes = [...new Set(hours.slice(0, -1).map((h) => skyHour(h)))];
-    for (let h = 4; h < 7; h += SECOND / 8) bakes.push(skyHour(h), skyHour(h + 16));
-    const round = [...new Set(bakes)].sort((a, b) => a - b).map((h) => shines(at(h)));
-    let most = 0;
-    round.forEach((now, k) => (most = Math.max(most, Math.abs(round[(k + 1) % round.length] - now))));
-    expect(most).toBeLessThan(0.025);
-    expect(shines(at(DAY.set - 0.7))).toBe(1);
-    for (const h of [DAY.set + 0.2, DAY.rise - 0.2, 0]) expect(shines(at(h)), `${h}`).toBeLessThan(0.05);
+  it('is lit by no violet: what falls in the shade has as much green as red at every hour', () => {
+    for (const l of every) {
+      const [r, g, b] = skyOn(l);
+      expect(g / r, l.hour.toFixed(1)).toBeGreaterThan(1);
+      expect(g / Math.sqrt(r * b), l.hour.toFixed(1)).toBeGreaterThan(0.899);
+    }
   });
 
-  it('moves what falls on the ground by no more than is not seen from one bake to the next, at dusk and at dawn as by day', () => {
-    // the hours it is baked at, right round, and back to the first
-    const bakes = [...new Set(hours.slice(0, -1).map(skyHour))].sort((a, b) => a - b);
-    const falls = bakes.map((h) => skyFalls(at(h).skySun));
-    let most = 0;
-    falls.forEach((now, k) => {
-      const next = falls[(k + 1) % falls.length];
-      now.forEach((v, c) => (most = Math.max(most, Math.abs(next[c] - v) / v)));
-    });
-    expect(most).toBeLessThan(0.025);
-    // and by midnight it is a good deal bluer than it was at dusk
-    const [night, dusk] = [skyFalls(at(0).skySun), skyFalls(at(21.4).skySun)];
-    expect(night[2] / night[0]).toBeGreaterThan(1.2 * (dusk[2] / dusk[0]));
+  it('has a sun worth the name while there is one to cast a shadow, and a moon that is more of the night than the sky is', () => {
+    for (const h of [6.5, 8, 10.5, 13, 16, 18, 19.5, 20]) {
+      const l = at(h);
+      expect(greyOf(given(l, GRASS, true)) / greyOf(given(l, GRASS, false)), `${h}`).toBeGreaterThan(2);
+    }
+    // and a low one is gold
+    const [r, , b] = given(at(20), [0.1, 0.1, 0.1], true);
+    expect(r / b).toBeGreaterThan(1.35);
+    for (const h of [0, 1, 2]) {
+      const l = at(h);
+      expect(greyOf(given(l, GRASS, true)) / greyOf(given(l, GRASS, false)), `${h}`).toBeGreaterThan(1.8);
+    }
   });
 });
 
-/** How bright the sun is in the baked sky, as a share of what it is by day: the wider it is, the dimmer. */
-function shines({ sunSize }: Light): number {
-  return (DAY.sun.size / sunSize) ** 2;
-}
+describe('the hour the sky’s light is baked at', () => {
+  /** Every one there is, right round. */
+  const bakes: number[] = [];
+  for (let h = 0; h < 24; h += DAY.bake / 3) if (skyHour(h) !== bakes[bakes.length - 1]) bakes.push(skyHour(h));
 
-/** What falls on level ground from the sky the renderer bakes for a sun that way: its `daylight`, summed over the sky, but for the sun's disc. */
-function skyFalls(sun: readonly number[]): number[] {
-  const mix = (a: readonly number[], b: readonly number[], k: number) => a.map((v, c) => v + (b[c] - v) * k);
-  const share = Math.min(1, Math.max(0, (Math.max(0.05, sun[2]) - 0.1) / 0.5));
-  const warm = 1 - share * share * (3 - 2 * share);
-  const zenith = mix([0.28, 0.46, 0.85], [0.4, 0.42, 0.62], warm * 0.6);
-  const horizon = mix([0.78, 0.8, 0.82], [0.95, 0.72, 0.5], warm);
-  const round = mix([1.4, 1.1, 0.8], [1.6, 0.9, 0.5], warm);
-  const [out, up, turns] = [[0, 0, 0], 16, 48];
-  for (let i = 0; i < up; i++) {
-    // rings of the sky that each light level ground by the same
-    const z = Math.sqrt((i + 0.5) / up);
-    const level = Math.sqrt(1 - z * z);
-    for (let j = 0; j < turns; j++) {
-      const a = (2 * Math.PI * (j + 0.5)) / turns;
-      const near = Math.max(0, Math.cos(a) * level * sun[0] + Math.sin(a) * level * sun[1] + z * sun[2]);
-      mix(horizon, zenith, z ** 0.55).forEach((v, c) => {
-        out[c] += (v + round[c] * near ** 6 * 0.55 + [0.9, 0.85, 0.75][c] * near ** 30 * 0.6) / (up * turns);
-      });
+  it('is the nearest of so many round the day, the same however the hour was come to', () => {
+    expect(new Set(bakes).size).toBe(Math.round(24 / DAY.bake));
+    expect(skyHour(24 - 1e-4)).toBe(skyHour(0));
+    for (const h of hours.slice(0, -1)) {
+      expect(Math.abs(((skyHour(h) - h + 36) % 24) - 12), `${h}`).toBeLessThanOrEqual(DAY.bake / 2 + 1e-9);
+      expect(skyHour(skyHour(h)), `${h}`).toBe(skyHour(h));
     }
-  }
-  return out;
-}
+  });
+
+  it('moves no colour of the shade by what is seen from one bake to the next, at first light as by day', () => {
+    // a night sky is a twentieth as bright as the dawn's: mixed straight from one to the other it went a third of the way to orange at one bake
+    let [most, when] = [0, 0];
+    bakes.forEach((h, n) => {
+      const [a, b] = [at(h), at(bakes[(n + 1) % bakes.length])];
+      for (const c of ['zenith', 'sunward', 'leeward'] as const)
+        for (let k = 0; k < 3; k++) {
+          // of what it is, or of the six tenths that a whole sky is baked at where there is less of it than that, and so less of it in the shade
+          const [now, next] = [a[c][k] / a.level, b[c][k] / b.level];
+          const moved = Math.abs(now - next) / Math.max(now, 0.6);
+          if (moved > most) [most, when] = [moved, h];
+        }
+    });
+    expect(most, `at ${when}`).toBeLessThan(0.03);
+  });
+});

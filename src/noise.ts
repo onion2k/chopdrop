@@ -117,3 +117,24 @@ export function ridged(x: number, y: number, seed: number, octaves: number, lacu
   }
   return sum / norm;
 }
+
+/**
+ * A square of noise whose edges meet, so that four million texels each cost a look-up and not a sum of octaves: with the
+ * noise itself in the loop the ground took four times as long to paint as the island to build. `period` of its cells go to a side.
+ */
+const TILE = 256;
+const TILE_MASK = TILE - 1;
+export function noiseTile(seed: number, period: number, octaves: number): Float32Array {
+  const out = new Float32Array(TILE * TILE);
+  for (let j = 0; j < TILE; j++)
+    for (let i = 0; i < TILE; i++) {
+      const [u, v] = [i / TILE, j / TILE];
+      // the noise and the noise a tile before it, faded from one to the other across the tile
+      const at = (a: number, b: number) => fbm((u + a) * period, (v + b) * period, seed, octaves);
+      out[j * TILE + i] = (at(0, 0) * (1 - u) + at(-1, 0) * u) * (1 - v) + (at(0, -1) * (1 - u) + at(-1, -1) * u) * v;
+    }
+  return out;
+}
+/** Where in a tile a place is, a cell of it being `cell` metres. */
+export const inTile = (x: number, y: number, cell: number) =>
+  ((Math.floor(y / cell) & TILE_MASK) << 8) | (Math.floor(x / cell) & TILE_MASK);

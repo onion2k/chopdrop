@@ -4,8 +4,9 @@ An arcade helicopter game: fly about, pick deliveries up and set them down
 where they are wanted. TypeScript, Vite, and WebGPU through
 [artshape-render](https://github.com/onion2k/artshape-render), with the
 physics from [artshape-physics](https://github.com/onion2k/artshape-physics).
-The README says what the game is; this file says how it is made. The house
-rules in `~/.claude/CLAUDE.md` apply too.
+The README says what the game is; this file says how it is made, and
+[docs/look.md](docs/look.md) how the picture is, which is read before anything
+drawn is changed. The house rules in `~/.claude/CLAUDE.md` apply too.
 
 The helicopter is built, and the island it flies over: flown from the
 keyboard, by touch or by a gamepad, with a chase camera, over land and sea made at boot
@@ -25,9 +26,10 @@ helicopter hangs 1.5 m over the surface. The bucket is put out and taken in
 by the player (B, or the badge beside the radar), filled by being let down
 into a lake or the sea, and emptied by itself over a fire; the fires burn
 in flames and smoke drawn by the renderer's particles, blown by a wind that
-gusts and turns once round in six minutes. It is lit as real things are, by a
-sun and a moon that go round in twenty minutes of the game, with lamps by
-night. The plan the game was first
+gusts and turns once round in six minutes. It is drawn to look like a real
+place, gritty and not cartoony, lit by a sun and a moon that go round in twenty
+minutes of the game, with lamps by night, and all of it is made by code as the
+page loads. The plan the game was first
 built by has all landed, and there is no physics. What is being built now,
 the handling, the look and the wash made better, is in
 `~/.claude/plans/expressive-jumping-waterfall-of-5fc72fa8-7302-45e4-8110-d7c9b8d242c0.md`,
@@ -78,14 +80,16 @@ download does not wobble, so it is held to the byte: a change that adds to
 it writes the perf baseline again and says by how much, and one that
 should not have is looked into. The boot held is a warm one. The gate tells
 a cold one beside it, in a browser with no shaders compiled, as a player's
-first visit is: 2.5 s here, most of the 3 s it may take, so what the first
+first visit is: 2.7 s here, most of the 3 s it may take, and most of that is compiling
+shaders. The painting is done on two threads beside the page (`src/aside.ts`)
+while it builds the rest, and no shader is compiled that nothing is drawn with, nor
+before the first frame one that only a lower rung is (`src/one-look.ts`). Firefox and Safari take up to
+half as long again and twice as long, so what the first
 frame has to compile is weighed before it is added. The renderer compiles a
-thing's shaders when it is first handed one, so a speck with the ground's
-texture on it is handed over before the island is built (`firstGround`), and
-the first frame waits for those, for the plain ones and for the six the sky's
-light is baked with, without which whatever is in the shade is black; the
-builds that smooth its edges and those of what gives out light come in behind
-it, as the boot screen fades, and `window.game.ready` is true once they are.
+thing's shaders when it is first handed one, so a speck of each kind there is
+is handed over before the island is built (`firstOfEach`), and the first frame
+waits for those and for our own; those of what gives out light come in behind it,
+as the boot screen fades, and `window.game.ready` is true once they are.
 
 The game itself is held too, played by the autopilot:
 
@@ -251,82 +255,29 @@ says why. Look at every picture.
   draws it in, and one too near behind tilts its line up or down by the
   least that leaves it room, no further out than it was; and its aim is pulled back wherever the
   helicopter would leave the view (`keepInView`).
-- The light is one record, `Light` in `src/day.ts`, written over each frame by
-  `lightAt` for the hour, which is the game's time (`hourAt`) and nothing
-  else's: no rule of the game reads it, and it is in no save. The page hands
-  its arrays to the renderer once, as `LOOK`, `SKY` and `HAZE`. `KEYS` there is
-  the day as so many hours each lit by hand, and what lies between them is
-  mixed. There is one light that casts a shadow, the sun's until it has set and
-  then the moon's, and it passes from one to the other while it is at nothing.
-  `src/sky-light.ts` bakes the sky's light on things again every tenth of an
-  hour, and twice as often while the sun is down, each by so little that the
-  land is not seen to change; the water, which mirrors the baked sun, is, so
-  while the sun is low it bakes every second, and four times in one as the sun
-  sets or rises, when the sun in it is widened until it lays no lane (`DAY.low`,
-  `DAY.last`, `DAY.sun`). It bakes through `steadyDevice` (`src/steady-device.ts`),
-  which puts right a call of the renderer's that Chromium comes to refuse after
-  some two hundred of them. `src/heavens.ts` is the stars, the sun and the
-  moon, a mesh round the eye. `src/lamps.ts` is what is lit by night: `lampsOn`
-  finds where the lamps stand from the pads and the structures' blocks, and
-  `Lamps` says each frame which of them light anything on the screen, with the
-  fires, the flares and the beam under the helicopter's nose, which is turned
-  down for whatever it meets first, land, treetop, bridge or tower. The sun's
-  shadows are drawn over 300 m ahead of the camera, cast by what stands within
-  256 m of the helicopter, and fade out at the edge. A thing that must be seen
-  by night gives out light of its own, its paint's `glow` in `scene.ts`.
-- `src/ground-map.ts` is the land's colour, four pictures painted at boot from
-  what each triangle is made of, its slope, its height, how near water is and
-  what stands over it, so that one kind of ground runs into the next.
-  `src/ground-fade.ts` takes out of the renderer's shader what fades such a
-  picture away with distance, which drew a white line along every crest.
-  `src/far-foam.ts` puts right its foam, which is eased by the pixel where it
-  goes by the depth, and flickered white along the horizon.
-  `src/one-look.ts` keeps the renderer from compiling its toon builds, which are
-  never drawn here and made a first visit wait another second. Those three and
-  `steady-device.ts` go when the renderer has its own answer; the tests of
-  the first two fail when it might. Its colours, and those in `scene.ts`, are the
-  things' own, as they are and not as they look in the sun: how they look is
-  the light's doing.
-- The water is drawn clear, by a pass of the renderer's own over the finished
-  picture, and is only looked at: `water.ts` says what is water and how high,
-  and the surface drawn heaves about that by 0.16 m at the most.
-  `src/clear-water.ts` has its look, `CLEAR`, every length named in metres
-  because the renderer's own are a pond's, and `shoreField`, how far each place
-  on the sea is from land, which the surf is drawn by; fresh water is far from
-  everything in it, or every river would be white, but where it falls (`FALLS`),
-  the steeper the whiter. `scene.ts` lays the sea as one
-  sheet to the horizon, leaving out what is under land, and draws the land on
-  down under it to `BED.depth`, over a flat dark floor. The rivers are one sheet
-  over the land's own grid (`src/river-sheet.ts`) and not ribbons along their
-  runs, which double back on themselves: it is no higher over the ground than a
-  river is deep, so that it goes down with the ground at a fall, but flat over a
-  pool. A lake is drawn over its own squares alone, and its banks are in the
-  rivers' sheet, which has the lake's level at every corner the two share, or
-  there were cracks and teeth between them; it ends under land by more than the
-  swell lifts it. What is seen to touch a river, the spray and the rings, is put
-  by the height it is drawn at (`scene.waterAt`), since the game flies by a level
-  that is metres over it at a fall. `ground-map.ts` paints
-  that bed as it looks through the water, darker with depth to the deep's own
-  colour, or there was a bright line round everything seen against it.
-  `Light.mirror` tints the sky the renderer bakes to the one we draw, by the
-  `EXPOSURE` the water has and the sky has not, so the far sea meets the haze. It moves by the game's time. A speck of it is handed over
-  with the ground's (`firstWater`), or a first visit began on dry sea beds. The
-  helicopter's shadow falls through it to the bed, and it is the rings
-  (`src/ripples.ts`: eight for the rotor, four for the bucket, stepped with the
-  game) and the spray that say how high it is.
+- **What is drawn** is all in [docs/look.md](docs/look.md): the light and the sky,
+  the land and what grows on it, the water, the helicopter, the made things, how a
+  frame is put together out of several, and our lines in the renderer's shaders.
+  Four things of it are the game's business. No rule of the game reads any of it.
+  Where things stand is the game's, and what is drawn is drawn there: a tree
+  within its `TREE_SHAPE`, a structure within its blocks, the helicopter to its
+  `HELICOPTER.size`. The light goes by the game's time (`day.ts`, `hourAt`), as all
+  that moves in the picture does, so the same steps give the same picture. And
+  nothing that is only drawn looks solid where a helicopter can fly, nor hides what
+  a player has to find.
 - `src/quality.ts` is the ladder the picture steps down on a machine that
   cannot keep up, two seconds of slow frames to a rung, four at the most, and
-  never back up: first the smoothed edges, then a sharp screen's extra pixels,
-  what the lamps light and the water's finest ripples with the light on its bed,
-  then the shadows. Never the particles, which a fire
-  and a flare are found by. The game does not know of it. `?rung=N` holds one.
+  never back up: first the pixels the scene is drawn with, then what the lamps
+  light, the water's finest ripples and half of what grows, then the shadows.
+  Never the particles, which a fire and a flare are found by. The game does not
+  know of it. `?rung=N` holds one.
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
   at a point, from where the helicopter is, how fast its rotor turns and how
   hard it is pulling (`thrust`).
   `src/sway.ts` is the trees in it, a pool of those moving, sized once, each
   sprung back upright and let go when it is still, taking the wash three
   quarters up each tree (`SWAY.crown`), so a helicopter hovering just over
-  a wood bows it; `scene.ts` leans them from their feet by what it says.
+  a wood bows it; `trees/forest.ts` leans them from their feet by what it says.
   The autopilot flies over `game.canopy`, the crowns upright and bounded by
   the lean they had before the wash grew (`flightLean`), so its way over a
   wood does not move with the trees. Both find the trees near a point through
@@ -352,7 +303,8 @@ bridge`, `landed 6` and `touched 0.90 0.00`, the skids down, which
   camera (`look` parks it, `chase` sends it back, and `state().camera` has
   its lens as drawn, the lean and the width), the light (`hour`, which puts
   it at one, and `state().light`: the hour, how dark it is and how many lights
-  are lit), the picture's rung and size (`state().picture`), how it is being flown
+  are lit), the picture's rung and size, and whether it has come to rest
+  (`state().picture`), how it is being flown
   (`state().input`: keys, touch or pad, the controls read and the lever) and
   measuring. Real fingers come from `fingers` in `smoke/game.ts`, through
   Chromium's touch protocol, several at once. Each thing
@@ -367,8 +319,8 @@ bridge`, `landed 6` and `touched 0.90 0.00`, the skids down, which
   works on, sampled on the triangles that are drawn, and the algorithms
   that read a grid (the flood, the flow, the distances); `noise.ts` is the
   seeded noise. Chance comes from `random.ts`, handed in. `scene.ts` is the
-  island and the helicopter as drawn; `matrix.ts` places, tilts and spins;
-  `meshes.ts` builds the shapes.
+  world as drawn, put together from `props/`, `trees/` and the helicopter's own
+  files; `matrix.ts` places, tilts and spins.
 - `src/progress.ts` is the save: the best time on each level by its
   name, and the structures collected by theirs, kept under
   `chopdrop-save-v1`, read as if anyone had written it. `handling` in it is the
@@ -551,15 +503,19 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   and `groundAt`; the invariants hold the helicopter to its ground; the
   fuzzer flies it, off the pads and onto them, and low at rising land.
 - **The trees**, for scenery there are thousands of: placed by habitat in
-  `island.ts`, shaped to about a hundred and fifty triangles a crown in
-  `meshes.ts` to the size `TREE_SHAPE` in `arena.ts` says, which the game goes
-  by, and drawn by `scene.ts` instanced, a trunk group and a crown
-  group a kind, each tree's colour moved a little by its own shade. They
-  are moving groups, since a still one cannot be written again, and a kind
-  is written only on a frame one of its trees moves.
+  `island.ts`, their heights and widths `TREE_SHAPE` in `arena.ts`, which the
+  camera and the autopilot keep clear of (`canopy.ts`) and
+  `test/canopy.test.ts` holds what is drawn to; drawn by `trees/`, a few models a
+  kind made of cards of leaves, fewer of them the further off, those in view
+  written into the renderer's groups each frame by `trees/forest.ts`.
+- **What covers the ground**, for anything small that grows or lies on it and is
+  only looked at: which stands where by `growth.ts`, `cover-grass.ts` and
+  `cover-things.ts`, nowhere that `cover-kept.ts` keeps bare; drawn by the
+  `cover-*` passes, bent by the air `cover-air.ts` says; ruled by the `cover`
+  tests, of which one holds that nothing hard stands where it would be flown into.
 - **The downwash**, for anything the rotor's air moves: `washAt` in
   `downwash.ts`, taken by `sway.ts` for the trees, which `game.ts` steps
-  after the helicopter; leaned by `scene.ts` with `lean`; read by `debug.ts`
+  after the helicopter; leaned by `trees/forest.ts` with `lean`; read by `debug.ts`
   (`sway`); ruled by `checkSway` in `invariants.ts`, against the wash it
   was last stepped in; played by the fuzzer's forest run; brought down into
   a wood by key in `smoke/game.spec.ts`; pictured in `downwash.png` and
@@ -567,8 +523,9 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   gate in the wood at `WOOD` (`smoke/game.ts`), over a wood bowed and over
   the west lake with the spray up.
 - **The water**, for anything drawn on it or under it: its look and its shore
-  in `clear-water.ts`, its rings in `ripples.ts`, its sheets and bed in
-  `scene.ts`, `river-sheet.ts` and `ground-map.ts`, its sky from `day.ts`; what floats on it stands
+  in `clear-water.ts`, drawn by `matter/water.ts`, its rings in `ripples.ts`, its
+  falls in `falls.ts`, its sheets and bed in `scene.ts`, `river-sheet.ts` and
+  `ground-map.ts`, its sky from `day.ts`; what floats on it stands
   deeper than the swell drops, as the boat does; read by `debug.ts`
   (`state().water`); ruled by `test/clear-water.test.ts`,
   `test/river-sheet.test.ts` (no dry notch, no edge to be seen, nothing hung in
@@ -581,7 +538,7 @@ its `package.json` script, its place in `npm run check` and its unit tests:
 - **The light**, for anything that changes with the hour, or must be seen by
   night: worked out by `day.ts` from the game's time and never read by the
   game; the lamps put where they stand by `lampsOn` and lit by `Lamps`; what
-  gives out light painted with a `glow` in `scene.ts`; the smoke, the spray and
+  gives out light painted with a `glow`, and the lamps' bulbs in `props/bulbs.ts`; the smoke, the spray and
   the columns coloured by the hour's `air`; set and read by `debug.ts` (`hour`,
   `state().light`), and by `?hour=N`; ruled by `test/day.test.ts` (no jump in
   light or shadow between one frame and the next, never too dark to fly by),
@@ -614,6 +571,7 @@ its `package.json` script, its place in `npm run check` and its unit tests:
 - **No tight coupling.** A module takes what it needs as arguments or
   options. It does not import game state, and lower modules do not import
   content. `main.ts` is the only place that wires everything together.
+  `test/layers.test.ts` holds who may import `arena.ts`'s content.
 - **Chance is handed in.** `Game` takes a `random`; nothing in `src/` calls
   `Math.random` itself.
 - **Nothing is made each frame.** Pools are sized once and written into;

@@ -1,12 +1,13 @@
 /**
- * The lamps of the island, and everything else on it that throws light by night: the ring of white ones round every
- * pad, the red one on every tower's top and the white ones down its faces, the row along each bridge's rails, the beam
+ * The lamps of the island, and everything else on it that throws light by night: the ring of small green ones let into the edge
+ * of every pad, the red one on every tower's top and the pale ones down its faces, the row along each bridge's rails, the beam
  * under the helicopter's nose, the fires and the flares.
  *
- * A lamp is two things. What is seen of it is a bulb, a small box the scene draws giving out its own light, which costs next
- * to nothing and shows from right across the island. What it lights is a flood, a light the renderer walks for every
- * pixel there is, so there is one for a whole pad and not one for each of its lamps, and only those near enough for what
- * they light to be made out are handed over. By day there are none at all, and the page pays for none.
+ * A lamp is two things. What is seen of it is a bulb, a bead of glass the scene draws giving out its own light, which costs next
+ * to nothing and shows from right across the island. What it lights is a flood, which the renderer walks, so there is one for a
+ * stretch of a bridge and not one for each of its lamps, and only those near enough for what they light to be made out are
+ * handed over. A pad's own lamps each throw one too, a fan on the slab a few paces across with the dark between them, but only
+ * at the pads the eye is near. By day there are none at all, and the page pays for none.
  *
  * Every lamp comes on at a darkness of its own, from a hash of where it is and never from chance, so a dusk is lamps coming
  * on here and there and not a switch thrown. It all follows from the game's time and the hour, so the same time is the
@@ -31,13 +32,14 @@ export interface Seen {
 
 /**
  * Where the bulbs are: `count` round a pad, `inside` its edge and `over` its top; down a tower's two faces that are flown
- * at, one every `every` metres from its top, where its bands meet; and along a rail, one about every `every` metres.
- * `size` is a bulb's, and `dusk` how dark it is when the first comes on, the last, and how long each takes.
+ * at, one every `every` metres from its top, where its bands meet, `off` the face, and one `over` its top; and along a rail,
+ * `over` it, one about every `every` metres. What holds each of them is made where this says it is. `size` is how wide a bulb is, and
+ * `dusk` how dark it is when the first comes on, the last, and how long each takes.
  */
 export const LAMPS = {
-  pad: { count: 12, inside: 0.35, over: 0.08, size: 0.32 },
-  tower: { every: 7, size: 0.5, top: 1.1 },
-  rail: { every: 6, inside: 0.15, size: 0.34 },
+  pad: { count: 12, inside: 0.35, over: 0.11, size: 0.14 },
+  tower: { every: 7, off: 0.16, size: 0.16, over: 0.42, top: 0.34 },
+  rail: { every: 6, inside: 0.15, over: 0.09, size: 0.13 },
   dusk: { first: 0.3, last: 0.7, takes: 0.08 },
 };
 
@@ -45,30 +47,51 @@ export const LAMPS = {
  * What throws light, and how much: `reach` is where it ends, in metres, and `strength` how bright it is, in the light the
  * renderer lights; `up` is how far over the thing itself it stands, so that it lights the ground round it and not a spot.
  * Past `range` times its reach from the eye a light is not handed over, and it fades over the last `fade` of those before that: a pad's
- * is gone at 340 m, and a fire's, which lights a wood, at 950.
+ * is gone at 340 m, and a fire's, which lights a wood, at 1350. What the lamps at a pad's edge light, each its own few paces, is gone
+ * before the eye can be near two pads at once, so that only one pad's are ever handed over.
  *
  * The helicopter's beam comes from before its nose, `ahead` of its middle, `down` below the level by that many radians, and
  * is whole inside the first angle of its cone and gone past the second, in degrees. Its `strength` is what falls on the first
  * thing it meets, land or treetop, and it is turned up for one further off, up to `most` metres, as an eye opens: one bright
- * enough from thirty metres up burnt the ground out white at a hover. What it meets is looked for at so many `looks` along it,
- * and what stands on the island by so many `strides`, and it `opens` and closes to that by so much of the way a second, or at
- * once where the helicopter has gone faster than `carried`, in metres a second, which is to have been put there. `half` is how far any lamp carries before it is down to
- * half. A fire's grows with the root of how many of its patches burn, `full` being all that are lit at its start, and flickers
- * by `flicker` of itself.
+ * enough from thirty metres up burnt the ground out white at a hover. Going by a tree that stands over it, it is turned up for
+ * no further than `beside`. Grass, earth and leaves give back a third of what concrete, sand and bare rock do, and a pool on them
+ * was lost beside the moon's light, so on what gives back `under` so much of it or less it has the strength that `dim` says,
+ * coming down to its own on what gives back `over` that: the grass is plain, and the rock is not burnt. What it meets is looked
+ * for at so many `looks` along it, and what stands on the island by so many `strides`, and it `opens` and closes to that by so
+ * much of the way a second, or at once where the helicopter has gone faster than `carried`, in metres a second, which is to have
+ * been put there.
+ *
+ * `half` is how far any lamp carries before it is down to half. A fire's is two, one over either end of what burns, up where its
+ * flames end, so that the wood and the slopes for a good way round are lit from between the trees and the ground under it no harder
+ * than they are. It grows with the root of how many of its patches burn, `full` being all that are lit at its start, and each half
+ * of it flickers by `flicker` of itself.
  */
 export const FLOODS = {
   range: 10,
   fade: 3,
   half: 8,
-  pad: { reach: 34, strength: 5, up: 5, colour: [1, 0.86, 0.66] as Rgb },
-  tower: { reach: 40, strength: 7, up: 1.5, colour: [1, 0.16, 0.08] as Rgb },
-  deck: { reach: 30, strength: 4, up: 4, every: 18, colour: [1, 0.86, 0.66] as Rgb },
-  fire: { reach: 95, strength: 60, up: 6, full: 10, flicker: 0.22, colour: [1, 0.42, 0.12] as Rgb },
+  pad: { reach: 34, strength: 2.6, up: 4, colour: [0.78, 1, 0.82] as Rgb },
+  edge: {
+    reach: 3,
+    strength: 7.5,
+    up: 0.45,
+    in: 0.25,
+    range: 22,
+    fade: 12,
+    pads: 1,
+    colour: [0.14, 1, 0.34] as Rgb,
+    wanted: [1, 0.5, 0.1] as Rgb,
+  },
+  tower: { reach: 40, strength: 5, up: 1.5, colour: [1, 0.16, 0.08] as Rgb },
+  deck: { reach: 30, strength: 3, up: 3, every: 18, colour: [1, 0.72, 0.42] as Rgb },
+  fire: { reach: 135, strength: 190, up: 15, full: 10, flicker: 0.22, colour: [1, 0.33, 0.075] as Rgb },
   flare: { reach: 42, strength: 14, up: 2.2, flicker: 0.3, colour: [1, 0.3, 0.12] as Rgb },
   beam: {
     reach: 170,
-    strength: 3.2,
+    strength: 7,
+    dim: { strength: 11, under: 0.08, over: 0.16 },
     most: 48,
+    beside: 9,
     ahead: 3.4,
     over: 0.4,
     down: 0.5,
@@ -76,24 +99,29 @@ export const FLOODS = {
     strides: 24,
     opens: 4,
     carried: 60,
-    cone: [8, 26],
-    colour: [1, 0.95, 0.84] as Rgb,
+    cone: [6, 28],
+    colour: [0.98, 0.98, 1] as Rgb,
   },
 };
 
-/** A bulb: where, how big, whether it is a red one, and how dark it is when it comes on. */
+/** The sorts of lamp there are: the green ones let into a pad's edge, the pale ones on the towers' faces and the bridges' rails, and the red that warns flyers off a tower's top. */
+export const LAMP_KINDS = ['pad', 'lantern', 'warning'] as const;
+export type LampKind = (typeof LAMP_KINDS)[number];
+
+/** A bulb: where, how big, which sort, and how dark it is when it comes on. */
 export interface Bulb {
   x: number;
   y: number;
   z: number;
   size: number;
-  red: boolean;
+  kind: LampKind;
   on: number;
 }
 
-/** A light that stands where it is: a pad's, a tower's or a stretch of a bridge's. */
+/** A light that stands where it is: a pad's, one of the lamps at its edge, a tower's or a stretch of a bridge's; and which pad's it is, or −1. */
 export interface Flood {
-  kind: 'pad' | 'tower' | 'deck';
+  kind: 'pad' | 'edge' | 'tower' | 'deck';
+  pad: number;
   x: number;
   y: number;
   z: number;
@@ -113,41 +141,58 @@ const onAt = (x: number, y: number, z: number) =>
   LAMPS.dusk.first +
   (LAMPS.dusk.last - LAMPS.dusk.first) * hash01(Math.round(x * 4) + Math.round(z * 4) * 7919, Math.round(y * 4), 77);
 
-/** Every bulb and every light there is on the pads and the structures. */
+/** Which way each of a pad's lamps is from its middle, from the way the pad faces. */
+export const padLamps = (): number[] =>
+  Array.from({ length: LAMPS.pad.count }, (_, k) => (2 * Math.PI * (k + 0.5)) / LAMPS.pad.count);
+/** How far along a deck so many metres `long` each lamp of a rail is from its middle. */
+export function railLamps(long: number): number[] {
+  const n = Math.max(2, Math.round(long / LAMPS.rail.every));
+  return Array.from({ length: n }, (_, k) => long * ((k + 0.5) / n - 0.5));
+}
+/** How far up a tower so many metres `tall` each lamp of a face is. */
+export function towerLamps(tall: number): number[] {
+  const { every } = LAMPS.tower;
+  return Array.from({ length: Math.ceil((tall - 1) / every) - 1 }, (_, k) => tall - (k + 1) * every);
+}
+
+/** Every bulb and every light there is on the pads and the structures, the pads' first, each pad's together and in their order. */
 export function lampsOn(pads: readonly Pad[], blocks: readonly Block[]): { bulbs: Bulb[]; floods: Flood[] } {
   const bulbs: Bulb[] = [];
   const floods: Flood[] = [];
-  const bulb = (x: number, y: number, z: number, size: number, red = false) =>
-    bulbs.push({ x, y, z, size, red, on: onAt(x, y, z) });
-  const flood = (kind: Flood['kind'], x: number, y: number, z: number) =>
-    floods.push({ kind, x, y, z: z + FLOODS[kind].up, on: onAt(x, y, z) });
-  for (const p of pads) {
-    const { count, inside, over, size } = LAMPS.pad;
-    for (let k = 0; k < count; k++) {
-      const a = p.yaw + (2 * Math.PI * (k + 0.5)) / count;
-      bulb(p.x + Math.cos(a) * (p.radius - inside), p.y + Math.sin(a) * (p.radius - inside), p.z + over, size);
+  const bulb = (kind: LampKind, x: number, y: number, z: number, size: number) =>
+    bulbs.push({ kind, x, y, z, size, on: onAt(x, y, z) });
+  const flood = (kind: Flood['kind'], x: number, y: number, z: number, pad = -1) =>
+    floods.push({ kind, pad, x, y, z: z + FLOODS[kind].up, on: onAt(x, y, z) });
+  for (const [k, p] of pads.entries()) {
+    const { over, size } = LAMPS.pad;
+    for (const a of padLamps()) {
+      const [cos, sin] = [Math.cos(p.yaw + a), Math.sin(p.yaw + a)];
+      const out = p.radius - LAMPS.pad.inside;
+      bulb('pad', p.x + cos * out, p.y + sin * out, p.z + over, size);
+      // what it lights is a little in from it, so that most of it falls on the slab
+      flood('edge', p.x + cos * (out - FLOODS.edge.in), p.y + sin * (out - FLOODS.edge.in), p.z, k);
     }
-    flood('pad', p.x, p.y, p.z);
+    flood('pad', p.x, p.y, p.z, k);
   }
   for (const b of blocks) {
     const [cos, sin] = [Math.cos(b.yaw), Math.sin(b.yaw)];
     const top = b.z + b.height;
     if (b.kind === 'tower') {
-      bulb(b.x, b.y, top, LAMPS.tower.top, true);
+      const { over, off, size } = LAMPS.tower;
+      bulb('warning', b.x, b.y, top + over, LAMPS.tower.top);
       flood('tower', b.x, b.y, top);
-      for (let z = top - LAMPS.tower.every; z > b.z + 1; z -= LAMPS.tower.every)
-        for (const face of [-1, 1])
-          bulb(b.x + (face * cos * b.length) / 2, b.y + (face * sin * b.length) / 2, z, LAMPS.tower.size);
+      for (const up of towerLamps(b.height))
+        for (const face of [-1, 1]) {
+          const out = face * (b.length / 2 + off);
+          bulb('lantern', b.x + cos * out, b.y + sin * out, b.z + up, size);
+        }
     } else if (b.kind === 'deck') {
-      const { every, inside, size } = LAMPS.rail;
-      const n = Math.max(2, Math.round(b.length / every));
-      for (let k = 0; k < n; k++) {
-        const along = b.length * ((k + 0.5) / n - 0.5);
+      const { inside, over, size } = LAMPS.rail;
+      for (const along of railLamps(b.length))
         for (const side of [-1, 1]) {
           const across = side * (b.width / 2 - inside);
-          bulb(b.x + along * cos - across * sin, b.y + along * sin + across * cos, top, size);
+          bulb('lantern', b.x + along * cos - across * sin, b.y + along * sin + across * cos, top + over, size);
         }
-      }
       const m = Math.max(1, Math.round(b.length / FLOODS.deck.every));
       for (let k = 0; k < m; k++) {
         const along = b.length * ((k + 0.5) / m - 0.5);
@@ -166,10 +211,16 @@ export interface Craft {
   yaw: number;
 }
 
-/** What the beam can fall on, for it to be set by: the top of whatever is under a point, land or treetop, and how far a point is from the nearest structure. */
+/**
+ * What the beam can fall on, for it to be set by: the land at a point, the top of whatever is there, land or treetop, how far a
+ * point is from the nearest structure, and how pale the ground is.
+ */
 export interface Tops {
+  landAt(x: number, y: number): number;
   heightAt(x: number, y: number): number;
   distanceAt(x: number, y: number, z: number): number;
+  /** How much of the light that falls on it the ground at a point gives back, nought to one. */
+  paleAt(x: number, y: number, z: number): number;
 }
 
 /** What the lights read of a fire: its patches, by state, and how many burn. */
@@ -184,15 +235,36 @@ const flicker = (t: number, which: number, by: number) =>
   by *
     (0.5 * Math.sin(t * 9.1 + which * 2.4) + 0.3 * Math.sin(t * 14.7 + which * 5.1) + 0.2 * Math.sin(t * 23.3 + which));
 
+/** The way in which `patches` are spread the furthest. */
+function longestOf(patches: readonly { x: number; y: number }[]): Point {
+  const n = patches.length;
+  const mx = patches.reduce((s, p) => s + p.x, 0) / n;
+  const my = patches.reduce((s, p) => s + p.y, 0) / n;
+  let [xx, xy, yy] = [0, 0, 0];
+  for (const p of patches) {
+    xx += (p.x - mx) ** 2;
+    xy += (p.x - mx) * (p.y - my);
+    yy += (p.y - my) ** 2;
+  }
+  const way = Math.atan2(2 * xy, xx - yy) / 2;
+  return [Math.cos(way), Math.sin(way), 0];
+}
+
 export class Lamps {
-  /** Room for every light there is at once: each flood, each fire, each flare and the beam. */
+  /** Room for every light there is at once: each flood, but only so many pads' edges, both ends of each fire, each flare and the beam. */
   readonly capacity: number;
   /** The lights of the last step, the first so many of them, each written over where it is. */
   readonly lights: PointLight[];
+  /** The pad that is wanted, whose own lamps throw amber as they shine it (`props/parcels.ts`), or −1. */
+  padWanted = -1;
   private readonly beam: PointLight;
   private n = 0;
-  /** How far off the beam is set for, and the game time it was last set at. */
+  private readonly edges: number;
+  /** The way each fire is longest, by which its patches are of one end of it or the other. */
+  private readonly longest: readonly Point[];
+  /** How far off the beam is set for and how strong it is there, and the game time it was last set at. */
   private met = 0;
+  private strong = 0;
   private metAt = -Infinity;
   private readonly view = { x: 0, y: 0, z: 0, dx: 1, dy: 0, dz: 0, cos: 0, sin: 1, all: true };
 
@@ -202,7 +274,10 @@ export class Lamps {
     private readonly people: readonly { x: number; y: number; z: number }[],
     private readonly tops: Tops,
   ) {
-    this.capacity = floods.length + fires.length + people.length + 1;
+    const edges = floods.filter((f) => f.kind === 'edge').length;
+    this.edges = Math.min(edges, FLOODS.edge.pads * LAMPS.pad.count);
+    this.longest = fires.map(({ patches }) => longestOf(patches));
+    this.capacity = floods.length - edges + this.edges + 2 * fires.length + people.length + 1;
     const light = (): PointLight => ({ position: [0, 0, 0], radius: 1, colour: [1, 1, 1], intensity: 0 });
     this.beam = { ...light(), direction: [1, 0, 0], cone: [FLOODS.beam.cone[0], FLOODS.beam.cone[1]] };
     this.lights = [this.beam, ...Array.from({ length: this.capacity - 1 }, light)];
@@ -224,10 +299,17 @@ export class Lamps {
     if (!(dark > 0)) return 0;
     this.look(seen);
     this.shine(t, craft, lit(LAMPS.dusk.first, dark));
+    let edges = 0;
     for (let k = 0; k < this.floods.length; k++) {
       const f = this.floods[k];
       const what = FLOODS[f.kind];
-      this.put(f.x, f.y, f.z, what.reach, what.colour, what.strength * lit(f.on, dark));
+      const bright = what.strength * lit(f.on, dark);
+      if (f.kind !== 'edge') this.put(f.x, f.y, f.z, what.reach, what.colour, bright);
+      else if (edges < this.edges) {
+        const { range, fade, wanted, colour } = FLOODS.edge;
+        if (this.put(f.x, f.y, f.z, what.reach, f.pad === this.padWanted ? wanted : colour, bright, range, fade))
+          edges++;
+      }
     }
     for (let k = 0; k < this.fires.length && k < views.length; k++) this.glow(t, dark, k, views[k]);
     const { flare } = FLOODS;
@@ -244,10 +326,13 @@ export class Lamps {
   private shine(t: number, craft: Readonly<Craft>, on: number): void {
     if (on <= 0) return;
     const { reach, strength, ahead, over, down, colour, opens, carried } = FLOODS.beam;
-    const [cos, sin] = [Math.cos(craft.yaw), Math.sin(craft.yaw)];
+    const cos = Math.cos(craft.yaw);
+    const sin = Math.sin(craft.yaw);
     const b = this.beam;
     const p = b.position;
-    const [x, y, z] = [craft.x + cos * ahead, craft.y + sin * ahead, craft.z + over];
+    const x = craft.x + cos * ahead;
+    const y = craft.y + sin * ahead;
+    const z = craft.z + over;
     const gone = Math.hypot(x - p[0], y - p[1], z - p[2]);
     p[0] = x;
     p[1] = y;
@@ -258,36 +343,71 @@ export class Lamps {
     d[2] = -Math.sin(down);
     b.radius = reach;
     b.colour = colour;
-    const meets = Math.min(this.meets(p, cos, sin), this.strikes(p, d));
+    const land = this.meets(p, cos, sin);
+    const built = this.strikes(p, d);
+    const meets = Math.min(land, built);
+    // paint and concrete are as pale as anything there is
+    const strongest = built < land ? strength : this.wanted(p, d, land);
     // eased, as the tops of a wood come and go under it, unless the helicopter has been put somewhere else, or time has. A
     // metre is let by, which is more than its nose swings round by in a frame
     const dt = t - this.metAt;
     const flown = dt >= 0 && gone <= 1 + carried * dt;
-    this.met = flown ? this.met + (meets - this.met) * (1 - Math.exp(-dt * opens)) : meets;
+    const share = flown ? 1 - Math.exp(-dt * opens) : 1;
+    this.met = share < 1 ? this.met + (meets - this.met) * share : meets;
+    this.strong = share < 1 ? this.strong + (strongest - this.strong) * share : strongest;
     this.metAt = t;
-    b.intensity = strength * on * (1 + (this.met / FLOODS.half) ** 2);
+    b.intensity = this.strong * on * (1 + (this.met / FLOODS.half) ** 2);
     this.n = 1;
   }
 
   /**
+   * How strong the beam is to be where its middle has gone so `far`: by the ground there and by that where its near side has come as
+   * low, which is lit the hardest, whichever is the paler.
+   */
+  private wanted(from: Point, way: Point, far: number): number {
+    const { strength, dim, down, cone } = FLOODS.beam;
+    const { tops } = this;
+    const z = from[2] + way[2] * far;
+    const middle = tops.paleAt(from[0] + way[0] * far, from[1] + way[1] * far, z);
+    // the same drop, steeper, as a share of how far out the middle has gone
+    const share = (far * Math.tan(down)) / Math.tan(down + (cone[1] * Math.PI) / 180 / 2);
+    const near = tops.paleAt(from[0] + way[0] * share, from[1] + way[1] * share, z);
+    return dim.strength + (strength - dim.strength) * smooth(dim.under, dim.over, Math.max(middle, near));
+  }
+
+  /**
    * How far along its middle the beam goes to be as low as the first thing under it, and never past `most`: looked for along
-   * the near side of its cone, where a treetop under the nose is lit the hardest.
+   * the near side of its cone, where a treetop under the nose is lit the hardest. A tree that stands higher than the lamp does is
+   * beside the beam and not under it, its low outer leaves with it, or a clearing would have no light in it but where the nose was turned
+   * from the trees: it goes on to the land there, and is set for no more than `beside`, so that the leaves it goes by are not burnt.
    */
   private meets(from: Point, cos: number, sin: number): number {
-    const { most, down, cone, looks } = FLOODS.beam;
+    const { most, down, cone, looks, beside } = FLOODS.beam;
     const near = down + (cone[1] * Math.PI) / 180 / 2;
     const deepest = most * Math.sin(down);
+    let furthest: number = most;
+    // the first treetop it comes to, until that is seen to be the skirt of a tree that goes on up
+    let crown = most;
     for (let k = 0; k <= looks; k++) {
       const drop = (deepest * k) / looks;
       const out = drop / Math.tan(near);
-      const top = this.tops.heightAt(from[0] + cos * out, from[1] + sin * out);
-      if (top >= from[2] - drop) {
-        // between this look and the last, where it is met: no nearer than the last, since it was not met there
-        const under = Math.max(0, from[2] - top);
-        return Math.min(most, Math.max(under, (deepest * Math.max(0, k - 1)) / looks) / Math.sin(down));
+      const x = from[0] + cos * out;
+      const y = from[1] + sin * out;
+      const land = this.tops.landAt(x, y);
+      const top = this.tops.heightAt(x, y);
+      const beyond = top > from[2] && top > land;
+      if (beyond) {
+        furthest = beside;
+        crown = most;
       }
+      const height = beyond ? land : top;
+      if (height < from[2] - drop) continue;
+      // between this look and the last, where it is met: no nearer than the last, since it was not met there
+      const met = Math.max(from[2] - height, (deepest * Math.max(0, k - 1)) / looks, 0) / Math.sin(down);
+      crown = Math.min(crown, met);
+      if (height === land) break;
     }
-    return most;
+    return Math.min(furthest, crown);
   }
 
   /**
@@ -306,30 +426,51 @@ export class Lamps {
     return Math.min(most, gone);
   }
 
-  /** The light of fire `which`, over the middle of what burns of it. */
+  /** The light of fire `which`, over the two ends of what burns of it, or over it all when it is all at one. */
   private glow(t: number, dark: number, which: number, view: FireView): void {
     if (view.burning <= 0) return;
     const { patches } = this.fires[which];
-    let [x, y, z, n] = [0, 0, 0, 0];
+    const [ax, ay] = this.longest[which];
+    let mx = 0;
+    let my = 0;
+    let n = 0;
     for (let k = 0; k < patches.length; k++) {
       if (view.states[k] !== PATCH.burning) continue;
-      x += patches[k].x;
-      y += patches[k].y;
-      z += patches[k].z;
+      mx += patches[k].x;
+      my += patches[k].y;
       n++;
     }
     if (n === 0) return;
+    const middle = (mx * ax + my * ay) / n;
     const { reach, strength, up, full, flicker: by, colour } = FLOODS.fire;
-    const bright = strength * dark * Math.sqrt(n / full) * flicker(t, which, by);
-    this.put(x / n, y / n, z / n + up, reach, colour, bright);
+    const bright = strength * dark * Math.sqrt(n / full);
+    for (let end = 0; end < 2; end++) {
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      let m = 0;
+      for (let k = 0; k < patches.length; k++) {
+        const { x: px, y: py, z: pz } = patches[k];
+        if (view.states[k] !== PATCH.burning || px * ax + py * ay >= middle !== (end === 0)) continue;
+        x += px;
+        y += py;
+        z += pz;
+        m++;
+      }
+      if (m > 0) this.put(x / m, y / m, z / m + up, reach, colour, (bright * m * flicker(t, which * 2 + end, by)) / n);
+    }
   }
 
   /** The eye, and the way it looks, for `put`. */
   private look({ eye, toward, half }: Readonly<Seen>): void {
     const v = this.view;
-    [v.x, v.y, v.z] = eye;
-    const [dx, dy, dz] = [toward[0] - v.x, toward[1] - v.y, toward[2] - v.z];
-    const l = Math.hypot(dx, dy, dz) || 1;
+    v.x = eye[0];
+    v.y = eye[1];
+    v.z = eye[2];
+    const dx = toward[0] - v.x;
+    const dy = toward[1] - v.y;
+    const dz = toward[2] - v.z;
+    const l = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
     v.dx = dx / l;
     v.dy = dy / l;
     v.dz = dz / l;
@@ -341,20 +482,31 @@ export class Lamps {
 
   /**
    * The next light, if it is on at all, near enough for what it lights to be made out, and any of that is on the screen: the
-   * renderer walks every light it is handed for every pixel there is, and most of those near are behind the eye or beside it.
+   * renderer walks every light it is handed for every pixel there is, and most of those near are behind the eye or beside it. Whether it was.
    */
-  private put(x: number, y: number, z: number, reach: number, colour: Rgb, strength: number): void {
+  private put(
+    x: number,
+    y: number,
+    z: number,
+    reach: number,
+    colour: Rgb,
+    strength: number,
+    range = FLOODS.range,
+    fade = FLOODS.fade,
+  ): boolean {
     const v = this.view;
-    const [ox, oy, oz] = [x - v.x, y - v.y, z - v.z];
-    const far = Math.hypot(ox, oy, oz);
+    const ox = x - v.x;
+    const oy = y - v.y;
+    const oz = z - v.z;
+    const far = Math.sqrt(ox * ox + oy * oy + oz * oz);
     if (!v.all && far > reach) {
       // how far its middle is outside the cone the screen is inside, against how far it reaches
       const along = ox * v.dx + oy * v.dy + oz * v.dz;
       const across = Math.sqrt(Math.max(0, far * far - along * along));
-      if (across * v.cos - along * v.sin > reach) return;
+      if (across * v.cos - along * v.sin > reach) return false;
     }
-    const bright = strength * (1 - smooth((FLOODS.range - FLOODS.fade) * reach, FLOODS.range * reach, far));
-    if (!(bright > 0)) return;
+    const bright = strength * (1 - smooth((range - fade) * reach, range * reach, far));
+    if (!(bright > 0)) return false;
     // the beam has the first place whether or not it is lit, so that each of the rest is the same record from one step to the next
     if (this.n === 0) {
       this.beam.intensity = 0;
@@ -367,5 +519,6 @@ export class Lamps {
     l.radius = reach;
     l.colour = colour;
     l.intensity = bright;
+    return true;
   }
 }

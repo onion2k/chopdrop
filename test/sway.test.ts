@@ -6,12 +6,11 @@
  * the same leans.
  */
 import { describe, expect, it } from 'vitest';
-import { theIsland } from '../src/arena';
 import { DOWNWASH, washAt, type Wash, type WashSource } from '../src/downwash';
 import { HELICOPTER, IDLE } from '../src/helicopter';
 import { checkSway } from '../src/invariants';
 import { TREE_STRIDE } from '../src/island';
-import { TREE_GIVE, TREE_KINDS, TREE_SHAPE } from '../src/arena';
+import { TREE_GIVE, TREE_KINDS, TREE_SHAPE, theIsland } from '../src/arena';
 import { SWAY, reachedLean, type Sway } from '../src/sway';
 import { DT, islandSway, newGame, thickestWood, watchedTrees } from './helpers';
 

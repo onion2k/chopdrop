@@ -27,13 +27,14 @@ export interface WaterPaint {
 }
 
 /**
- * The three waters. A river comes to the same colour as the sea, and is told from it by its bed: with a colour of its own
- * there was a line across its mouth where the one began.
+ * The three waters. The sea is a clear one over sand, turquoise where it is shallow. What runs off a wooded hill is not: it is dark, and duller
+ * and greyer than the sea is, but bluer than the grass round it, or from over it a river was a strip of shade; and it holds more of the bed it runs over, and is brought to the sea's colour over its last two metres of height by the shader, or there
+ * was a line across its mouth where the one began.
  */
 export const WATERS: Readonly<Record<'sea' | 'lakes' | 'rivers', WaterPaint>> = {
-  sea: { deep: seen(0x075273), scale: 0.07, speed: 1.2, tilt: 0.26 },
-  lakes: { deep: seen(0x135a58), scale: 0.12, speed: 0.8, tilt: 0.14 },
-  rivers: { deep: seen(0x075273), scale: 0.16, speed: 1.4, tilt: 0.2 },
+  sea: { deep: seen(0x0a3f58), scale: 0.07, speed: 1.2, tilt: 0.26 },
+  lakes: { deep: seen(0x1c3132), scale: 0.12, speed: 0.8, tilt: 0.14 },
+  rivers: { deep: seen(0x1d3036), scale: 0.16, speed: 1.4, tilt: 0.2 },
 };
 
 /**
@@ -60,7 +61,7 @@ export const RING_LIFE = 3;
  * bank and back. Nothing glitters but toward the sun, along its lane.
  */
 export const CLEAR = {
-  clarity: 6,
+  clarity: 4.6,
   clearKnee: 0.4,
   refraction: 0.7,
   caustics: 0.3,
@@ -75,20 +76,23 @@ export const CLEAR = {
   glitter: 0,
   sunLane: 0.25,
   sunLaneWidth: 60,
-  detailPixels: 8,
-  detailAmount: 0.7,
+  // the finest ripples are in the water's own picture (`matter/water.ts`), and are not the renderer's
+  detailPixels: 0,
   waves: [swell(0.7, 34, 0.1), swell(1.3, 19, 0.06)],
-  ringStrength: 0.9,
-  ringWavelength: 1.3,
-  ringSpeed: 8,
-  ringTrain: 5,
+  ringStrength: 0.45,
+  ringWavelength: 0.7,
+  ringSpeed: 6,
+  ringTrain: 2.5,
   ringGrowth: 2,
   ringLife: RING_LIFE,
   ringPixels: 5,
 } satisfies Partial<ClearWater>;
 
-/** The same on a machine that cannot keep up: without the ripples as fine as the screen and the light on the bed, which are half of what the water costs. */
-export const PLAIN = { ...CLEAR, detailPixels: 0, caustics: 0 } satisfies Partial<ClearWater>;
+/**
+ * The same on a machine that cannot keep up: without the light on the bed. The finest ripples go with it, and what stands round the water seen in
+ * it, which are ours and not the renderer's: the page says so by `Ours.ripples`.
+ */
+export const PLAIN = { ...CLEAR, caustics: 0 } satisfies Partial<ClearWater>;
 
 /**
  * The shore field: how many texels across it is, each a metre and a half, how far inland the shore runs, past which there is
@@ -140,25 +144,37 @@ export function shoreField(
   };
 }
 
-/** Writes how white it is into every texel of `field` under a stretch of `river` that falls, and a texel past its banks. */
+/**
+ * Writes how white it is into every texel of `field` under a stretch of `river` that falls, and a texel past its banks. But not up the river from where it
+ * begins to: what is written is as wide as the river, and would go back as far as that from the lip and churn the still water of the pool behind.
+ */
 function markFalls({ points: p }: River, bounds: Island['bounds'], texel: number, field: Float32Array): void {
   const { size } = SHORE;
+  /** Where the last such stretch begins, and which way, in texels; and whether it is still going. */
+  let [lipX, lipY, wayX, wayY, falling] = [0, 0, 0, 0, false];
   for (let k = 4; k < p.length; k += 4) {
     const [x0, y0, z0] = [p[k - 4], p[k - 3], p[k - 2]];
     const [dx, dy] = [p[k] - x0, p[k + 1] - y0];
     const along = Math.hypot(dx, dy);
     const slope = (z0 - p[k + 2]) / (along || 1);
-    if (slope <= FALLS.slope) continue;
+    const began = !falling;
+    falling = slope > FALLS.slope;
+    if (!falling) continue;
+    const [fromX, fromY] = [(x0 - bounds.minX) / texel - 0.5, (y0 - bounds.minY) / texel - 0.5];
+    if (began) [lipX, lipY, wayX, wayY] = [fromX, fromY, dx / along, dy / along];
     const share = Math.min(1, (slope - FALLS.slope) / (FALLS.steep - FALLS.slope));
     const shore = (FALLS.shore + (FALLS.steepShore - FALLS.shore) * share) / SHORE.ends;
     const reach = Math.max(p[k - 1], p[k + 3]) / texel + 1;
     const steps = Math.ceil(along / texel) + 1;
     for (let s = 0; s <= steps; s++) {
-      const x = (x0 + (dx * s) / steps - bounds.minX) / texel - 0.5,
-        y = (y0 + (dy * s) / steps - bounds.minY) / texel - 0.5;
+      const x = fromX + (dx * s) / steps / texel,
+        y = fromY + (dy * s) / steps / texel;
       for (let j = Math.max(0, Math.ceil(y - reach)); j <= Math.min(size - 1, y + reach); j++)
-        for (let i = Math.max(0, Math.ceil(x - reach)); i <= Math.min(size - 1, x + reach); i++)
-          if (Math.hypot(i - x, j - y) <= reach) field[j * size + i] = Math.min(field[j * size + i], shore);
+        for (let i = Math.max(0, Math.ceil(x - reach)); i <= Math.min(size - 1, x + reach); i++) {
+          if (Math.hypot(i - x, j - y) > reach) continue;
+          if (Math.hypot(i - lipX, j - lipY) < 2 * reach && (i - lipX) * wayX + (j - lipY) * wayY < -1) continue;
+          field[j * size + i] = Math.min(field[j * size + i], shore);
+        }
     }
   }
 }

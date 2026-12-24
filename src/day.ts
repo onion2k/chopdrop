@@ -11,8 +11,9 @@
  * to jump. The rest, the colours of the sky and the sun and how thick the haze lies, are named at a few hours in `KEYS`
  * and drawn out straight between them.
  *
- * The haze is made to come out the very colour of the horizon at every hour, whatever it is lit by, so its own is worked out
- * here from the two: made of any other, the far sea meets the sky in a line.
+ * The sky is not one colour all round. By a low sun it is orange, overhead it is blue still, and behind the watcher it is slate, so the level has
+ * two colours, `sunward` and `leeward`, and what is drawn between them is one piece of the shaders' (`matter/air.ts`), read by the sky, by the haze over
+ * the land, by the smoke and by the picture of the sky that lights the shade and lies in the water: said once, none of them can part from another.
  */
 
 export type Rgb = [number, number, number];
@@ -40,31 +41,12 @@ export const DAY = {
    */
   lowest: 0.13,
   /**
-   * The hour the sky's light on things is baked at is rounded to this while the sun is up, and to half of it while it is down, when
-   * the sky changes the most: five seconds of the game, a degree and a bit of the sun, and two and a half. Each changes what
-   * falls on the ground by under two parts in a hundred, which is not seen to happen. The water shows more: it mirrors the baked
-   * sun, whose lane on the sea was seen to jump sideways at each. So for `low.hours` after it rises and before it sets, when it lays one, it is
-   * rounded to `low.bake`, a second, and moves no more than the waves do; and to `last.bake`, a quarter of one, from `last.hours` before it sets
-   * until `low.after`, while the lane goes, and so as it comes.
+   * The hour the sky's light on things is baked at is rounded to this, half a second of the game: the sky's colours go from one to another in a minute as the
+   * sun sets, and at anything longer the shade was seen to change in steps. The sun itself is not in what is baked, or its lane on the water was seen to
+   * jump sideways at each: the water draws that from the light's own way.
    */
-  bake: 0.1,
-  low: { hours: 2, after: 0.2, bake: 0.02 },
-  last: { hours: 0.7, bake: 0.005 },
-  /**
-   * How big the sun is in the baked sky, in radians: a good deal wider than it is, and as much dimmer, since at its own size it is
-   * smaller than a texel and came and went between them. Once it has `set` it is so wide that nothing is left of it, or it laid its
-   * lane on the sea from under the horizon for a minute after. It goes from one to the other between two heights, as sines: from `going` over the
-   * horizon to `gone` under it, and evenly in how bright it is and not how wide, or most of the lane went at two bakes.
-   */
-  sun: { size: 0.06, set: 0.3, going: 0.1, gone: 0.05 },
+  bake: 0.01,
 } as const;
-
-/**
- * How much light the haze has that is not the sun's: the renderer's `fog.ambient`. It is so much that the sun's is nothing to
- * it, because the renderer takes the sun's away wherever the air is in shadow, and looks to see whether it is only every
- * five hundred metres: beside a mountain with the sun low it found the shadow or missed it by chance, in specks across the sky.
- */
-export const HAZE_AMBIENT = 1000;
 
 /** The light at an hour, everything the page sets. Made once by `makeLight` and written in place by `lightAt`. */
 export interface Light {
@@ -75,164 +57,243 @@ export interface Light {
   /** Toward the light that casts the shadows, the sun or the moon, a unit vector; and its colour, all noughts as one passes to the other. */
   sunDir: Rgb;
   sunColour: Rgb;
+  /** How much of that light there is of all it ever has, nought as the one passes to the other: for what is lit by its direction, which turns right round just then. */
+  shine: number;
+  /** How much of a path the light lays on the sea at the horizon, where the sea is all haze: over nothing for the sun's, under it for the moon's, and none by either when it is high. */
+  lane: number;
   /** How much the sky lights what is under it. */
   ambient: number;
-  /** The sky, overhead and at the level. */
+  /** The sky, overhead and at the level: toward the sun, away from it, and the two together, for what wants one colour for it. */
   zenith: Rgb;
+  sunward: Rgb;
+  leeward: Rgb;
   horizon: Rgb;
-  /** How far up the sky the colour of the level reaches: the renderer's `sky.height`. */
+  /** How far up the sky, as a sine, the colour of the level is down to a third. */
   skyHeight: number;
-  haze: { density: number; height: number; colour: Rgb };
+  /** How much brighter the air is about the sun: none of it once it is down. */
+  glow: number;
+  /** The sun's own face. */
+  disc: Rgb;
+  /** Toward what lights the clouds, which have the sun for a while after the land has lost it; its light on them, and what light they have in their own shade. */
+  beam: Rgb;
+  cloudLit: Rgb;
+  cloudShade: Rgb;
+  haze: { density: number; height: number };
   bloom: number;
-  /** How big the sun is in the baked sky: see `DAY.sun`. */
-  sunSize: number;
-  /** Toward the sun as the baked sky has it: the sun's own way by day, and lifted by night, when a low one would leave the sky red. */
-  skySun: Rgb;
+  /** What the ground gives back to what stands over it, and how bright the sky is: the sky is baked at one brightness at every hour, and `ambient` says how much of it there is. */
+  ground: Rgb;
+  level: number;
   /** How dark it is, from nothing by day to one at night: what brings the lamps on. */
   dark: number;
   /** How plain the stars are, nought to one. */
   stars: number;
   /** What the air's smoke and spray are lit by, a share of what they are at noon in each colour. */
   air: Rgb;
-  /** What the sky baked for the water to mirror is to be tinted by, for the water to have the sky that is drawn over it, by the `EXPOSURE` it is lit with. */
+  /** What the sky baked is to be tinted by where the water mirrors it, for the water to have the sky that is drawn over it, by the `EXPOSURE` it is lit with. */
   mirror: Rgb;
 }
 
-/** What the light is made of at an hour named. The colour is the sun's, and not read while it is down, when the light is the moon's. */
+/** What the light is made of at an hour named. `sun` is its colour as it stands well up, and `bright` how bright the sky's three colours are, over what is written. */
 interface Key {
   hour: number;
   sun: Rgb;
   ambient: number;
+  bright: number;
   zenith: number;
-  horizon: number;
+  sunward: number;
+  leeward: number;
   skyHeight: number;
   density: number;
   height: number;
   bloom: number;
+  /** How many times the sun the land has of it, over what is written, and how much of the sun a cloud has: see `CLOUD`. */
+  open: number;
+  cloud: number;
 }
 
-/** The moon's light: a seventh of the day's, and blue, since the eye sees so little red by night. */
-const MOON: Rgb = [0.62, 0.8, 1.2];
+/** The moon's light: a quarter of the day's, and a little blue. */
+const MOON: Rgb = [1.9, 2.28, 2.93];
+/**
+ * How many times over the land has the moon's light as it comes up and as it goes, and from what height to what, as sines, that comes down to once: level ground
+ * has a sixth of so low a light, and for an hour at either end of the night moonlight and shade were one grey.
+ */
+const LOW_MOON = { open: 1.55, from: 0.16, to: 0.36 };
 
-/** The clear day that was picked from a sheet of eight views, 23 December 2026, from the game's opening to the afternoon. */
+/** The clear day, 24 December 2026, from the game's opening to the afternoon: a hard warm sun, and shade lit by nothing but a blue sky. */
 const CLEAR = {
-  sun: [6.2, 5.7, 4.9] as Rgb,
-  ambient: 2,
-  zenith: 0x3f74b5,
-  horizon: 0xbcd2e2,
-  skyHeight: 0.5,
-  density: 6e-4,
-  height: 200,
-  bloom: 0.12,
+  sun: [9.6, 8.6, 6.9] as Rgb,
+  ambient: 1.15,
+  bright: 1.4,
+  zenith: 0x2c60ab,
+  sunward: 0xbccfdb,
+  leeward: 0xa3c2da,
+  skyHeight: 0.2,
+  density: 6.5e-4,
+  height: 260,
+  bloom: 0.1,
+  open: 1,
+  cloud: 0.21,
 };
 const NIGHT = {
-  sun: [5, 2.3, 1] as Rgb,
-  ambient: 0.34,
-  zenith: 0x0e1a2a,
-  horizon: 0x242e4f,
-  skyHeight: 0.5,
+  sun: [6, 2.6, 1] as Rgb,
+  ambient: 0.55,
+  bright: 1.35,
+  zenith: 0x17253f,
+  sunward: 0x3c4e68,
+  leeward: 0x364a64,
+  skyHeight: 0.3,
   density: 6e-4,
-  height: 200,
-  bloom: 0.3,
+  height: 220,
+  bloom: 0.45,
+  open: 1,
+  cloud: 0.13,
 };
 
 const KEYS: readonly Key[] = [
   { hour: 0, ...NIGHT },
-  { hour: 3.5, ...NIGHT },
+  { hour: 3.4, ...NIGHT },
   // first light: the sky pales before there is a sun, and mist lies on the water
   {
-    hour: 4.3,
-    sun: [4, 2, 1],
-    ambient: 0.62,
-    zenith: 0x1f2f58,
-    horizon: 0x7d6c8c,
-    skyHeight: 0.4,
+    hour: 4.2,
+    sun: [6, 2.8, 1.2],
+    ambient: 0.85,
+    bright: 0.8,
+    zenith: 0x24396c,
+    sunward: 0xc08a78,
+    leeward: 0x4f5c7e,
+    skyHeight: 0.24,
     density: 8e-4,
-    height: 150,
-    bloom: 0.26,
+    height: 120,
+    bloom: 0.34,
+    cloud: 0.13,
+    open: 1,
   },
   {
     hour: 5,
-    sun: [4.4, 2.5, 1.3],
-    ambient: 1.05,
-    zenith: 0x3a5086,
-    horizon: 0xdca58c,
-    skyHeight: 0.35,
+    sun: [8, 4.3, 2],
+    ambient: 1.6,
+    bright: 1.1,
+    zenith: 0x35548f,
+    sunward: 0xf4b27c,
+    leeward: 0x8794b2,
+    skyHeight: 0.2,
     density: 1.05e-3,
-    height: 125,
+    height: 110,
     bloom: 0.2,
+    cloud: 0.13,
+    open: 2,
   },
   {
     hour: 6.2,
-    sun: [5.4, 3.8, 2.5],
-    ambient: 1.5,
-    zenith: 0x4a69a4,
-    horizon: 0xe8c49e,
-    skyHeight: 0.38,
-    density: 1.05e-3,
-    height: 125,
-    bloom: 0.15,
+    sun: [9, 6.1, 3.7],
+    ambient: 1.3,
+    bright: 1.3,
+    zenith: 0x355e9f,
+    sunward: 0xf0cfa2,
+    leeward: 0x9bb0c6,
+    skyHeight: 0.2,
+    density: 1e-3,
+    height: 120,
+    bloom: 0.13,
+    cloud: 0.13,
+    open: 1.7,
   },
   {
     hour: 8.4,
-    sun: [6, 5.2, 4.2],
-    ambient: 1.85,
-    zenith: 0x4472af,
-    horizon: 0xcdd3d6,
-    skyHeight: 0.46,
+    sun: [9.5, 7.8, 5.7],
+    ambient: 1.15,
+    bright: 1.4,
+    zenith: 0x2f60a8,
+    sunward: 0xcdd3d2,
+    leeward: 0xa2bfd4,
+    skyHeight: 0.2,
     density: 7.5e-4,
-    height: 170,
-    bloom: 0.12,
+    height: 200,
+    bloom: 0.1,
+    cloud: 0.19,
+    open: 1,
   },
   { hour: DAY.opens, ...CLEAR },
   // the sun is higher and would burn the sand white, so it is turned down as an eye would close to it
-  { hour: 13, ...CLEAR, sun: [5.5, 5.05, 4.35] },
+  { hour: 13, ...CLEAR, sun: [8.6, 7.7, 6.2] },
   { hour: 15, ...CLEAR },
   {
     hour: 17.8,
-    sun: [6.6, 5.5, 4.2],
-    ambient: 1.95,
-    zenith: 0x4874ad,
-    horizon: 0xd3d4cc,
-    skyHeight: 0.47,
-    density: 6e-4,
-    height: 200,
-    bloom: 0.12,
+    sun: [9.8, 7.9, 5.6],
+    ambient: 1.15,
+    bright: 1.4,
+    zenith: 0x2f5fa6,
+    sunward: 0xd9d3c4,
+    leeward: 0xa1bcd0,
+    skyHeight: 0.2,
+    density: 6.5e-4,
+    height: 240,
+    bloom: 0.1,
+    cloud: 0.19,
+    open: 1,
   },
   {
     hour: 19.8,
-    sun: [6.7, 4.6, 2.7],
-    ambient: 1.65,
-    zenith: 0x4a65a0,
-    horizon: 0xe6c29a,
-    skyHeight: 0.4,
+    sun: [10, 6, 2.9],
+    ambient: 1.2,
+    bright: 1.3,
+    zenith: 0x345a9a,
+    sunward: 0xf3c68a,
+    leeward: 0x94a9c0,
+    skyHeight: 0.2,
     density: 6.5e-4,
-    height: 190,
-    bloom: 0.14,
+    height: 210,
+    bloom: 0.12,
+    cloud: 0.13,
+    open: 2,
   },
   {
-    hour: 21,
-    sun: [6, 3.1, 1.5],
-    ambient: 1.25,
-    zenith: 0x3d4684,
-    horizon: 0xe59a80,
-    skyHeight: 0.32,
-    density: 7.5e-4,
-    height: 180,
-    bloom: 0.2,
+    hour: 20.9,
+    sun: [9.4, 4.4, 1.6],
+    ambient: 1.3,
+    bright: 1.15,
+    zenith: 0x2f5292,
+    sunward: 0xf7a058,
+    leeward: 0x7f8ba9,
+    skyHeight: 0.2,
+    density: 6.5e-4,
+    height: 200,
+    bloom: 0.16,
+    cloud: 0.13,
+    open: 2,
+  },
+  // the sun just down: orange where it went, slate behind, and light enough from overhead to see the ground by
+  {
+    hour: 21.45,
+    sun: [8, 3.3, 1.1],
+    ambient: 1.15,
+    bright: 1,
+    zenith: 0x2a4a88,
+    sunward: 0xf0843f,
+    leeward: 0x626f90,
+    skyHeight: 0.2,
+    density: 6e-4,
+    height: 200,
+    bloom: 0.27,
+    cloud: 0.13,
+    open: 2,
   },
   {
-    hour: 21.8,
-    sun: [5, 2.3, 1],
-    ambient: 0.72,
-    zenith: 0x222c5a,
-    horizon: 0x93607c,
-    skyHeight: 0.36,
-    density: 7e-4,
-    height: 190,
-    bloom: 0.26,
+    hour: 21.95,
+    sun: [6, 2.6, 1],
+    ambient: 0.8,
+    bright: 1,
+    zenith: 0x20355d,
+    sunward: 0x98624e,
+    leeward: 0x445370,
+    skyHeight: 0.24,
+    density: 6e-4,
+    height: 200,
+    bloom: 0.38,
+    cloud: 0.13,
+    open: 1,
   },
-  { hour: 22.6, ...NIGHT },
+  { hour: 22.7, ...NIGHT },
   { hour: 24, ...NIGHT },
 ];
 
@@ -242,14 +303,16 @@ const smooth = (from: number, to: number, x: number) => {
   return k * k * (3 - 2 * k);
 };
 
-/** The keys, each colour in the light it is mixed in, laid out as rows of floats so that an hour is worked out with nothing made. */
-const ROW = 14;
+/**
+ * The keys laid out as rows of floats, so that an hour is worked out with nothing made. The sky's nine colours are kept as their logarithms, and so go from one hour
+ * to the next by a share of themselves: drawn out straight, a night sky twenty times as dark as the dawn had all of the change in its first seconds,
+ * and the shade went from blue to orange in steps that were seen.
+ */
+const ROW = 19;
 const TABLE = new Float64Array(KEYS.length * ROW);
 KEYS.forEach((k, row) => {
-  TABLE.set(
-    [...k.sun, k.ambient, ...seen(k.zenith), ...seen(k.horizon), k.density, k.height, k.bloom, k.skyHeight],
-    row * ROW,
-  );
+  const sky = [k.zenith, k.sunward, k.leeward].flatMap((c) => seen(c).map((v) => Math.log(v * k.bright)));
+  TABLE.set([...k.sun, k.ambient, ...sky, k.density, k.height, k.bloom, k.skyHeight, k.open, k.cloud], row * ROW);
 });
 
 /** The hour, from 0 to 24, at game time `t`. */
@@ -260,10 +323,7 @@ export function hourAt(t: number): number {
 
 /** The hour the sky's light is baked at for `hour`, the nearest of so many round the day: the same however the hour was come to. */
 export function skyHour(hour: number): number {
-  const up = Math.min(hour - DAY.rise, DAY.set - hour);
-  const { bake, low, last } = DAY;
-  const step = up <= -low.after ? bake / 2 : up < last.hours ? last.bake : up < low.hours ? low.bake : bake;
-  const steps = Math.round(24 / step);
+  const steps = Math.round(24 / DAY.bake);
   return ((Math.round((hour / 24) * steps) % steps) * 24) / steps;
 }
 
@@ -275,14 +335,23 @@ export function makeLight(): Light {
     moonAt: [0, 0, 1],
     sunDir: [0, 0, 1],
     sunColour: [0, 0, 0],
+    shine: 0,
+    lane: 0,
     ambient: 0,
     zenith: [0, 0, 0],
+    sunward: [0, 0, 0],
+    leeward: [0, 0, 0],
     horizon: [0, 0, 0],
     skyHeight: 0,
-    haze: { density: 0, height: 0, colour: [0, 0, 0] },
+    glow: 0,
+    disc: [0, 0, 0],
+    beam: [0, 0, 1],
+    cloudLit: [0, 0, 0],
+    cloudShade: [0, 0, 0],
+    haze: { density: 0, height: 0 },
     bloom: 0,
-    sunSize: DAY.sun.size,
-    skySun: [0, 0, 1],
+    ground: [0, 0, 0],
+    level: 1,
     dark: 0,
     stars: 0,
     air: [1, 1, 1],
@@ -304,46 +373,29 @@ function toward(out: Rgb, turn: number, lean: number, lowest: number): void {
 /** How much the light on things is turned up as it is drawn: the renderer's `exposure`, which it lights the water's mirror by and not the sky itself. */
 export const EXPOSURE = 1.2;
 
-/** How far up the sky, as a sine, the water's mirror is matched to it: most of what is seen of the sky in water is seen at a graze, from low in it. */
-export const MIRROR = { up: 0.12 };
+/** How bright the sky is baked at every hour, on the whole. Only its colours change from one bake to the next, and how much light it gives goes smoothly by `ambient`. */
+const BAKED = 0.6;
 
-/**
- * The sky the renderer bakes, `up` of the way up it, with the sun at `sun`: what its water mirrors. It is a blue one that reddens as its
- * sun goes down, and knows nothing of our hours. Said here as the renderer's shader has it but for the sun itself and the glow round it, which
- * the water is meant to have while the sun is up; written into `out`.
- */
-export function bakedSky(up: number, sun: Readonly<Rgb>, out: Rgb = [0, 0, 0]): Rgb {
-  const warm = 1 - smooth(0.1, 0.6, Math.max(0.05, sun[2]));
-  const high = up ** 0.55;
-  for (let k = 0; k < 3; k++) {
-    const horizon = BAKED.horizon[0][k] * (1 - warm) + BAKED.horizon[1][k] * warm;
-    const zenith = BAKED.zenith[0][k] * (1 - 0.6 * warm) + BAKED.zenith[1][k] * 0.6 * warm;
-    out[k] = horizon * (1 - high) + zenith * high;
-  }
-  return out;
-}
-/** Its colours at the level and overhead, under a high sun and under a low one. */
-const BAKED = {
-  horizon: [
-    [0.78, 0.8, 0.82],
-    [0.95, 0.72, 0.5],
-  ],
-  zenith: [
-    [0.28, 0.46, 0.85],
-    [0.4, 0.42, 0.62],
-  ],
-};
-const mirrored: Rgb = [0, 0, 0];
+/** What the ground gives back of the light on it, on the whole: grass, earth and stone. */
+export const SOIL: Rgb = [0.13, 0.13, 0.085];
 
-/** How much light is in the air: what the sky gives and what the light gives, in one colour. */
-const inAir = (ambient: number, light: number) => 0.25 * ambient + 0.08 * light;
+/** How bright the moon is on a cloud, as a share of what it is on the land, as `cloud` is for the sun at each hour; and how bright a cloud's own shade is, as a share of the sky round it. */
+const CLOUD = { moon: 0.045, shade: 0.55 };
+
+/** How bright a colour is to the eye. */
+const bright = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+/** How much light is in the air: what the sky gives, in half its own colour, since smoke has the ground's light from under it as well, and what the light gives. */
+const inAir = (ambient: number, sky: number, light: number) => 0.25 * ambient * (0.5 + 0.5 * sky) + 0.08 * light;
+/** The same as the game opens, which the smoke's own colours were chosen by. */
+const OPENING: Rgb = [0, 0, 0];
 
 /** What the light is at `hour`, 0 to 24, written into `out`, which is handed back. */
 export function lightAt(hour: number, out: Light): Light {
   let row = 0;
   while (row < KEYS.length - 2 && hour >= KEYS[row + 1].hour) row++;
-  const [from, to] = [KEYS[row].hour, KEYS[row + 1].hour];
-  const share = clamp01((hour - from) / (to - from));
+  const from = KEYS[row].hour;
+  const share = clamp01((hour - from) / (KEYS[row + 1].hour - from));
   const v = (k: number) => TABLE[row * ROW + k] * (1 - share) + TABLE[(row + 1) * ROW + k] * share;
 
   // the sun's turn: half round while it is up and the other half while it is down
@@ -365,33 +417,55 @@ export function lightAt(hour: number, out: Light): Light {
   const bySun = sunUp > 0;
   if (bySun) toward(out.sunDir, turn, DAY.lean, DAY.lowest);
   else toward(out.sunDir, moonTurn, lean, DAY.lowest);
-  const strength = bySun ? smooth(0, 0.12, sunUp) : smooth(0.035, 0.2, moonUp);
-  // the sky the bake draws reddens with a low sun, which is right at dusk and wrong at midnight, so its sun is lifted again as
-  // the night comes, all the while the sun goes down: done by the end of the dusk, the ground was seen to change colour at each bake
-  const deep = smooth(0, Math.sin(DAY.lean), -sunUp);
-  toward(out.skySun, turn, DAY.lean, 0.05 + 0.7 * deep);
+  const strength = bySun ? smooth(0, 0.12, sunUp) : smooth(0.045, 0.155, moonUp);
+  // the clouds stand high enough to have the sun for a while after the land has lost it, and before it has it; and none of the moon until that is over
+  const late = smooth(-0.12, 0.12, sunUp);
+  const byMoon = late > 0 ? 0 : smooth(0.11, 0.25, moonUp);
+  if (late > 0) toward(out.beam, turn, DAY.lean, 0.02);
+  else toward(out.beam, moonTurn, lean, 0.02);
 
-  const { size, going, gone } = DAY.sun;
-  const least = (size / DAY.sun.set) ** 2;
-  out.sunSize = size / Math.sqrt(least + (1 - least) * smooth(-gone, going, sunUp));
   out.hour = hour;
+  out.shine = strength;
+  // how steep a wave far off has to lie to send it to the eye, by how high it is: the water's own sum (`matter/water.ts`), so that the one path goes on as the other
+  const steep = out.sunDir[2] / (1 + Math.sqrt(1 - out.sunDir[2] ** 2));
+  out.lane = (bySun ? 1 : -1) * strength * Math.exp((-steep * steep) / 0.012);
   out.ambient = v(3);
-  for (let k = 0; k < 3; k++) {
-    out.sunColour[k] = (bySun ? v(k) : MOON[k]) * strength;
-    out.zenith[k] = v(4 + k);
-    out.horizon[k] = v(7 + k);
-    out.haze.colour[k] = out.horizon[k] / (HAZE_AMBIENT + out.sunColour[k]);
-    out.air[k] = inAir(out.ambient, out.sunColour[k]) / inAir(CLEAR.ambient, CLEAR.sun[k]);
-  }
-  out.haze.density = v(10);
-  out.haze.height = v(11);
-  out.bloom = v(12);
-  out.skyHeight = v(13);
-  bakedSky(MIRROR.up, out.skySun, mirrored);
-  const own = smooth(0, out.skyHeight, MIRROR.up);
-  for (let k = 0; k < 3; k++)
-    out.mirror[k] = (out.horizon[k] * (1 - own) + out.zenith[k] * own) / (mirrored[k] * EXPOSURE);
+  out.haze.density = v(13);
+  out.haze.height = v(14);
+  out.bloom = v(15);
+  out.skyHeight = v(16);
   out.dark = 1 - smooth(-0.4, 0.1, sunUp);
   out.stars = smooth(0.08, 0.4, -sunUp);
+  out.glow = smooth(-0.12, 0.05, sunUp);
+  // a low sun is dimmed by all the air it comes through, and can be looked at
+  const face = 1.1 + 2.65 * smooth(0, 0.3, sunUp);
+  // and what it lights so far up is white by the time it is well up itself
+  const white = 0.65 * smooth(0.1, 0.6, sunUp);
+  const its = bright(v(0), v(1), v(2));
+  // a photographer opens the lens for the land by a low sun or a low moon and holds the sky back, so it is the land alone that has the more of it; and none of that is left as it sets
+  const open =
+    1 +
+    ((bySun ? v(17) : LOW_MOON.open + (1 - LOW_MOON.open) * smooth(LOW_MOON.from, LOW_MOON.to, moonUp)) - 1) * strength;
+  for (let k = 0; k < 3; k++) {
+    out.sunColour[k] = (bySun ? v(k) : MOON[k]) * open * strength;
+    out.zenith[k] = Math.exp(v(4 + k));
+    out.sunward[k] = Math.exp(v(7 + k));
+    out.leeward[k] = Math.exp(v(10 + k));
+    out.horizon[k] = 0.35 * out.sunward[k] + 0.65 * out.leeward[k];
+    out.disc[k] = v(k) * face;
+    out.cloudLit[k] = (v(k) * (1 - white) + its * white) * v(18) * late + MOON[k] * CLOUD.moon * byMoon;
+    out.cloudShade[k] = CLOUD.shade * (0.7 * out.horizon[k] + 0.3 * out.zenith[k]);
+  }
+  // the sky on the whole, half of it near the level: what colour its light is, and how much is to be made up for by `ambient`
+  const { horizon, zenith, sunColour } = out;
+  const whole = 0.5 * (bright(horizon[0], horizon[1], horizon[2]) + bright(zenith[0], zenith[1], zenith[2]));
+  out.level = whole / BAKED;
+  for (let k = 0; k < 3; k++) {
+    const sky = (0.5 * (horizon[k] + zenith[k])) / whole;
+    out.air[k] = inAir(out.ambient, sky, sunColour[k] / open) / (OPENING[k] || 1);
+    out.ground[k] = SOIL[k] * (BAKED * sky + (0.25 * sunColour[k] * out.sunDir[2]) / out.ambient);
+    out.mirror[k] = out.level / EXPOSURE;
+  }
   return out;
 }
+lightAt(DAY.opens, makeLight()).air.forEach((v, k) => (OPENING[k] = v));

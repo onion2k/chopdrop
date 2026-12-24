@@ -1,59 +1,65 @@
-/** The sky's light on things, baked again as the hour moves: once a step of it, the one before let go, the same however the hour was come to. */
+/** The sky's light on things, drawn again as the hour moves: once a step of it, over the last, and the same however the hour was come to. */
 import { describe, expect, it } from 'vitest';
-import { DAY, lightAt, makeLight, skyHour } from '../src/day';
+import { DAY, lightAt, makeLight, skyHour, type Light } from '../src/day';
+import { mirrorTable } from '../src/sky-bake';
 import { SkyLight } from '../src/sky-light';
 
 function rigged() {
-  const baked: { sun: number[]; size: number; gone: boolean }[] = [];
-  const worn: number[] = [];
-  /** Whether the light worn before was gone already as each was worn: the renderer would have been holding what was thrown away. */
-  const early: boolean[] = [];
-  const sky = new SkyLight(
-    ({ skySun, sunSize }) => {
-      const env = { sun: [...skySun], size: sunSize, gone: false, dispose: () => void (env.gone = true) };
-      baked.push(env);
-      return env;
-    },
-    (env) => {
-      early.push(worn.length > 0 && baked[worn[worn.length - 1]].gone);
-      worn.push(baked.indexOf(env));
-    },
-  );
-  return { sky, baked, worn, early };
+  const drawn: Light[] = [];
+  const handed = new Set<Readonly<Light>>();
+  const sky = new SkyLight((light) => {
+    handed.add(light);
+    drawn.push(structuredClone(light));
+  });
+  return { sky, drawn, handed };
 }
 
 describe('the sky’s light', () => {
-  it('is baked for the first hour it is asked for, and not again until the hour has moved a step', () => {
-    const { sky, baked, worn } = rigged();
+  it('is drawn for the first hour it is asked for, and not again until the hour has moved a step', () => {
+    const { sky, drawn } = rigged();
     expect(sky.step(12)).toBe(true);
     expect(sky.step(12)).toBe(false);
-    expect(sky.step(12.01)).toBe(false);
-    expect(baked).toHaveLength(1);
+    expect(sky.step(12 + DAY.bake * 0.4)).toBe(false);
+    expect(drawn).toHaveLength(1);
     expect(sky.step(12 + DAY.bake)).toBe(true);
-    expect(worn).toEqual([0, 1]);
+    expect(drawn).toHaveLength(2);
   });
 
-  it('lets the one before go only once the next is worn, and holds the last', () => {
-    const { sky, baked, early } = rigged();
-    for (let k = 0; k < 6; k++) sky.step(8 + k * DAY.bake);
-    expect(early).toEqual(Array(6).fill(false));
-    expect(baked.map((e) => e.gone)).toEqual([true, true, true, true, true, false]);
-  });
-
-  it('is baked with the sun where it is at the rounded hour, so the same hour is the same light', () => {
-    const { sky, baked } = rigged();
-    sky.step(18.32);
+  it('is drawn by the light of the rounded hour, so the same hour is the same light however it was come to', () => {
+    const { sky, drawn } = rigged();
+    sky.step(18.301);
     sky.step(3);
-    sky.step(18.28);
-    expect(baked[2].sun).toEqual(baked[0].sun);
-    expect(baked[0].sun).toEqual(lightAt(skyHour(18.3), makeLight()).skySun);
+    sky.step(18.299);
+    expect(drawn[2]).toEqual(drawn[0]);
+    expect(drawn[0]).toEqual(lightAt(skyHour(18.3), makeLight()));
   });
 
-  it('is baked with the hour’s own size of sun, which is none to speak of by night', () => {
-    const { sky, baked } = rigged();
-    sky.step(12);
-    sky.step(1);
-    expect(baked.map((e) => e.size)).toEqual([12, 1].map((h) => lightAt(skyHour(h), makeLight()).sunSize));
-    expect(baked[1].size).toBeGreaterThan(4 * baked[0].size);
+  it('is handed the one light, written over, since it is drawn twice a second for as long as the game goes on', () => {
+    const { sky, handed } = rigged();
+    for (let k = 0; k < 500; k++) sky.step((k * 0.37) % 24);
+    expect(handed.size).toBe(1);
+  });
+});
+
+describe('how much of a mirror a surface is', () => {
+  const side = 32;
+  const table = mirrorTable(side);
+  /** What of white light comes back, for a surface of a colour, seen so square on and so rough. */
+  const back = (own: number, facing: number, rough: number) => {
+    const o = 4 * (Math.floor(rough * (side - 1)) * side + Math.floor(facing * (side - 1)));
+    return (own * table[o] + table[o + 1]) / 255;
+  };
+
+  it('is most of it for a white one, less than half of it for the roughest, and never more than there was', () => {
+    for (const facing of [0.05, 0.3, 0.7, 1])
+      for (const rough of [0.05, 0.3, 0.6, 1]) {
+        expect(back(1, facing, rough), `${facing} ${rough}`).toBeGreaterThan(rough < 1 ? 0.6 : 0.4);
+        expect(back(1, facing, rough), `${facing} ${rough}`).toBeLessThanOrEqual(1.01);
+      }
+  });
+
+  it('is more for paint seen edge on than square on, and less the rougher it is there', () => {
+    expect(back(0.04, 0.02, 0.1)).toBeGreaterThan(5 * back(0.04, 1, 0.1));
+    expect(back(0.04, 0.05, 0.9)).toBeLessThan(0.5 * back(0.04, 0.05, 0.1));
   });
 });

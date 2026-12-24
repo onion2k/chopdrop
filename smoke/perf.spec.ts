@@ -160,10 +160,11 @@ test.describe('in a window as big as a desk has, at the most pixels to a point t
         return { ms, lights: g.state().light.lights, picture: g.state().picture };
       }, hour);
     const [noon, night] = [await at(13), await at(0.5)];
-    expect(noon.picture, 'nearly four times the pixels of the standard window').toEqual({
+    expect(noon.picture, 'nearly four times the pixels of the standard window').toMatchObject({
       rung: 0,
       width: 2592,
       height: 1500,
+      unmet: [],
     });
     expect(night.lights, 'the lamps lit').toBeGreaterThan(1);
     // the most there is to draw: the wood by night, lit by the fire in it and the beam, the smoke before the camera

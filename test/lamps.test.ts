@@ -6,8 +6,9 @@ import { rescuePeople } from '../src/effects';
 import { PATCH } from '../src/fire';
 import { HELICOPTER } from '../src/helicopter';
 import { FLOODS, LAMPS, Lamps, lampsOn, lit, type Seen } from '../src/lamps';
-import { helicopterBody, helicopterGlass, helicopterTrim } from '../src/meshes';
+import { bareMetal, glass, painted } from '../src/heli-mesh';
 import { Solids } from '../src/solids';
+import { newGame } from './helpers';
 
 const island = theIsland();
 const { bulbs, floods } = lampsOn(island.pads, STRUCTURES);
@@ -19,11 +20,13 @@ const burning = FIRES.map((f) => ({
 const out = FIRES.map((f) => ({ states: new Uint8Array(f.patches.length).fill(PATCH.out), burning: 0 }));
 const nobody = new Uint8Array(people.length);
 const craft = { x: 0, y: 0, z: 200, yaw: 0 };
-/** The lights over land that is level, `z` up. */
+/** The lights over land, and over what stands on it: the top of whatever is there, the land itself where nothing is said to. */
 const over = (
-  heightAt: (x: number, y: number) => number,
+  landAt: (x: number, y: number) => number,
   distanceAt = (_x: number, _y: number, _z: number) => Infinity,
-) => new Lamps(floods, FIRES, people, { heightAt, distanceAt });
+  heightAt = landAt,
+  paleAt = (_x: number, _y: number, _z: number) => 1,
+) => new Lamps(floods, FIRES, people, { landAt, heightAt, distanceAt, paleAt });
 /** What the beam throws on a thing `d` metres down its middle: down to half at eight metres, as the look has it. */
 const falling = (intensity: number, d: number) => intensity / (1 + (d / FLOODS.half) ** 2);
 const make = (z = 50) => over(() => z);
@@ -44,26 +47,28 @@ describe('where the lamps stand', () => {
         expect(out).toBeGreaterThan(pad.radius - 1);
         expect(b.z).toBeGreaterThanOrEqual(pad.z);
         expect(b.z).toBeLessThan(pad.z + 0.3);
-        expect(b.red).toBe(false);
+        expect(b.kind).toBe('pad');
+        // lit, it is a bead and not a ball: a hand across at the most
+        expect(b.size).toBeLessThan(0.2);
       }
     }
   });
 
-  it('has a red one on every tower’s top, and white ones down both its faces that are flown at', () => {
+  it('has a red one over every tower’s top, and pale ones down both its faces that are flown at', () => {
     const towers = STRUCTURES.filter((s) => s.kind === 'tower');
     expect(towers.length).toBeGreaterThan(5);
     for (const t of towers) {
       const on = bulbs.filter((b) => Math.hypot(b.x - t.x, b.y - t.y) < t.width);
-      const red = on.filter((b) => b.red);
+      const red = on.filter((b) => b.kind === 'warning');
       expect(red).toHaveLength(1);
-      expect(red[0].z).toBeCloseTo(t.z + t.height, 5);
-      const down = on.filter((b) => !b.red);
+      expect(red[0].z).toBeCloseTo(t.z + t.height + LAMPS.tower.over, 5);
+      const down = on.filter((b) => b.kind === 'lantern');
       expect(down.length % 2).toBe(0);
       expect(down.length).toBeGreaterThanOrEqual(4);
       const [cos, sin] = [Math.cos(t.yaw), Math.sin(t.yaw)];
       for (const b of down) {
         const [along, across] = [(b.x - t.x) * cos + (b.y - t.y) * sin, (b.y - t.y) * cos - (b.x - t.x) * sin];
-        expect(Math.abs(along)).toBeCloseTo(t.length / 2, 5);
+        expect(Math.abs(along)).toBeCloseTo(t.length / 2 + LAMPS.tower.off, 5);
         expect(across).toBeCloseTo(0, 5);
         expect(b.z).toBeGreaterThan(t.z);
         expect(b.z).toBeLessThan(t.z + t.height);
@@ -84,7 +89,7 @@ describe('where the lamps stand', () => {
       expect(on.length).toBeGreaterThanOrEqual(8);
       expect(on.filter((b) => b.across > 0)).toHaveLength(on.length / 2);
       for (const b of on) {
-        expect(b.z).toBeCloseTo(d.z + d.height, 5);
+        expect(b.z).toBeCloseTo(d.z + d.height + LAMPS.rail.over, 5);
         expect(Math.abs(b.across)).toBeGreaterThan(d.width / 2 - 0.4);
       }
     }
@@ -118,12 +123,67 @@ describe('when they are lit', () => {
 });
 
 /** How far ahead of its middle the helicopter reaches. */
-const nose = [helicopterBody(), helicopterGlass(), helicopterTrim()].reduce((most, { positions }) => {
+const nose = [painted(), glass().clear, bareMetal()].reduce((most, { positions }) => {
   for (let k = 0; k < positions.length; k += 3) most = Math.max(most, positions[k]);
   return most;
 }, 0);
 
 describe('the light they throw', () => {
+  it('is a fan from each lamp of a pad that the eye is near, on the slab and no further, and none from one that is not', () => {
+    const l = make();
+    const { edge } = FLOODS;
+    for (const pad of island.pads) {
+      const fans = (off: number) =>
+        lights(l, l.step(3, 1, from(pad.x - off, pad.y, pad.z + 5), craft, out, nobody)).filter(
+          (v) => v.radius === edge.reach && Math.hypot(v.position[0] - pad.x, v.position[1] - pad.y) < pad.radius,
+        );
+      expect(fans(20)).toHaveLength(LAMPS.pad.count);
+      expect(fans(edge.range * edge.reach + pad.radius + 5)).toHaveLength(0);
+      // the dark between one and the next, and in the middle of the pad: what each throws there is next to nothing
+      const middle = fans(20).reduce((sum, v) => {
+        const d = Math.hypot(v.position[0] - pad.x, v.position[1] - pad.y);
+        return sum + (d < v.radius ? 1 : 0);
+      }, 0);
+      expect(middle).toBe(0);
+    }
+  });
+
+  it('throws amber on the pad that is wanted, and green on it again when it is not', () => {
+    const l = make();
+    const pad = island.pads[2];
+    const colours = () =>
+      lights(l, l.step(0, 1, from(pad.x - 20, pad.y, pad.z + 8), craft, out, nobody))
+        .filter((v) => v.radius === FLOODS.edge.reach)
+        .map((v) => v.colour);
+    const green = colours();
+    expect(green.length).toBe(LAMPS.pad.count);
+    for (const [r, g] of green) expect(g).toBeGreaterThan(r * 3);
+    l.padWanted = 2;
+    for (const [r, g, b] of colours()) {
+      expect(r).toBeGreaterThan(g * 1.5);
+      expect(g).toBeGreaterThan(b * 2);
+    }
+    // another's is no business of this one's
+    l.padWanted = 3;
+    expect(colours()).toEqual(green);
+    l.padWanted = -1;
+    expect(colours()).toEqual(green);
+  });
+
+  it('has room for the fans of every pad that one eye can be near', () => {
+    const { range, reach, pads } = FLOODS.edge;
+    const { bounds } = island;
+    let most = 0;
+    for (let x = bounds.minX; x < bounds.maxX; x += 10)
+      for (let y = bounds.minY; y < bounds.maxY; y += 10)
+        most = Math.max(
+          most,
+          island.pads.filter((p) => Math.hypot(p.x - x, p.y - y) < range * reach + p.radius).length,
+        );
+    expect(most).toBeLessThanOrEqual(pads);
+    expect(make().capacity).toBeLessThanOrEqual(48);
+  });
+
   it('is over the pad and by the towers that are near, and not over those too far to be seen lit', () => {
     const l = make();
     for (const pad of island.pads) {
@@ -132,7 +192,8 @@ describe('the light they throw', () => {
       expect(near.some((v) => Math.hypot(v.position[0] - pad.x, v.position[1] - pad.y) < 0.01)).toBe(true);
       for (const v of near.slice(1)) {
         const d = Math.hypot(v.position[0] - pad.x + 30, v.position[1] - pad.y, v.position[2] - pad.z - 10);
-        expect(d).toBeLessThan(FLOODS.range * v.radius);
+        const { range, edge } = FLOODS;
+        expect(d).toBeLessThan((v.radius === edge.reach ? edge.range : range) * v.radius);
       }
     }
   });
@@ -179,9 +240,9 @@ describe('the light they throw', () => {
       const d = (height + FLOODS.beam.over) / Math.sin(FLOODS.beam.down);
       return falling(beam.intensity, d);
     };
-    // a pad's own light at its middle, about, and by the look of it: brighter, and the ground was white
-    expect(falls(10)).toBeGreaterThan(1.5);
-    expect(falls(10)).toBeLessThan(5);
+    // enough to be landed by, which is several times what the moon and a pad's own light come to, and short of what makes concrete white
+    expect(falls(10)).toBeGreaterThan(6);
+    expect(falls(10)).toBeLessThan(12);
     for (const height of [3, 8, 15, 22]) expect(falls(height), `${height}`).toBeCloseTo(falls(10), 5);
     expect(falls(0)).toBeLessThanOrEqual(falls(10) + 1e-9);
     expect(falls(80)).toBeLessThan(falls(10));
@@ -190,7 +251,7 @@ describe('the light they throw', () => {
 
   it('is turned down for a treetop it meets before the ground, and comes to that and back smoothly', () => {
     // a wood from 60 metres on, twenty high, flown at from over open ground at 30 metres up
-    const l = over((x) => (x > 60 ? 20 : 0));
+    const l = over(() => 0, undefined, (x) => (x > 60 ? 20 : 0)); // prettier-ignore
     const beam = (t: number, x: number) =>
       lights(l, l.step(t, 1, from(x, 0, 60), { ...craft, x, z: 30 }, out, nobody))[0];
     const open = beam(0, 0).intensity;
@@ -211,8 +272,90 @@ describe('the light they throw', () => {
     expect(beam(10, 0).intensity).toBeCloseTo(open, 1);
   });
 
+  it('goes on to the land beside a tree that stands over it, and is not turned down for one it does not fall on', () => {
+    const { game } = newGame();
+    const land = game.island.ground;
+    /** What falls on the land where the middle of the beam comes to it, from so far `up` over (x, y), and how far off that is. */
+    const falls = (x: number, y: number, up: number, yaw: number) => {
+      const l = over(
+        (px, py) => land.heightAt(px, py),
+        (px, py, pz) => game.solids.distanceAt(px, py, pz),
+        (px, py) => Math.max(land.heightAt(px, py), game.crown.heightAt(px, py)),
+      );
+      const z = land.heightAt(x, y) + up;
+      const [beam] = lights(l, l.step(3, 1, from(x, y, z), { x, y, z, yaw }, out, nobody));
+      const at = (d: number) => beam.position.map((v, k) => v + beam.direction![k] * d);
+      let d = 0;
+      while (d < 120 && at(d)[2] > land.heightAt(at(d)[0], at(d)[1])) d += 0.1;
+      return { on: falling(beam.intensity, d) * (1 - (d / beam.radius) ** 2) ** 2, d };
+    };
+    // over the clearing a walker is fetched from the like of, a tree ahead at one heading and open grass at the next
+    for (let yaw = 0; yaw < 6.28; yaw += 0.1) {
+      const { on } = falls(116, -280, 3, yaw);
+      expect(on, `facing ${yaw.toFixed(1)}`).toBeGreaterThan(FLOODS.beam.strength * 0.79);
+      expect(on, `facing ${yaw.toFixed(1)}`).toBeLessThan(FLOODS.beam.strength * 1.9);
+    }
+    // and at the edges of the woods all over the island, which is where anything is landed by night, but where the land falls away before the nose
+    const random = seeded(7);
+    for (const up of [2, 4]) {
+      let [tried, dim] = [0, 0];
+      while (tried < 400) {
+        const [x, y] = [(random() - 0.5) * 1000, (random() - 0.5) * 1000];
+        const h = land.heightAt(x, y);
+        if (h < 2 || game.crown.heightAt(x, y) > h + 1) continue;
+        let near = 0;
+        for (let a = 0; a < 6; a++) if (game.crown.heightAt(x + 7 * Math.cos(a), y + 7 * Math.sin(a)) > h + 3) near++;
+        if (near < 2) continue;
+        const { on, d } = falls(x, y, up, random() * 2 * Math.PI);
+        if (d > 15) continue;
+        tried++;
+        if (on < FLOODS.beam.strength * 0.57) dim++;
+      }
+      expect(dim / tried, `${up} up`).toBeLessThan(0.1);
+    }
+  });
+
+  it('is stronger on grass and earth than on what is as pale as rock, sand and concrete, for the pool to be as plain on either', () => {
+    const { strength, dim } = FLOODS.beam;
+    const beam = (pale: number) => {
+      const l = over(() => 50, undefined, undefined, () => pale); // prettier-ignore
+      const n = l.step(3, 1, from(0, 0, 60), { ...craft, z: 60 }, out, nobody);
+      return falling(lights(l, n)[0].intensity, (10 + FLOODS.beam.over) / Math.sin(FLOODS.beam.down));
+    };
+    // as the ground is told: a meadow, a beach, bare rock, a pad
+    expect(beam(0.07)).toBeCloseTo(dim.strength, 5);
+    for (const pale of [0.16, 0.24, 0.8]) expect(beam(pale)).toBeCloseTo(strength, 5);
+    // what is seen of it never goes down as the ground gets paler
+    for (let pale = 0.05; pale < 0.3; pale += 0.005)
+      expect((pale + 0.005) * beam(pale + 0.005), pale.toFixed(3)).toBeGreaterThan(pale * beam(pale) * 0.985);
+  });
+
+  it('comes to that smoothly as a pad or a crag goes by under it, and at once where it has been put', () => {
+    const l = over(() => 0, undefined, undefined, (x) => (x > 60 ? 0.3 : 0.05)); // prettier-ignore
+    const beam = (t: number, x: number) =>
+      lights(l, l.step(t, 1, from(x, 0, 20), { ...craft, x, z: 10 }, out, nobody))[0].intensity;
+    const [grass, pad] = [beam(0, 0), beam(0, 200)];
+    expect(pad).toBeLessThan(grass);
+    let was = beam(0, 0);
+    expect(was).toBe(grass);
+    for (let f = 1; f <= 300; f++) {
+      const now = beam(f / 60, f / 2);
+      expect(Math.abs(now - was) / grass, `${f}`).toBeLessThan(0.05);
+      was = now;
+    }
+    expect(was).toBeCloseTo(pad, 1);
+  });
+
+  it('burns no leaf near the lamp for the sake of the land beyond it', () => {
+    // a wood on every side, taller than the helicopter is up, over land a long way down
+    const l = over(() => 0, undefined, () => 40); // prettier-ignore
+    const [beam] = lights(l, l.step(3, 1, from(0, 0, 30), { ...craft, z: 30 }, out, nobody));
+    // no brighter two paces off than what is lit from there is by a hover over it, twice over
+    expect(falling(beam.intensity, 2)).toBeLessThan(FLOODS.beam.strength * 2.3);
+  });
+
   it('is set at once for where it is when the helicopter has been put somewhere else, or time has', () => {
-    const l = over((x) => (x > 60 ? 20 : 0));
+    const l = over(() => 0, undefined, (x) => (x > 60 ? 20 : 0)); // prettier-ignore
     const at = (t: number, x: number) =>
       lights(l, l.step(t, 1, from(x, 0, 60), { ...craft, x, z: 30 }, out, nobody))[0].intensity;
     // a frame later, and with no time gone by at all
@@ -282,22 +425,46 @@ describe('the light they throw', () => {
     expect(beam((x, y, z) => solids.distanceAt(x, y, z))).toBeCloseTo(beam(), 3);
   });
 
-  it('is from every fire that burns, over the middle of what burns, and gone with it; brighter with more', () => {
+  it('is from every fire that burns, over either end of what burns, and gone with it; brighter with more', () => {
     const l = make();
     FIRES.forEach((f, k) => {
       const eye = eyeAt({ ...f, z: f.patches[0].z });
-      const patches = f.patches.slice(0, f.lit);
-      const [mx, my] = [0, 1].map((a) => patches.reduce((s, p) => s + (a ? p.y : p.x), 0) / patches.length);
-      const at = (n: number) => lights(l, n).find((v) => Math.hypot(v.position[0] - mx, v.position[1] - my) < 0.01);
-      const full = at(l.step(3, 1, eye, craft, burning, nobody))!;
-      expect(full).toBeDefined();
-      expect(at(l.step(3, 1, eye, craft, out, nobody))).toBeUndefined();
-      const one = burning.map((b) => ({ states: b.states.map((_, i) => (i ? PATCH.out : PATCH.burning)), burning: 1 }));
-      const n = l.step(3, 1, eye, craft, one, nobody);
-      const last = lights(l, n).find((v) => v.colour[0] > 3 * v.colour[2] && !v.cone && v.radius === full.radius)!;
-      expect(last.intensity).toBeLessThan(full.intensity * 0.7);
+      const lit = f.patches.slice(0, f.lit);
+      const middle = [0, 1].map((a) => lit.reduce((s, p) => s + (a ? p.y : p.x), 0) / lit.length);
+      const near = (n: number) =>
+        lights(l, n).filter(
+          (v) =>
+            v.radius === FLOODS.fire.reach && Math.hypot(v.position[0] - middle[0], v.position[1] - middle[1]) < 40,
+        );
+      const sum = (all: ReturnType<typeof lights>) => all.reduce((s, v) => s + v.intensity, 0);
+      const full = near(l.step(3, 1, eye, craft, burning, nobody)).map((v) => ({ ...v, position: [...v.position] }));
+      expect(full, f.name).toHaveLength(2);
+      // the two of them well apart, and what is between them the middle of it all, by how much burns at each
+      const [a, b] = full.map((v) => v.position);
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(10);
+      for (const v of full) expect(lit.some((p) => Math.hypot(p.x - v.position[0], p.y - v.position[1]) < 14)).toBe(true); // prettier-ignore
+      const most = sum(full.map((v) => ({ ...v }) as never));
+      expect(near(l.step(3, 1, eye, craft, out, nobody))).toEqual([]);
+      const one = burning.map((v) => ({ states: v.states.map((_, i) => (i ? PATCH.out : PATCH.burning)), burning: 1 }));
+      const last = near(l.step(3, 1, eye, craft, one, nobody));
+      expect(last).toHaveLength(1);
+      expect(sum(last)).toBeLessThan(most * 0.7);
       expect(k).toBeGreaterThanOrEqual(0);
     });
+  });
+
+  it('is thrown by a fire over the wood a good way round it, and not only on the ground it stands on', () => {
+    const { fire } = FLOODS;
+    /** What of it falls on level ground so far from under it. */
+    const on = (far: number) => {
+      const d = Math.hypot(far, fire.up);
+      return (falling(fire.strength, d) * (1 - (d / fire.reach) ** 2) ** 2 * fire.up) / d;
+    };
+    expect(on(0)).toBeGreaterThan(20);
+    expect(on(0)).toBeLessThan(60);
+    // well over what the moon gives at forty metres, and still something at seventy
+    expect(on(40)).toBeGreaterThan(1.2);
+    expect(on(70)).toBeGreaterThan(0.12);
   });
 
   it('is from the flare of everyone who waits, and of nobody who does not', () => {
@@ -376,7 +543,8 @@ describe('the light they throw', () => {
     expect(all).toBeLessThanOrEqual(l.capacity);
     expect(l.lights).toBe(room);
     expect(l.lights).toHaveLength(l.capacity);
-    expect(l.capacity).toBeLessThanOrEqual(40);
+    // the renderer is made once with room for these, the few that are the helicopter's own, and no more
+    expect(l.capacity).toBeLessThanOrEqual(48);
     const first = room[0];
     l.step(9, 1, from(0, 0, 60), craft, burning, nobody);
     expect(l.lights[0]).toBe(first);

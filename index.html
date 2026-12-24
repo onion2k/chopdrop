@@ -97,6 +97,28 @@
   #boot p {
     color: var(--dim);
   }
+  /* come back over all there is, once there is nothing left to draw with */
+  #boot.lost {
+    align-content: center;
+    gap: 18px;
+    padding: 24px;
+    z-index: 100;
+    text-align: center;
+  }
+  #boot.lost p {
+    color: var(--ink);
+    max-width: 34ch;
+  }
+  #again {
+    font: inherit;
+    font-weight: 600;
+    color: #14110c;
+    background: #ffb545;
+    border: 0;
+    border-radius: 10px;
+    padding: 12px 22px;
+    cursor: pointer;
+  }
   /* the words: the hint flying free, the way to a start or what a level going wants, the ring while loading, and the toast at the end */
   #hud .top {
     position: fixed;
@@ -715,6 +737,7 @@
   </div>
 </div>
 <div id="boot">
-  <p id="bootMsg">starting WebGPU…</p>
+  <p id="bootMsg" role="status">starting WebGPU…</p>
+  <button id="again" type="button" hidden>Start again</button>
 </div>
 <script type="module" src="/src/main.ts"></script>

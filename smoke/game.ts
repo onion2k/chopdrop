@@ -120,6 +120,35 @@ export async function standardView(page: Page) {
 }
 
 /**
+ * The picture of a game held still, come to rest: after so many frames nothing of it changes any more, and it is the same however it was come to. A busy
+ * GPU draws a frame of the very same commands a little otherwise at the edges of the trees now and then, one in some hundreds, and a rest is
+ * the mean of thirty-two of them; so it is begun again until two in a row are the same to the bit, which two with such a frame in them are not.
+ * What comes back is that picture's hash, for a test that wants to know if two pages draw the same.
+ */
+export async function rested(page: Page, most = 8): Promise<string> {
+  const agreed = await page.evaluate(async (most) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
+    const copy = new OffscreenCanvas(canvas.width, canvas.height);
+    const read = copy.getContext('2d', { willReadFrequently: true })!;
+    let last = '';
+    for (let k = 0; k < most; k++) {
+      window.game!.afresh();
+      // read in the frame it was drawn in, or the canvas has nothing in it
+      do await new Promise(requestAnimationFrame);
+      while (!window.game!.state().picture.still);
+      read.drawImage(canvas, 0, 0);
+      const { data } = read.getImageData(0, 0, canvas.width, canvas.height);
+      const now = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].join();
+      if (now === last) return now;
+      last = now;
+    }
+    return '';
+  }, most);
+  if (!agreed) throw new Error(`the picture came to rest ${most} times and no two in a row were the same`);
+  return agreed;
+}
+
+/**
  * Fingers on the glass, as a phone has them: real touches through Chromium's touch protocol, several at once, which
  * the page sees as pointer events from fingers. Each call sends every finger still down, as a touch screen does, and
  * waits for the page's next frame: Chromium hands a moving finger to the page on its next animation frame and not

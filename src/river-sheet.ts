@@ -17,7 +17,8 @@ import { SEA, type Island } from './island';
  * A river is as deep as `deep` of its half-width and `slack` more, or `pool` more where a bank beyond comes up to it; with no bank it thins out
  * from `from` to `to` of its half-width. A bank is looked for as far out as `reach` half-widths. Where a run goes along with less than
  * `still` of a fall it is a pool, and lies flat however deep it is. A river that comes to the sea within `step` over its level is brought to
- * it, and one that is under it by up to `lip`.
+ * it, and one that is under it by up to `lip`. Where the land outside a pool or a lake falls away by more than `wall` in a square, the sheet goes down inside
+ * the hill by `behind` of that and not a hand's breadth under the face of it: the swell carries water sideways too, and would bring it out through a steep one in torn triangles.
  */
 export const RIVER_BED = {
   deep: 0.35,
@@ -29,12 +30,16 @@ export const RIVER_BED = {
   still: 0.02,
   step: 0.6,
   lip: 3,
+  wall: 1,
+  behind: 0.6,
 } as const;
 
 /** A sheet of water: its corners, three numbers each, and its triangles, face up. */
 export interface Sheet {
   positions: Float32Array;
   indices: Uint32Array;
+  /** Which way it faces at each corner, eased over the triangles round it, so that it goes over the lip of a fall and does not break there. */
+  normals: Float32Array;
   /** How high it is at each corner of the land's grid, and `-Infinity` at one that is no corner of it. */
   drawn: Float32Array;
 }
@@ -101,7 +106,7 @@ export function riverSheet(
           nearY[v] = y0 + dy * t;
           level[v] = z0 + dz * t;
           half[v] = w0 + dw * t;
-          still[v] = Math.abs(dz) <= RIVER_BED.still * Math.sqrt(long) ? 1 : 0;
+          still[v] = +(Math.abs(dz) <= RIVER_BED.still * Math.sqrt(long));
         }
     }
 
@@ -150,7 +155,16 @@ export function riverSheet(
       if ((over <= RIVER_BED.step || off[v] > half[v]) && over >= -RIVER_BED.lip) z[v] = seaLevel;
     }
   }
-  for (const lake of lakes) for (const sq of lake.squares) for (const v of cornersOf(sq)) z[v] = lake.level;
+  // 1 for the corners that lie at the level of a still water, a pool of a river or a lake, and 2 for those so far inside the hill that what falls away to them
+  // is no water
+  const held = new Uint8Array(count);
+  for (let v = 0; v < count; v++) if (still[v] && z[v] === level[v]) held[v] = 1;
+  for (const lake of lakes)
+    for (const sq of lake.squares)
+      for (const v of cornersOf(sq)) {
+        z[v] = lake.level;
+        held[v] = 1;
+      }
 
   // every square round a corner that is not well under land is drawn, but where a lake or the sea has it
   const squares: number[] = [];
@@ -162,14 +176,32 @@ export function riverSheet(
     const most = Math.max(...corners.map((v) => z[v]));
     for (const v of corners) if (z[v] === -Infinity) z[v] = Math.min(most, heights[v] - 2 * lift);
   }
+  for (const sq of squares) {
+    const corners = cornersOf(sq);
+    // its rim, where that is under land
+    const rim = Math.max(...corners.map((v) => (held[v] && z[v] <= heights[v] ? z[v] : -Infinity)));
+    for (const v of corners) {
+      if (held[v] || z[v] > heights[v] || rim - heights[v] <= RIVER_BED.wall) continue;
+      // but beside a fall no lower than the water of it, or that would run uphill from it
+      const beside = Math.min(
+        ...[v - 1, v + 1, v - cols, v + cols].map((u) => (z[u] > heights[u] && !held[u] ? z[u] : Infinity)),
+      );
+      const down = heights[v] - 2 * lift - RIVER_BED.behind * (rim - heights[v]);
+      if (beside === Infinity) held[v] = 2;
+      z[v] = Math.min(z[v], down > beside || held[v] ? down : beside);
+    }
+  }
   const place = new Int32Array(count).fill(-1);
   const positions: number[] = [];
+  /** Of each corner of the sheet, whether water is over the land there, and less than any two of those can make up for where it is far inside the hill. */
+  const wets: number[] = [];
   const indices = new Uint32Array(squares.length * 6);
   squares.forEach((sq, s) => {
     const [a, b, c, d] = cornersOf(sq).map((v) => {
       if (place[v] < 0) {
         place[v] = positions.length / 3;
         positions.push(originX + (v % cols) * cell, originY + Math.floor(v / cols) * cell, z[v]);
+        wets.push(held[v] > 1 ? -2 : +(z[v] > heights[v]));
       }
       return place[v];
     });
@@ -177,5 +209,30 @@ export function riverSheet(
   });
   const drawn = new Float32Array(count).fill(-Infinity);
   for (let v = 0; v < count; v++) if (place[v] >= 0) drawn[v] = z[v];
-  return { positions: new Float32Array(positions), indices, drawn };
+  return { positions: new Float32Array(positions), indices, normals: facing(positions, indices, wets), drawn };
+}
+
+/**
+ * Which way a sheet faces at each of its corners: the way of the triangles that meet there, the larger counting for more. Only those count that there is
+ * water on, by what `wets` says of their corners, and where there is none of them it faces up.
+ */
+function facing(p: readonly number[], indices: Uint32Array, wets: readonly number[]): Float32Array {
+  const normals = new Float32Array(p.length);
+  for (let t = 0; t < indices.length; t += 3) {
+    if (wets[indices[t]] + wets[indices[t + 1]] + wets[indices[t + 2]] <= 0) continue;
+    const [a, b, c] = [3 * indices[t], 3 * indices[t + 1], 3 * indices[t + 2]];
+    const [ux, uy, uz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+    const [vx, vy, vz] = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+    const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    for (const corner of [a, b, c]) for (let m = 0; m < 3; m++) normals[corner + m] += n[m];
+  }
+  for (let v = 0; v < normals.length; v += 3) {
+    const long = Math.hypot(normals[v], normals[v + 1], normals[v + 2]);
+    if (long === 0) {
+      normals[v + 2] = 1;
+      continue;
+    }
+    for (let m = 0; m < 3; m++) normals[v + m] /= long;
+  }
+  return normals;
 }

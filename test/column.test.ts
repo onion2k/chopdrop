@@ -10,9 +10,13 @@ import { FIRES, TREE_KINDS, TREE_SHAPE, theIsland } from '../src/arena';
 import { COLUMN, Column } from '../src/column';
 import { washAt, type WashSource } from '../src/downwash';
 import { SMOKE, type FireView } from '../src/effects';
+import { FallMist } from '../src/falls';
 import { PATCH } from '../src/fire';
+import { STANDS } from '../src/matter/smoke';
+
 import { HELICOPTER } from '../src/helicopter';
 import { TREE_STRIDE } from '../src/island';
+import { SHAFT } from '../src/props/shaft';
 import { windAt, type Wind } from '../src/wind';
 
 const WEST = FIRES[0];
@@ -53,24 +57,41 @@ const treetops = (() => {
   return most;
 })();
 const fireZ = (p: (typeof FIRES)[number]) => p.patches[0].z;
+/** The west fire's puffs with it alone burning: it is the first of the fires, and so its puffs are the first of the column's. */
+const west = (
+  column: Column,
+  t: number,
+  burning = WEST.lit,
+  source?: WashSource,
+  light?: Parameters<Column['step']>[3],
+) => {
+  column.step(t, [view(WEST, burning), NO_FIRE, NO_FIRE], source, light);
+  return puffsOf(column, COLUMN.puffs);
+};
+/** How many of the column's places have anything in them that is drawn. */
+const drawn = (column: Column, n: number) => {
+  const fires = new Set<number>();
+  puffsOf(column, n).forEach((p, k) => p.alpha > 0 && fires.add(Math.floor(k / COLUMN.puffs)));
+  return [...fires];
+};
 
 describe('the light on the column', () => {
-  const at = (light?: { air: [number, number, number]; dark: number }) => {
-    const c = new Column(FIRES);
-    return puffsOf(c, c.step(100, ALL, undefined, light));
-  };
+  const DAY = { air: [1, 1, 1] as [number, number, number], dark: 0 };
+  const NIGHT = { air: [0.1, 0.12, 0.16] as [number, number, number], dark: 1 };
+  const climbedOf = (p: Puff) => (p.z - fireZ(WEST) - COLUMN.from) / (COLUMN.rise - COLUMN.from);
+  /** How red a puff is over how blue, which smoke in daylight is hardly at all. */
+  const red = (p: Puff) => p.colour[0] / p.colour[2];
 
   it('is the whole of it by day, and by night what the air has, red at the foot over the fire', () => {
-    const day = at();
-    expect(at({ air: [1, 1, 1], dark: 0 })).toEqual(day);
-    const night = at({ air: [0.1, 0.12, 0.16], dark: 1 });
-    const low = Math.min(...day.map((p) => p.z));
+    const day = west(new Column(FIRES), 100);
+    expect(west(new Column(FIRES), 100, WEST.lit, undefined, DAY)).toEqual(day);
+    const night = west(new Column(FIRES), 100, WEST.lit, undefined, NIGHT);
     let [foot, top] = [0, 0];
     night.forEach((p, k) => {
-      const climbed = (p.z - low) / COLUMN.rise;
+      const climbed = climbedOf(p);
       if (climbed < 0.1) {
         foot++;
-        expect(p.colour[0]).toBeGreaterThan(2 * p.colour[2]);
+        expect(red(p)).toBeGreaterThan(2);
       }
       if (climbed > 0.8) {
         top++;
@@ -80,6 +101,28 @@ describe('the light on the column', () => {
     });
     expect(foot).toBeGreaterThan(0);
     expect(top).toBeGreaterThan(0);
+  });
+
+  it('is a little red at its foot by day as well, on its lowest fifth and no higher, and never so red as by night', () => {
+    const [day, night] = [DAY, NIGHT].map((light) => west(new Column(FIRES), 100, WEST.lit, undefined, light));
+    // the smoke there with no fire under it, part of the way to its pale
+    const at = (c: number) => SMOKE.colour[c] + (SMOKE.fade[c] - SMOKE.colour[c]) * COLUMN.begun;
+    const plain = at(0) / at(2);
+    let [low, high] = [0, 0];
+    day.forEach((p, k) => {
+      const climbed = climbedOf(p);
+      if (climbed < COLUMN.day.to / 2) {
+        low++;
+        expect(red(p)).toBeGreaterThan(1.08 * plain);
+        expect(red(p)).toBeLessThan(red(night[k]));
+      }
+      if (climbed > COLUMN.day.to) {
+        high++;
+        expect(red(p)).toBeLessThanOrEqual(plain * 1.001);
+      }
+    });
+    expect(low).toBeGreaterThan(0);
+    expect(high).toBeGreaterThan(0);
   });
 });
 
@@ -95,14 +138,37 @@ describe('the column', () => {
     expect(() => new Column(crowd)).toThrow(/sprites/);
   });
 
+  it('keeps the room asked for after its puffs, and refuses more than the renderer takes with it, saying what of each there is', () => {
+    const left = SPRITE_CAPACITY - FIRES.length * COLUMN.puffs;
+    const column = new Column(FIRES, left);
+    expect(column.data.length).toBe(SPRITE_CAPACITY * SPRITE_STRIDE);
+    expect(column.capacity).toBe(FIRES.length * COLUMN.puffs);
+    expect(() => new Column(FIRES, left + 1)).toThrow(
+      new RegExp(`${FIRES.length} fires of ${COLUMN.puffs} puffs and ${left + 1} sprites.*${SPRITE_CAPACITY}`),
+    );
+    // all that the page puts there with them
+    expect(FallMist.sprites + SHAFT.puffs).toBeLessThanOrEqual(left);
+  });
+
   it('draws the puffs of every burning fire, wherever the camera is, and none for a fire that is out', () => {
     const column = new Column(FIRES);
-    expect(column.step(10, ALL)).toBe(3 * COLUMN.puffs);
-    expect(column.step(10, [ALL[0], NO_FIRE, ALL[2]])).toBe(2 * COLUMN.puffs);
+    expect(drawn(column, column.step(10, ALL))).toEqual([0, 1, 2]);
+    expect(drawn(column, column.step(10, [ALL[0], NO_FIRE, ALL[2]]))).toEqual([0, 2]);
     expect(column.step(10, [NO_FIRE, NO_FIRE, NO_FIRE])).toBe(0);
     expect(column.step(10, [])).toBe(0);
     // a fire at its start is burning, plainly seen; one with a single patch burning is too
-    expect(column.step(10, [view(WEST, 1), NO_FIRE, NO_FIRE])).toBe(COLUMN.puffs);
+    expect(drawn(column, column.step(10, [view(WEST, 1), NO_FIRE, NO_FIRE]))).toEqual([0]);
+  });
+
+  it('keeps each fire’s puffs in their own places as another goes out, since a puff has its shape from its place', () => {
+    const [all, two] = [new Column(FIRES), new Column(FIRES)];
+    const before = puffsOf(all, all.step(50, ALL));
+    const after = puffsOf(two, two.step(50, [NO_FIRE, ALL[1], ALL[2]]));
+    expect(after).toHaveLength(before.length);
+    expect(after.slice(COLUMN.puffs)).toEqual(before.slice(COLUMN.puffs));
+    // and nothing is left in the places of the one that is out, that was burning a step ago
+    all.step(50, [NO_FIRE, ALL[1], ALL[2]]);
+    for (const p of puffsOf(all, COLUMN.puffs)) expect(p.alpha).toBe(0);
   });
 
   it('rises from the treetops to at least 60 m over the fire', () => {
@@ -110,8 +176,7 @@ describe('the column', () => {
     let low = Infinity,
       high = -Infinity;
     for (let t = 0; t < COLUMN.life; t += 0.25) {
-      const n = column.step(t, [view(WEST, WEST.lit), NO_FIRE, NO_FIRE]);
-      for (const p of puffsOf(column, n)) {
+      for (const p of west(column, t)) {
         low = Math.min(low, p.z - fireZ(WEST));
         high = Math.max(high, p.z - fireZ(WEST));
       }
@@ -126,27 +191,51 @@ describe('the column', () => {
     expect(COLUMN.ragged).toBe(0.45);
     expect('drift' in COLUMN).toBe(false);
   });
-  it('swells and pales as it climbs, from the smoke’s dark colour to its pale one', () => {
-    const column = new Column(FIRES);
-    const n = column.step(3, [view(WEST, WEST.lit), NO_FIRE, NO_FIRE]);
-    const puffs = puffsOf(column, n).sort((a, b) => a.z - b.z);
+  it('swells and pales as it climbs, from where the particles’ smoke leaves off to the smoke’s pale', () => {
+    const puffs = west(new Column(FIRES), 3).sort((a, b) => a.z - b.z);
     const [bottom, top] = [puffs[0], puffs[puffs.length - 1]];
+    const { size, unlike, begun, day } = COLUMN;
     expect(top.size).toBeGreaterThan(2 * bottom.size);
-    expect(bottom.size).toBeGreaterThanOrEqual(COLUMN.size.from * 0.99);
-    expect(top.size).toBeLessThanOrEqual(COLUMN.size.to * 1.001);
-    // the low end is the smoke's own colour, near enough, and the high end near its fade, and each channel in between
-    for (let c = 0; c < 3; c++) {
-      expect(bottom.colour[c]).toBeCloseTo(SMOKE.colour[c], 1);
-      expect(top.colour[c]).toBeCloseTo(SMOKE.fade[c], 1);
+    for (const p of puffs) {
+      expect(p.size).toBeGreaterThanOrEqual(size.from * (1 - unlike) - 1e-3);
+      expect(p.size).toBeLessThanOrEqual(size.to * (1 + unlike) + 1e-3);
     }
-    expect(Math.max(...bottom.colour)).toBeLessThan(Math.min(...top.colour));
+    // the low end is part of the way to the smoke's fade already, and the high end is all but there; above the fire's own light on it
+    const climbed = (p: Puff) => (p.z - fireZ(WEST) - COLUMN.from) / (COLUMN.rise - COLUMN.from);
+    const lowest = puffs.find((p) => climbed(p) > day.to)!;
+    for (let c = 0; c < 3; c++) {
+      const [dark, pale] = [SMOKE.colour[c], SMOKE.fade[c]];
+      expect(lowest.colour[c]).toBeGreaterThan(dark + 0.9 * begun * (pale - dark));
+      expect(lowest.colour[c]).toBeLessThan(dark + (begun + 0.1) * (pale - dark));
+      expect(top.colour[c]).toBeCloseTo(pale, 1);
+    }
+    expect(Math.max(...lowest.colour)).toBeLessThan(Math.min(...top.colour));
+  });
+
+  it('is not a string of beads: no two puffs on end are of a size, and each stands off the middle by a share of its own', () => {
+    const puffs = west(new Column(FIRES), 3);
+    const climbed = (p: Puff) => (p.z - fireZ(WEST) - COLUMN.from) / (COLUMN.rise - COLUMN.from);
+    const { size, unlike, aside } = COLUMN;
+    const share = puffs.map((p) => p.size / (size.from + (size.to - size.from) * climbed(p)));
+    expect(Math.max(...share)).toBeGreaterThan(1 + 0.7 * unlike);
+    expect(Math.min(...share)).toBeLessThan(1 - 0.7 * unlike);
+    // in no wind to speak of there would be a pole of them up the middle: how far each is off where the wind alone would have it
+    const wind = { x: 0, y: 0 };
+    const off = puffs.map((p) => {
+      const age = climbed(p) * COLUMN.life;
+      windAt(3 - age / 2, wind);
+      const carried = age * (COLUMN.wind.at + ((COLUMN.wind.top - COLUMN.wind.at) * climbed(p)) / 2);
+      return Math.hypot(p.x - WEST.x - wind.x * carried, p.y - WEST.y - wind.y * carried) / p.size;
+    });
+    expect(Math.max(...off)).toBeLessThanOrEqual(aside + 1e-3);
+    expect(Math.max(...off)).toBeGreaterThan(0.7 * aside);
+    expect(new Set(off.map((v) => v.toFixed(4))).size).toBeGreaterThan(0.9 * puffs.length);
   });
 
   it('fades in over the first tenth of a puff’s climb and out over the last third, and is thicker for more of the fire burning, to a floor', () => {
     const column = new Column(FIRES);
     const alphas = (burning: number) => {
-      const n = column.step(5, [view(WEST, burning), NO_FIRE, NO_FIRE]);
-      return puffsOf(column, n).sort((a, b) => a.z - b.z);
+      return west(column, 5, burning).sort((a, b) => a.z - b.z);
     };
     const whole = alphas(WEST.patches.length);
     const peak = Math.max(...whole.map((p) => p.alpha));
@@ -193,8 +282,7 @@ describe('the column', () => {
 
   it('is bent away from under the hub where the rotor’s wash is on it, and not at all far from it', () => {
     const column = new Column(FIRES);
-    const views = [view(WEST, WEST.lit), NO_FIRE, NO_FIRE];
-    const plain = puffsOf(column, column.step(8, views));
+    const plain = west(column, 8);
     // a helicopter 10 m to the side of the fire's middle, its hub 40 m over the fire: the lower puffs are under it, and
     // those over it are not blown
     const source: WashSource = {
@@ -205,7 +293,7 @@ describe('the column', () => {
       thrust: 1,
     };
     const hub = source.z + HELICOPTER.size.mastTop;
-    const blown = puffsOf(column, column.step(8, views, source));
+    const blown = west(column, 8, WEST.lit, source);
     let bent = 0,
       untouched = 0;
     const w = { x: 0, y: 0, down: 0 };
@@ -229,17 +317,17 @@ describe('the column', () => {
     expect(bent).toBeGreaterThan(3);
     expect(untouched).toBeGreaterThan(3);
     // a rotor that idles blows nothing
-    const idle = puffsOf(column, column.step(8, views, { ...source, rotorSpeed: HELICOPTER.rotorIdle }));
+    const idle = west(column, 8, WEST.lit, { ...source, rotorSpeed: HELICOPTER.rotorIdle });
     expect(idle).toEqual(plain);
   });
 });
 
 /** How far from its fire each puff is, along the wind of `t` and across it, with how high it has climbed (0 to 1). */
 function drift(column: Column, t: number, burning = WEST.lit) {
-  const n = column.step(t, [view(WEST, burning), NO_FIRE, NO_FIRE]);
-  return puffsOf(column, n).map((p) => ({
+  return west(column, t, burning).map((p) => ({
     x: p.x - WEST.x,
     y: p.y - WEST.y,
+    size: p.size,
     climbed: (p.z - fireZ(WEST) - COLUMN.from) / (COLUMN.rise - COLUMN.from),
     alpha: p.alpha,
   }));
@@ -261,7 +349,7 @@ describe('the column in the wind', () => {
       expect(mean(high), `t ${t}`).toBeGreaterThan(mean(mid));
       // the top of the column is well downwind of the fire: over a minute of a wind of 3 to 9 m/s, at least a hundred metres
       expect(Math.max(...puffs.map((d) => along(d, w)))).toBeGreaterThan(100);
-      expect(Math.min(...puffs.map((d) => along(d, w)))).toBeGreaterThanOrEqual(0);
+      expect(Math.min(...puffs.map((d) => along(d, w) + COLUMN.aside * d.size))).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -273,8 +361,10 @@ describe('the column in the wind', () => {
       const age = d.climbed * COLUMN.life;
       const w = windAt(t - age / 2, out);
       const share = COLUMN.wind.at + ((COLUMN.wind.top - COLUMN.wind.at) * d.climbed) / 2;
-      expect(d.x).toBeCloseTo(w.x * age * share, 3);
-      expect(d.y).toBeCloseTo(w.y * age * share, 3);
+      // near enough: each stands off where the wind has it by a share of its own size, or the column was a string of beads
+      expect(Math.hypot(d.x - w.x * age * share, d.y - w.y * age * share)).toBeLessThanOrEqual(
+        COLUMN.aside * d.size + 1e-2,
+      );
     }
   });
 
@@ -325,7 +415,7 @@ describe('the column in the wind', () => {
     const heights = new Set<number>();
     for (let round = 0; round < 12; round++) {
       // one puff, taken at the same phase each round
-      const d = drift(a, round * COLUMN.life + 0.8 * COLUMN.life)[7];
+      const d = drift(a, (round + 0.6) * COLUMN.life)[7];
       heights.add(d.alpha);
     }
     expect(heights.size).toBeGreaterThan(3);
@@ -334,5 +424,70 @@ describe('the column in the wind', () => {
   it('stays as many puffs as it was: the dead are drawn at no thickness, not left out', () => {
     const column = new Column(FIRES);
     for (const t of [3, 50.5, 250]) expect(column.step(t, ALL)).toBe(3 * COLUMN.puffs);
+  });
+});
+
+describe('where a column stands, as the smoke behind it is told', () => {
+  const [low, high] = STANDS.over;
+  /** Where its axis is told to be, `over` its foot, and how far round that its smoke is said to go. */
+  const axis = (told: Float32Array, fire: number, over: number): [x: number, y: number, round: number] => {
+    const o = 4 + fire * 4;
+    const [a, b, c] = STANDS.round;
+    const k = over < low ? over / low : (over - low) / (high - low);
+    const from = over < low ? [0, 0, a] : [told[0], told[1], b];
+    const to = over < low ? [told[0], told[1], b] : [told[2], told[3], c];
+    const at = from.map((v, i) => v + (to[i] - v) * k);
+    return [told[o] + at[0], told[o + 1] + at[1], at[2]];
+  };
+
+  it('is about the middle of its own puffs all the way up, whichever way the wind has them and however it gusts', () => {
+    const column = new Column(FIRES);
+    for (let t = 0; t < 720; t += 7.3) {
+      column.step(t, ALL);
+      const puffs = puffsOf(column, column.capacity);
+      FIRES.forEach((place, f) => {
+        let [off, n] = [0, 0];
+        for (const p of puffs.slice(f * COLUMN.puffs, (f + 1) * COLUMN.puffs)) {
+          const over = p.z - fireZ(place) - COLUMN.from;
+          if (p.alpha < 0.3 || over > high) continue;
+          const [x, y, round] = axis(column.told, f, over);
+          off += Math.hypot(p.x - x, p.y - y) / round;
+          n++;
+        }
+        expect(n).toBeGreaterThan(20);
+        expect(off / n, `fire ${f} at ${t} s`).toBeLessThan(0.75);
+      });
+    }
+  });
+
+  it('is on its own fire, as thick as that fire’s puffs are, and nothing where that is out', () => {
+    const column = new Column(FIRES);
+    column.step(50, [ALL[0], NO_FIRE, view(FIRES[2], FIRES[2].patches.length)]);
+    const { told } = column;
+    FIRES.forEach((place, f) =>
+      expect([...told.slice(4 + f * 4, 7 + f * 4)]).toEqual([
+        place.x,
+        place.y,
+        Math.fround(fireZ(place) + COLUMN.from),
+      ]),
+    );
+    expect(told[7]).toBeCloseTo(COLUMN.floor, 6);
+    expect(told[11]).toBe(0);
+    expect(told[15]).toBeCloseTo(COLUMN.alpha, 6);
+    column.step(51, [NO_FIRE, NO_FIRE, NO_FIRE]);
+    expect([told[7], told[11], told[15]]).toEqual([0, 0, 0]);
+    expect(column.told).toBe(told);
+  });
+
+  it('goes on from one frame to the next without a jump', () => {
+    const column = new Column(FIRES);
+    column.step(0, ALL);
+    let last = [...column.told];
+    for (let t = 1 / 60; t < 60; t += 1 / 60) {
+      column.step(t, ALL);
+      const now = [...column.told];
+      for (let k = 0; k < 4; k++) expect(Math.abs(now[k] - last[k])).toBeLessThan(1);
+      last = now;
+    }
   });
 });

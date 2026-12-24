@@ -23,12 +23,14 @@ function run(ripples: Ripples, seconds: number, at: Stirred | ((t: number) => St
   }
   return t;
 }
-/** The rings as handed over: where, how old and how big. */
-const rings = (r: Ripples) =>
+/** All that is handed over: where, how old and how big. The place under the rotor is told as a ring of an age no ring has. */
+const told = (r: Ripples) =>
   Array.from({ length: r.count }, (_, k) => {
     const [x, y, age, size] = r.data.subarray(k * RING_FLOATS, (k + 1) * RING_FLOATS);
     return { x, y, age, size };
   });
+const rings = (r: Ripples) => told(r).filter((ring) => ring.age >= 0);
+const place = (r: Ripples) => told(r).filter((ring) => ring.age < 0);
 
 describe('the rings on the water', () => {
   it('spread from under a rotor low over it, one every half second, and are gone at the end of their life', () => {
@@ -46,6 +48,9 @@ describe('the rings on the water', () => {
     for (let k = 1; k < ages.length; k++) expect(ages[k] - ages[k - 1]).toBeCloseTo(RIPPLES.every, 1);
     // the rotor lifted away, the last of them goes out and is gone
     run(ripples, RIPPLES.life + STEP, still({ above: 60 }), t);
+    expect(rings(ripples)).toHaveLength(0);
+    // and the place it blew on has settled soon after
+    run(ripples, 3, still({ above: 60 }), t + RIPPLES.life + STEP);
     expect(ripples.count).toBe(0);
   });
 
@@ -93,7 +98,7 @@ describe('the rings on the water', () => {
   });
 
   it('are never more than the renderer takes, the rotor’s never taking the bucket’s room nor the other way about', () => {
-    expect(RIPPLES.rotor + RIPPLES.bucket).toBeLessThanOrEqual(RING_SLOTS);
+    expect(1 + RIPPLES.rotor + RIPPLES.bucket).toBeLessThanOrEqual(RING_SLOTS);
     const ripples = new Ripples();
     const { data } = ripples;
     const taken = new Float32Array(RING_SLOTS * RING_FLOATS);
@@ -106,7 +111,7 @@ describe('the rings on the water', () => {
       most = Math.max(most, ripples.count);
       expect(packRings(taken, ripples.data, ripples.count)).toBe(ripples.count);
     }
-    expect(most).toBeLessThanOrEqual(RIPPLES.rotor + RIPPLES.bucket);
+    expect(most).toBeLessThanOrEqual(1 + RIPPLES.rotor + RIPPLES.bucket);
     // every ring of the rotor's last three seconds is there yet, and told by its size, whatever the bucket did
     const blown = rings(ripples).filter((r) => Math.abs(r.size - RIPPLES.blown) < 1e-5);
     expect(blown.length).toBeGreaterThanOrEqual(Math.floor(RIPPLES.life / RIPPLES.every));
@@ -138,7 +143,8 @@ describe('the rings on the water', () => {
     expect(rings(ripples)).toEqual(was);
     const coarse = new Ripples();
     run(coarse, 3, still(), 0, 1 / 20);
-    expect(coarse.count).toBe(ripples.count);
+    expect(rings(coarse)).toHaveLength(rings(ripples).length);
+    expect(place(coarse)[0].size).toBeCloseTo(place(ripples)[0].size, 2);
     // a long gap, as when a test steps minutes and draws once, leaves no old ones behind
     ripples.step(t + 600, still({ above: 60 }));
     expect(ripples.count).toBe(0);
@@ -146,5 +152,60 @@ describe('the rings on the water', () => {
 
   it('last as long as the renderer draws one', () => {
     expect(CLEAR.ringLife).toBe(RIPPLES.life);
+  });
+});
+
+describe('the place under the rotor', () => {
+  it('is told first, under the hub, as rough as the rotor is low and hard, and of an age by which the renderer draws no ring there', () => {
+    const rough = (over: Partial<Stirred>) => {
+      const ripples = new Ripples();
+      run(ripples, 6, still(over));
+      const [first] = told(ripples);
+      expect(place(ripples)).toEqual([first]);
+      expect([first.x, first.y]).toEqual([10, -20]);
+      return first.size;
+    };
+    // as rough as it gets under a rotor that holds the helicopter up, and no rougher under one that lifts it
+    expect(rough({ thrust: RIPPLES.hover })).toBeCloseTo(1, 3);
+    expect(rough({ thrust: 1 })).toBeCloseTo(1, 3);
+    expect(rough({ above: 10 })).toBeCloseTo(0.5, 3);
+    expect(rough({ thrust: RIPPLES.hover / 2 })).toBeCloseTo(0.5, 3);
+  });
+
+  it('is none where the spray is none, high over the water and over the land', () => {
+    for (const above of [ROTOR_SPRAY.reach + 0.1, 60, Infinity]) {
+      const ripples = new Ripples();
+      run(ripples, 3, still({ above }));
+      expect(place(ripples), `${above}`).toHaveLength(0);
+    }
+  });
+
+  it('is stirred up and settles over a moment and not at once, and is left where it was by a helicopter that has gone', () => {
+    const ripples = new Ripples();
+    let t = run(ripples, 0.2, still());
+    const begun = place(ripples)[0].size;
+    expect(begun).toBeGreaterThan(0);
+    expect(begun).toBeLessThan(0.5);
+    t = run(ripples, 5, still(), t);
+    const whole = place(ripples)[0].size;
+    // over the bank: the helicopter goes on and the water it blew on stays, and settles
+    t = run(ripples, 0.3, still({ x: 40, above: Infinity }), t);
+    const [left] = place(ripples);
+    expect(left.x).toBeCloseTo(10, 3);
+    expect(left.size).toBeLessThan(whole);
+    expect(left.size).toBeGreaterThan(0.3 * whole);
+    run(ripples, 5, still({ x: 40, above: Infinity }), t);
+    expect(place(ripples)).toHaveLength(0);
+  });
+
+  it('goes with the helicopter, a little behind it, and begins under it and not where it last was', () => {
+    const ripples = new Ripples();
+    const t = run(ripples, 4, (at) => still({ x: 20 * at }));
+    const behind = 20 * 4 - place(ripples)[0].x;
+    expect(behind).toBeGreaterThan(0);
+    expect(behind).toBeLessThan(1.5 * 20 * RIPPLES.settles);
+    const settled = run(ripples, 8, still({ above: Infinity }), t);
+    run(ripples, STEP, still({ x: -300 }), settled);
+    expect(place(ripples)[0].x).toBe(-300);
   });
 });

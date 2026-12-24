@@ -65,6 +65,13 @@ is neared, and landing within 15 m of one finds it. The template's stub,
 a sled shoving balls into a hole, was taken out in the second commit, and
 the first commit keeps it as the model to copy from.
 
+It is drawn to look like a real place, gritty and worn: a small helicopter
+with a crew behind its glass, oil on its flanks and a rotor that blurs, trees
+of leaves over grass, stones and dead wood that part in its air, dust off dry
+ground and spray off water, and clouds whose shadows cross the land. All of it
+is made by code as the page loads, with no picture and no model to download;
+[docs/look.md](docs/look.md) says how.
+
 The light is a real sky's, over ground, wood and water in the colours they
 are, and it goes round: a day and a night last twenty minutes of flying.
 The game opens on a clear morning, the first sunset comes some nine minutes
@@ -169,13 +176,23 @@ is fixed, and no baseline is moved to make it green.
     src/island.ts      the generator: land, water, pads and trees, from a recipe
     src/heightfield.ts heights on a grid, and the algorithms that read one
     src/noise.ts       seeded noise, the same in Node and in the page
-    src/scene.ts       the island and the helicopter as they are drawn
+    src/scene.ts       the world as it is drawn, put together from what is below
+    src/matter/        what things are made of: our lines in the renderer's shaders
+    src/trees/         the trees: their leaves, their models, and how many leaves are drawn from how far
+    src/props/         the made things: pads, bridges, towers, crates, people, rings, burnt ground
+    src/heli-*.ts      the helicopter: its lines, its skin, its paint, its glass and its lamps
+    src/cover*.ts      what covers the ground: grass, plants, stones and dead wood
+    src/settled.ts     the picture made whole over several frames, each drawn with one sample a pixel
+    src/day.ts         the light at any hour of the day and the night
+    src/lamps.ts       what is lit by night, and which of it lights anything on the screen
+    src/ground-map.ts  the land's colour, painted from above as the page loads
+    src/quality.ts     what the picture gives up on a machine that cannot keep up
     src/effects.ts     the particles the page emits: flames, smoke, the rescue's flare, the water's spray
     src/bucket.ts      where the bucket hangs on its line, and when
     src/column.ts      the tall column of smoke over a burning fire, seen across the island
     src/wind.ts        the island's wind, gusting and turning once round in six minutes
-    src/meshes.ts      the shapes: the helicopter, five trees, a landing pad
     src/random.ts      chance, from one seed
     scripts/           the fuzzer, and the determinism, leak and pace gates
+    docs/look.md       how the picture is made, to be read before it is changed
     test/              unit tests
     smoke/             Playwright: boots, flies, looks right, within budget

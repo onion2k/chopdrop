@@ -34,7 +34,8 @@ function api(over: Partial<DebugHost> = {}) {
     badge: () => 'none',
     screen: () => 'flying',
     light: () => ({ hour: 10.5, dark: 0, lights: 0 }),
-    picture: () => ({ rung: 0, width: 1280, height: 800 }),
+    picture: () => ({ rung: 0, width: 1280, height: 800, share: 1, still: true }),
+    cut: () => {},
     setHour: () => {},
     frame: () => 0,
     input: () => ({ by: 'keys', controls: { forward: 0, turn: 0, lift: 0 }, lever: 0 }),
@@ -53,6 +54,23 @@ describe('the test API and the hour', () => {
     expect(a.state().light).toEqual({ hour: 10.5, dark: 0, lights: 0 });
     for (const bad of [-1, 24.5, NaN]) expect(() => a.hour(bad)).toThrow(/hour/);
     expect(put).toHaveLength(2);
+  });
+});
+
+describe('the test API and the picture', () => {
+  it('begins it afresh wherever the helicopter or the camera is put somewhere else, so the same steps after give the same one', () => {
+    let cuts = 0;
+    const { api: a } = api({ cut: () => cuts++, setControls: () => {} });
+    a.teleport(20, 30, 10);
+    a.look(0, 0);
+    a.chase();
+    expect(cuts).toBe(3);
+    a.fly(1, 0, 0);
+    a.release();
+    expect(cuts, 'and is only flown on otherwise').toBe(3);
+    expect(a.state().picture.still).toBe(true);
+    a.afresh();
+    expect(cuts, 'or where it is asked for').toBe(4);
   });
 });
 

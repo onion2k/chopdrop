@@ -9,17 +9,16 @@ import { washFollow } from 'artshape-render/game/wash';
 import { describe, expect, it } from 'vitest';
 import * as effectsModule from '../src/effects';
 import { FIRES, LEVELS, theIsland } from '../src/arena';
+import { COLUMN } from '../src/column';
 import { DOWNWASH } from '../src/downwash';
 import {
   Effects,
   FLAMES,
   FLARE,
-  MIST,
   MM_PER_UNIT,
   PARTICLES,
   ROTOR_SPRAY,
   SMOKE,
-  SPRAY,
   WASH,
   longest,
   particleWindAt,
@@ -28,13 +27,18 @@ import {
   type FireView,
 } from '../src/effects';
 import { PATCH } from '../src/fire';
+import { DUST, Dust } from '../src/dust';
+import { POUR, POUR_LASTS, Pour, SPLASH, STEAM } from '../src/pour';
 import { DROP, NO_WATER, watersOf } from '../src/water';
 import { HELICOPTER } from '../src/helicopter';
+import { KINDS } from '../src/matter/smoke';
 import { windAt } from '../src/wind';
 
 type Camera = readonly [number, number, number];
 type Air = Parameters<Effects['step']>[4] & object;
 const NOBODY = new Uint8Array(0);
+/** What a burst is of, by what is added to its alpha, as the shader tells it. */
+const kindOf = (r: Emit) => 2 * Math.floor(r.alpha / 2);
 const FAR: Camera = [5000, 5000, 100];
 
 /** A fire view with the first `burning` patches burning and, for the rest, `rest` (unburnt unless told). */
@@ -54,6 +58,7 @@ interface Run {
   flares: number;
   spray: number;
   wash: number;
+  dust: number;
   mostEmitters: number;
 }
 
@@ -68,11 +73,12 @@ function run(
   each?: (frame: number, n: number) => void,
   air?: Air,
 ): Run {
-  const total: Run = { flames: 0, smoke: 0, flares: 0, spray: 0, wash: 0, mostEmitters: 0 };
+  const total: Run = { flames: 0, smoke: 0, flares: 0, spray: 0, wash: 0, dust: 0, mostEmitters: 0 };
   const frames = Math.round(seconds / dt);
   for (let f = 0; f < frames; f++) {
     const n = effects.step(dt, fires, waiting, camera, air);
     total.wash += effects.counts.wash;
+    total.dust += effects.counts.dust;
     total.flames += effects.counts.flames;
     total.smoke += effects.counts.smoke;
     total.flares += effects.counts.flares;
@@ -87,7 +93,8 @@ const PEOPLE = rescuePeople(LEVELS);
 
 describe('the rates', () => {
   it('are per game second: many small steps and a few large ones emit the same, within one a source', () => {
-    const fires = FIRES.map((p) => view(p, 4));
+    // the west fire alone alight: from its middle another fire's flames are in range too
+    const fires = FIRES.map((p) => view(p, p === WEST ? 4 : 0));
     const camera = middle(WEST);
     const sources = { flames: 2 * 4, smoke: 4 };
     const at = (dt: number) => run(new Effects(FIRES, PEOPLE), 10, dt, fires, camera);
@@ -97,9 +104,9 @@ describe('the rates', () => {
       expect(Math.abs(other.flames - small.flames), `flames at ${dt}`).toBeLessThanOrEqual(sources.flames);
       expect(Math.abs(other.smoke - small.smoke), `smoke at ${dt}`).toBeLessThanOrEqual(sources.smoke * 4);
     }
-    // and it is the rate that sets how many: ten seconds of the core and the licks of four patches
-    expect(small.flames).toBeGreaterThan(0.95 * 4 * (FLAMES.core.rate + FLAMES.licks.rate) * 10);
-    expect(small.flames).toBeLessThan(1.05 * 4 * (FLAMES.core.rate + FLAMES.licks.rate) * 10);
+    // and it is the rate that sets how many: ten seconds of the tongues and the sparks of four patches
+    expect(small.flames).toBeGreaterThan(0.95 * 4 * (FLAMES.tongues.rate + FLAMES.sparks.rate) * 10);
+    expect(small.flames).toBeLessThan(1.05 * 4 * (FLAMES.tongues.rate + FLAMES.sparks.rate) * 10);
   });
 
   it('emit nothing at a step of no time, as when the game is paused, and nothing moves for it', () => {
@@ -108,7 +115,7 @@ describe('the rates', () => {
     const waiting = Uint8Array.of(1, 1, 1);
     const n = effects.step(0, [view(WEST, 10), view(FIRES[1], 10), view(FIRES[2], 10)], waiting, middle(WEST));
     expect(n).toBe(0);
-    expect(effects.counts).toEqual({ flames: 0, smoke: 0, flares: 0, spray: 0, wash: 0 });
+    expect(effects.counts).toEqual({ flames: 0, smoke: 0, flares: 0, spray: 0, wash: 0, dust: 0 });
     // the counts of the last frame that moved are kept through the frames that do not, as a paused page draws many
     const moved = new Effects(FIRES, PEOPLE);
     moved.step(1 / 60, [view(WEST, 10)], NOBODY, middle(WEST));
@@ -119,6 +126,24 @@ describe('the rates', () => {
     // the pour was not used up by it: it pours when time passes
     const later = run(effects, 1, 1 / 60, [view(WEST, 10)], middle(WEST));
     expect(later.spray).toBeGreaterThan(0);
+  });
+
+  it('are the same for every fire there is: each burns as the first does, with nothing said of it but where it is', () => {
+    const of = FIRES.map((place, f) =>
+      run(
+        new Effects(FIRES, PEOPLE),
+        10,
+        1 / 60,
+        FIRES.map((p, k) => view(p, k === f ? p.lit : 0)),
+        middle(place),
+      ),
+    );
+    for (const [f, { flames, smoke }] of of.entries()) {
+      expect(flames, `flames of fire ${f}`).toBeGreaterThan(
+        0.95 * FIRES[f].lit * (FLAMES.tongues.rate + FLAMES.sparks.rate) * 10,
+      );
+      expect(smoke, `smoke of fire ${f}`).toBeGreaterThan(0.95 * SMOKE.perPatch * SMOKE.cap * 10);
+    }
   });
 
   it('give a fire more smoke the more of it burns, up to a cap, and no more past it', () => {
@@ -141,16 +166,61 @@ describe('the flames', () => {
     states[2] = PATCH.burning;
     states[7] = PATCH.burning;
     states[11] = PATCH.unburnt;
-    const seen = new Set<string>();
+    const seen = new Set<number>();
     run(effects, 3, 1 / 60, [{ states, burning: 2 }], middle(WEST), NOBODY, (_, n) => {
-      for (let k = 0; k < n; k++) {
-        const r = effects.records[k];
-        // a flame adds light; the smoke and the rest are translucent
-        if (r.alpha === 0) seen.add(`${r.position[0]},${r.position[1]}`);
+      for (const r of effects.records.slice(0, n)) {
+        if (kindOf(r) !== KINDS.flame && kindOf(r) !== KINDS.spark) continue;
+        // they come up a little past the edge of their own patch, and so may be as near to the middle of the next
+        const k = [2, 7].find(
+          (at) => Math.hypot(WEST.patches[at].x - r.position[0], WEST.patches[at].y - r.position[1]) <= FLAMES.out,
+        );
+        expect(k, r.position.join()).toBeDefined();
+        seen.add(k!);
       }
     });
-    const patch = (k: number) => `${WEST.patches[k].x},${WEST.patches[k].y}`;
-    expect([...seen].sort()).toEqual([patch(2), patch(7)].sort());
+    expect([...seen].sort()).toEqual([2, 7]);
+  });
+
+  it('come up at places of their own about a patch, each on the ground where it is, so that a fire is not a plume to a patch', () => {
+    const slope = (x: number, y: number) => 0.3 * x - 0.2 * y;
+    const effects = new Effects(FIRES, PEOPLE, slope);
+    const places = new Map<string, number>();
+    run(effects, 3, 1 / 60, [view(WEST, 1)], middle(WEST), NOBODY, (_, n) => {
+      for (const r of effects.records.slice(0, n)) {
+        if (kindOf(r) !== KINDS.flame) continue;
+        const [x, y, z] = r.position;
+        expect(z).toBeCloseTo(slope(x, y), 2);
+        // and it does not go out on the ground it stands on
+        expect(r.floor!).toBeLessThan(z);
+        places.set(`${x},${y}`, r.size);
+      }
+    });
+    expect(places.size).toBe(FLAMES.spots);
+    // and burns by so much of its own: here and there one stands up, and between them it is low
+    const sizes = [...places.values()].sort((a, b) => a - b);
+    expect(sizes.at(-1)! / sizes[0]).toBeGreaterThan(1.8);
+    expect(sizes[sizes.length >> 1]).toBeLessThan((sizes[0] + sizes.at(-1)!) / 2);
+  });
+
+  it('go up what stands burning on a patch, higher than any on the ground, thickest low down, and up the tallest few alone', () => {
+    const p = WEST.patches[0];
+    const trunk = (dx: number, tall: number) => ({ x: p.x + dx, y: p.y, z: p.z, tall });
+    const effects = new Effects(FIRES, PEOPLE, undefined, [[trunk(1, 11), trunk(2, 9), trunk(3, 4)]]);
+    const up: { x: number; over: number; size: number }[] = [];
+    run(effects, 6, 1 / 60, [view(WEST, 1)], middle(WEST), NOBODY, (_, n) => {
+      for (const r of effects.records.slice(0, n))
+        if (kindOf(r) === KINDS.flame && r.velocity[2] === FLAMES.torch.rise)
+          up.push({ x: r.position[0] - p.x, over: r.position[2] - p.z, size: r.size });
+    });
+    expect(up.length).toBeGreaterThan(0.9 * 6 * FLAMES.torches * FLAMES.torch.rate);
+    expect(new Set(up.map((u) => Math.round(u.x)))).toEqual(new Set([1, 2]));
+    expect(Math.max(...up.map((u) => u.over))).toBeGreaterThan(5);
+    expect(Math.max(...up.map((u) => u.over))).toBeLessThan(FLAMES.torch.most + 0.01);
+    const [low, high] = [up.filter((u) => u.over < 2), up.filter((u) => u.over > 5)];
+    expect(Math.min(...low.map((u) => u.size))).toBeGreaterThan(Math.max(...high.map((u) => u.size)));
+    // and none where none stands
+    const bare = run(new Effects(FIRES, PEOPLE), 6, 1 / 60, [view(WEST, 1)], middle(WEST)).flames;
+    expect(bare).toBeLessThan(1.05 * 6 * (FLAMES.tongues.rate + FLAMES.sparks.rate));
   });
 
   it('are emitted within their range of the camera, at the edge of it, and not past it', () => {
@@ -165,7 +235,8 @@ describe('the flames', () => {
     expect(up).toBe(0);
   });
 
-  it('have a range narrower than the smoke, so a fire seen from afar is smoke alone', () => {
+  it('are seen from as far as a fire is looked for from, and the smoke from farther yet: the ground under one is black, and does not tell of it', () => {
+    expect(FLAMES.range).toBeGreaterThanOrEqual(450);
     expect(FLAMES.range).toBeLessThan(SMOKE.range);
     const p = WEST.patches[0];
     const far = run(
@@ -181,19 +252,30 @@ describe('the flames', () => {
 });
 
 describe('the flames', () => {
-  it('are short licks, a few metres up from the ground, whatever drag does to them in the renderer', () => {
-    for (const look of [FLAMES.core, FLAMES.licks]) {
-      const climb = (9.81 * Math.abs(look.gravity)) / 2.4;
-      let [z, v] = [0, look.rise];
-      const dt = 1 / 240;
-      for (let t = 0; t < look.life - 1e-9; t += dt) {
-        v = v * Math.exp(-2.4 * dt) - 9.81 * look.gravity * dt;
-        z += v * dt;
-      }
-      expect(climb).toBeLessThan(6);
-      expect(z).toBeGreaterThan(1.5);
-      expect(z).toBeLessThan(5);
+  /** How far up one of a stream has gone by the end of the longest life there is, by the renderer's own drag. */
+  const climbed = (look: { rise: number; gravity: number; life: number; lifeSpread: number }) => {
+    let [z, v] = [0, look.rise];
+    const dt = 1 / 240;
+    for (let t = 0; t < longest(look) - 1e-9; t += dt) {
+      v = v * Math.exp(-2.4 * dt) - 9.81 * look.gravity * dt;
+      z += v * dt;
     }
+    return z;
+  };
+
+  it('are tongues that stand where they are born, going up by no more than their own height, or they were balls of fire in the air', () => {
+    const { tongues } = FLAMES;
+    expect(climbed(tongues)).toBeGreaterThan(0.3);
+    expect(climbed(tongues)).toBeLessThan(1.2 * (tongues.size + tongues.growth));
+    // and few: a patch has about a score of them at once
+    expect(tongues.size).toBeGreaterThan(1);
+    expect(tongues.rate * tongues.life).toBeLessThan(25);
+  });
+
+  it('throw up sparks, a few centimetres across, over the flames', () => {
+    expect(FLAMES.sparks.size).toBeLessThan(0.1);
+    expect(climbed(FLAMES.sparks)).toBeGreaterThan(5);
+    expect(climbed(FLAMES.sparks)).toBeLessThan(20);
   });
 });
 
@@ -211,7 +293,7 @@ describe('the smoke', () => {
     let record: (typeof effects.records)[number] | undefined;
     run(effects, 2, 1 / 60, [view(WEST, 4)], middle(WEST), NOBODY, (_, n) => {
       for (let k = 0; k < n; k++)
-        if (effects.records[k].alpha > 0 && !record)
+        if (kindOf(effects.records[k]) === KINDS.smoke && !record)
           record = JSON.parse(JSON.stringify(effects.records[k])) as typeof record;
     });
     expect(record).toBeDefined();
@@ -249,10 +331,22 @@ describe('the smoke', () => {
     expect(rose(SMOKE.life)).toBeLessThan(30);
   });
 
-  it('lives from 40% to 160% of five seconds, a wide spread, so that the top of the smoke is ragged', () => {
-    expect(SMOKE.life).toBe(5);
-    expect(SMOKE.lifeSpread).toBe(0.6);
-    expect(longest(SMOKE)).toBe(8);
+  it('is grey, a little warm where it is new, and never as pale as the sky it is seen against', () => {
+    for (const [red, green, blue] of [SMOKE.colour, SMOKE.fade]) {
+      expect(red).toBeGreaterThanOrEqual(green);
+      expect(green).toBeGreaterThanOrEqual(blue);
+      expect(red - blue).toBeLessThan(0.08);
+    }
+    expect(Math.max(...SMOKE.fade)).toBeLessThan(0.6);
+  });
+
+  it('lives a wide spread of its time, so that the top of the smoke is ragged, and long enough to be well into the column over it', () => {
+    expect(SMOKE.lifeSpread).toBeGreaterThanOrEqual(0.5);
+    // the column of sprites is begun by `COLUMN.from`, and the shortest-lived of the particles is still going up past there
+    const climb = (9.81 * -SMOKE.gravity) / 2.4;
+    expect(SMOKE.over + climb * SMOKE.life * (1 - SMOKE.lifeSpread)).toBeGreaterThan(COLUMN.from);
+    // and it is let go of before it is wide: the widest of it is the dearest thing in the picture and the least seen
+    expect(SMOKE.size + SMOKE.growth * longest(SMOKE)).toBeLessThan(15);
   });
 });
 
@@ -297,102 +391,60 @@ describe('the flare', () => {
   });
 });
 
-describe('the spray', () => {
-  /** The pour as the page tells it each frame it draws: on from the first step of the game's pour to the last, from the bucket where it is then. */
-  const pourFor = (
-    effects: Effects,
-    seconds: number,
-    dt: number,
-    at: (t: number) => [number, number, number, number],
-  ) => {
-    const spray: Emit[] = [];
-    const total = run(effects, seconds, dt, [], middle(WEST), NOBODY, (f, n) => {
-      // each record of the frame, copied before the next frame overwrites them
-      for (let k = 0; k < n; k++) spray.push(JSON.parse(JSON.stringify(effects.records[k])) as Emit);
-      const t = (f + 1) * dt;
-      const [x, y, z, floor] = at(t);
-      effects.pouring(t < DROP.pour, x, y, z, floor);
-    });
-    return { total: total.spray, records: spray };
+describe('the flare’s smoke', () => {
+  const [person] = PEOPLE;
+  /** What is born of it in `seconds`, each with when, in a wind from the west. */
+  const smoke = (seconds: number, wind = { x: 6, y: 0 }) => {
+    const effects = new Effects(FIRES, PEOPLE);
+    const out: { t: number; r: Emit }[] = [];
+    for (let f = 0; f < seconds * 60; f++) {
+      const n = effects.step(1 / 60, [], [1, 0, 0], [person.x, person.y, person.z], undefined, wind);
+      for (const r of effects.records.slice(0, n))
+        if (kindOf(r) === KINDS.smoke) out.push({ t: f / 60, r: structuredClone(r) });
+    }
+    return out;
   };
-  const still = () => [WEST.x, WEST.y, 80, 60] as [number, number, number, number];
 
-  it('comes only while the pour is told, and for no longer', () => {
-    const quiet = new Effects(FIRES, PEOPLE);
-    expect(run(quiet, 2, 1 / 60, [view(WEST, 10)], middle(WEST)).spray).toBe(0);
-    const effects = new Effects(FIRES, PEOPLE);
-    effects.pouring(true, ...still());
-    const { total } = pourFor(effects, 2, 1 / 60, still);
-    // the pour's spray and its mist, a particle each at most of a frame's share
-    expect(total).toBeGreaterThan(0.95 * (SPRAY.rate + MIST.rate) * DROP.pour - 2);
-    expect(total).toBeLessThan(1.05 * (SPRAY.rate + MIST.rate) * DROP.pour + 2);
-  });
-
-  it('pours from the bucket’s bottom, wherever it is, and mists where it lands, over the ground there', () => {
-    const effects = new Effects(FIRES, PEOPLE);
-    effects.pouring(true, ...still());
-    const wet = pourFor(effects, 0.2, 1 / 60, still).records;
-    const spray = wet.filter((r) => r.gravity! > 0);
-    expect(spray.length).toBeGreaterThan(0);
-    for (const r of spray) {
-      // born at the bucket, not on the ground, and falling
-      expect(r.position).toEqual([WEST.x, WEST.y, 80]);
-      expect(r.velocity[2]).toBeLessThan(0);
-      expect(r.floor).toBe(60);
-    }
-    const mist = wet.filter((r) => r.gravity! < 0);
-    expect(mist.length).toBeGreaterThan(0);
-    for (const r of mist) expect(r.position[2]).toBeCloseTo(61, 6);
-  });
-
-  it('falls from as high as a drop is let go, 35 m over the ground, to the ground inside the shortest life', () => {
-    // the renderer's own update on a falling particle: a sixth of the drag of smoke, the air's own gravity, and a death at the floor
-    const DRAG = 2.4 * 0.15;
-    const g = 9810 / MM_PER_UNIT;
-    const dt = 1 / 240;
-    const reach = (height: number): number => {
-      let [z, v] = [height, -SPRAY.fall];
-      let t = 0;
-      while (z > 0 && t < 10) {
-        v = v * Math.exp(-DRAG * dt) - g * SPRAY.gravity * dt;
-        z += v * dt;
-        t += dt;
-      }
-      return t;
+  it('is strong at the stick and thins to a pale haze as it goes, or it was a comet, as solid at its end as at its foot', () => {
+    const [red, , blue] = FLARE.colour;
+    expect(red).toBeGreaterThan(20 * blue);
+    // what it comes to has little of the orange left, and enough of it still to be found by from across a valley
+    expect(FLARE.fade[0]).toBeLessThan(2.7 * FLARE.fade[2]);
+    expect(FLARE.fade[0]).toBeGreaterThan(2 * FLARE.fade[2]);
+    // how much of a line across it is hidden, by how many puffs lie over one another there: by the last of the way it is seen through
+    const across = (t: number) => {
+      const speed = 6 * washFollow(FLARE.gravity);
+      const over = (FLARE.rate * 2 * (FLARE.size + FLARE.growth * t)) / speed;
+      const k = t / FLARE.life;
+      return 1 - (1 - 0.6 * FLARE.alpha * (1 - k) ** 2) ** over;
     };
-    for (const height of [2, 10, 20, 35]) {
-      const effects = new Effects(FIRES, PEOPLE);
-      effects.pouring(true, WEST.x, WEST.y, 60 + height, 60);
-      const born = pourFor(effects, 0.1, 1 / 60, () => [WEST.x, WEST.y, 60 + height, 60]).records.find(
-        (r) => r.gravity === SPRAY.gravity,
-      )!;
-      expect(born.position[2] - born.floor!, `${height} m`).toBe(height);
-      expect(reach(height), `${height} m`).toBeLessThan(SPRAY.life * (1 - SPRAY.lifeSpread));
-    }
+    expect(across(0.17 * FLARE.life)).toBeGreaterThan(0.6);
+    expect(across(0.8 * FLARE.life)).toBeLessThan(0.4);
   });
 
-  it('trails along the pour: each frame’s spray is born where the bucket is then, with the helicopter going on', () => {
-    const effects = new Effects(FIRES, PEOPLE);
-    const along = (t: number): [number, number, number, number] => [WEST.x + 15 * t, WEST.y, 80, 60];
-    effects.pouring(true, ...along(0));
-    const spray = pourFor(effects, DROP.pour, 1 / 60, along).records.filter((r) => r.gravity === SPRAY.gravity);
-    const xs = spray.map((r) => r.position[0]);
-    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.8 * 15 * DROP.pour);
-    // and it is the one pour: a second told while it goes does not double it
-    const twice = new Effects(FIRES, PEOPLE);
-    twice.pouring(true, ...still());
-    twice.pouring(true, ...still());
-    const { total } = pourFor(twice, 2, 1 / 60, still);
-    expect(total).toBeLessThan(1.05 * (SPRAY.rate + MIST.rate) * DROP.pour + 2);
+  it('does not end at once, some of it gone before a half of the rest', () => {
+    expect(FLARE.lifeSpread).toBeGreaterThanOrEqual(0.55);
   });
 
-  it('pours the whole of a drop even when the frames are long', () => {
-    const effects = new Effects(FIRES, PEOPLE);
-    effects.pouring(true, ...still());
-    const { total } = pourFor(effects, DROP.pour * 3, 1 / 2, still);
-    // a frame of a half second is told in or out as a whole, so the pour is the frames it was told on
-    expect(total).toBeGreaterThan(0.95 * (SPRAY.rate + MIST.rate) * 1 - 4);
-    expect(total).toBeLessThan(1.05 * (SPRAY.rate + MIST.rate) * 1 + 4);
+  it('snakes across the wind by a metre or so to a side, and is not a ruled line', () => {
+    // the renderer’s drag takes up a push within so far of where it was given
+    const off = smoke(12).map(({ r }) => (r.velocity[1] - FLARE.velocity[1]) / 2.4);
+    expect(Math.max(...off)).toBeGreaterThan(0.8);
+    expect(Math.min(...off)).toBeLessThan(-0.8);
+    expect(Math.max(...off.map(Math.abs))).toBeLessThan(2);
+    let turns = 0;
+    for (let k = 1; k < off.length; k++) if (off[k] * off[k - 1] < 0) turns++;
+    expect(turns).toBeGreaterThan(4);
+    expect(turns).toBeLessThan(20);
+    // it is by how long it has burnt, so the same time gives the same smoke; and across whichever way the wind is
+    expect(smoke(3)).toEqual(smoke(3));
+    for (const { r } of smoke(4, { x: 0, y: 5 }))
+      expect(r.velocity[1] - 5 * washFollow(FLARE.gravity)).toBeCloseTo(FLARE.velocity[1], 6);
+  });
+
+  it('has little of the stick’s light on it by night when it is old, and is not so dark that it is only found by its foot', () => {
+    expect(FLARE.keeps).toBeLessThanOrEqual(0.25);
+    expect(FLARE.keeps).toBeGreaterThanOrEqual(0.15);
   });
 });
 
@@ -437,6 +489,14 @@ describe('the rotor’s spray', () => {
     expect(kept).toBeGreaterThan(0);
     expect(effects.step(0, [], NOBODY, FAR, over(3))).toBe(0);
     expect(effects.counts.wash).toBe(kept);
+  });
+
+  it('is thrown on every frame, each emitter at a time of its own, and not from all of them on one frame and none on the next', () => {
+    const effects = new Effects(FIRES, PEOPLE);
+    const each: number[] = [];
+    run(effects, 1, 1 / 60, [], FAR, NOBODY, () => each.push(effects.counts.wash), over(6));
+    expect(Math.min(...each)).toBeGreaterThan(0);
+    expect(Math.max(...each)).toBeLessThan(3 * Math.min(...each));
   });
 
   it('is by game seconds: many small steps and a few large ones emit the same, within a particle an emitter', () => {
@@ -521,36 +581,44 @@ describe('the budget', () => {
   const slack = 0.05;
   const longestLife =
     Math.max(
-      longest(FLAMES.core),
-      longest(FLAMES.licks),
+      longest(FLAMES.tongues),
+      longest(FLAMES.torch),
+      longest(FLAMES.sparks),
       longest(SMOKE),
       longest(FLARE),
-      longest(SPRAY),
-      longest(MIST),
+      POUR_LASTS,
       longest(ROTOR_SPRAY.ring),
       longest(ROTOR_SPRAY.mist),
+      longest(DUST.puffs),
+      longest(DUST.grains),
+      longest(DUST.litter),
     ) + slack;
-  const flames = patches * (FLAMES.core.rate + FLAMES.licks.rate);
+  const flames = (patches + 2 * lit) * (FLAMES.tongues.rate + FLAMES.sparks.rate + FLAMES.torches * FLAMES.torch.rate);
   const smokeOf = (burning: number) => SMOKE.perPatch * Math.min(burning, SMOKE.cap);
   const smoke = smokeOf(patches) + 2 * smokeOf(lit);
-  const flares = 3 * FLARE.rate;
-  const pour = (SPRAY.rate + MIST.rate) * DROP.pour;
+  const flares = 3 * (FLARE.rate + FLARE.core.rate + FLARE.spits.rate);
+  // every patch of the going fire put out by the one drop, which is more than any does
+  const pour = Pour.most(longestLife, patches, DROP.pour);
   const sprayRate = ROTOR_SPRAY.ring.n * ROTOR_SPRAY.ring.rate + ROTOR_SPRAY.mist.n * ROTOR_SPRAY.mist.rate;
   /** What the fires, the flares, the spray and a drop come to over the longest life. */
   const window = (flames + smoke + flares + sprayRate) * longestLife + pour;
+  /** What stands burning on every patch of every fire: more than goes up in flame. */
+  const TRUNKS = FIRES.flatMap(({ patches: places }) =>
+    places.map(({ x, y, z }) => [12, 10, 8].map((tall) => ({ x, y, z, tall }))),
+  );
 
   it('has the pool and the renderer’s emitters said once', () => {
     expect(PARTICLES).toEqual({ capacity: 32768, emitters: 128 });
   });
 
-  it('keeps everything emitted over the longest life within 90% of the pool, with the flames of one fire in range at a time', () => {
-    // a camera cannot be within the flames' range of two fires: they are further apart than twice of it
-    for (let a = 0; a < FIRES.length; a++)
-      for (let b = a + 1; b < FIRES.length; b++)
-        expect(Math.hypot(FIRES[a].x - FIRES[b].x, FIRES[a].y - FIRES[b].y)).toBeGreaterThan(2 * FLAMES.range);
+  it('keeps everything emitted over the longest life within 90% of the pool, with the flames of all the fires in range at once', () => {
     expect(window).toBeLessThanOrEqual(0.9 * PARTICLES.capacity);
-    // a pour is within a life of each stream, so what it adds is all of it
-    expect(DROP.pour).toBeLessThanOrEqual(Math.min(longest(SPRAY), longest(MIST)));
+    // a pour is within a life of what it is of, so what it adds is all of it
+    expect(DROP.pour).toBeLessThanOrEqual(Math.min(longest(POUR.ropes), longest(SPLASH.mist), longest(STEAM.puff)));
+  });
+
+  it('has no more to allow for where the rotor raises dust: a place on its ring is over water or over dry ground, and the dust is the less of the two', () => {
+    expect(Dust.most(ROTOR_SPRAY.ring.n)).toBeLessThan(sprayRate);
   });
 
   it('has a drop and the spray to allow for at once: a river runs within a drop’s reach of a patch', () => {
@@ -566,10 +634,17 @@ describe('the budget', () => {
 
   it('holds when played with a drop and the spray together, by the renderer’s own rule for the live run of its ring, and the emitters in a frame', () => {
     for (const dt of [1 / 60, 1 / 30, 1 / 20]) {
-      const effects = new Effects(FIRES, PEOPLE);
+      const effects = new Effects(FIRES, PEOPLE, undefined, TRUNKS);
       const fires = [view(FIRES[0], patches), view(FIRES[1], FIRES[1].lit), view(FIRES[2], FIRES[2].lit)];
-      // the camera over the going fire, which is within the smoke range of the others
-      const camera = middle(FIRES[0]);
+      // the camera between the three, all of them within the range of their flames: the worst place there is for the pool
+      const camera: Camera = [0, 1, 2].map((c) => FIRES.reduce((n, f) => n + middle(f)[c], 0) / 3) as [
+        number,
+        number,
+        number,
+      ];
+      for (const f of FIRES)
+        for (const p of f.patches)
+          expect(Math.hypot(p.x - camera[0], p.y - camera[1], p.z - camera[2])).toBeLessThan(FLAMES.range);
       // the helicopter at the water's face, the spray full, wherever the camera is
       const air: Air = { x: 0, y: 0, z: 0, level: 0 };
       // the renderer keeps every burst with the moment its last particle can have died, and the live run of the ring is
@@ -630,7 +705,7 @@ describe('making nothing', () => {
 
   it('has room for every source there can be in a frame, so what the renderer refuses is counted by the page', () => {
     const effects = new Effects(FIRES, PEOPLE);
-    const sources = FIRES.reduce((n, f) => n + 3 * f.patches.length, 0) + PEOPLE.length + 8;
+    const sources = FIRES.reduce((n, f) => n + 5 * f.patches.length, 0) + 3 * PEOPLE.length + 3 * ROTOR_SPRAY.ring.n;
     expect(effects.records.length).toBeGreaterThanOrEqual(sources);
   });
 
@@ -651,9 +726,42 @@ describe('making nothing', () => {
   });
 });
 
+describe('what each is drawn as', () => {
+  it('is told by what is added to its alpha, which is over nought and no more than one, so that no kind is taken for the next', () => {
+    const wet = [POUR.ropes, POUR.drops, POUR.veil, SPLASH.mist, SPLASH.drops, ROTOR_SPRAY.ring, ROTOR_SPRAY.mist];
+    const dry = [DUST.puffs, DUST.grains, DUST.litter];
+    const fire = [FLAMES.tongues, FLAMES.torch, FLAMES.sparks, SMOKE, STEAM.puff];
+    const looks = [...wet, ...dry, ...fire, FLARE, FLARE.core, FLARE.spits];
+    for (const look of looks) {
+      expect(look.alpha).toBeGreaterThan(0);
+      expect(look.alpha).toBeLessThanOrEqual(1);
+    }
+    expect(fire.map((l) => l.kind)).toEqual(['flame', 'flame', 'spark', 'smoke', 'smoke']);
+    expect([FLARE, FLARE.core, FLARE.spits].map((l) => l.kind)).toEqual(['smoke', 'spark', 'spark']);
+    expect(wet.map((l) => l.kind)).toEqual(Array(wet.length).fill('water'));
+    expect(dry.map((l) => l.kind)).toEqual(['dust', 'leaf', 'leaf']);
+    // told apart by twos, since the renderer has one number for it and the shader halves it
+    expect(Object.values(KINDS)).toEqual([0, 2, 4, 6, 8, 10]);
+  });
+
+  it('is thin where it is water off the rotor: drops of a few centimetres, and mist that is seen through', () => {
+    const { ring, mist } = ROTOR_SPRAY;
+    // a drop is a thread for as long as it lives, and the last of it is no blot: the renderer adds what it grows to it every second
+    expect(1.3 * ring.size + ring.growth * longest(ring)).toBeLessThan(0.08);
+    // and it comes down where the foam on the water ends, and is not seen going off over the dark of a lake by itself
+    expect(ring.radius + ring.out * ring.life).toBeLessThan(12.5);
+    expect(mist.alpha).toBeLessThanOrEqual(0.25);
+    // out low over the water and not up in a wreath
+    expect(ring.out).toBeGreaterThan(4 * ring.up);
+    expect(mist.out).toBeGreaterThan(4 * mist.up);
+  });
+});
+
 describe('the light on it', () => {
   const NIGHT = { air: [0.1, 0.12, 0.16] as [number, number, number], dark: 1 };
   const DAY = { air: [1, 1, 1] as [number, number, number], dark: 0 };
+  /** What of the pour hangs or falls in a fire's own light. */
+  const LIT_WATER = [POUR.ropes, POUR.drops, POUR.veil, SPLASH.mist, SPLASH.drops];
   /** Everything a second of a fire, a flare, a pour and a rotor over water emits, each with its colours, copied. */
   const all = (light?: typeof NIGHT) => {
     const effects = new Effects(FIRES, PEOPLE);
@@ -673,13 +781,15 @@ describe('the light on it', () => {
         );
         for (const r of effects.records.slice(0, n)) {
           const look =
-            r.size === FLAMES.core.size || r.size === FLAMES.licks.size
+            kindOf(r) === KINDS.flame || kindOf(r) === KINDS.spark
               ? 'flame'
-              : r.size === SMOKE.size
+              : kindOf(r) === KINDS.smoke && r.size === SMOKE.size
                 ? 'smoke'
                 : r.size === FLARE.size
                   ? 'flare'
-                  : 'water';
+                  : LIT_WATER.some((l) => l.size === r.size)
+                    ? 'pour'
+                    : 'water';
           out.push({ colour: [...r.colour], fade: r.fade && [...r.fade], look });
         }
       }
@@ -693,7 +803,7 @@ describe('the light on it', () => {
   it('dims the smoke and the water with the air by night, and leaves the flames and the flare their own light', () => {
     const [day, night] = [all(DAY), all(NIGHT)];
     expect(night).toHaveLength(day.length);
-    for (const look of ['flame', 'smoke', 'flare', 'water'])
+    for (const look of ['flame', 'smoke', 'flare', 'pour', 'water'])
       expect(
         day.some((r) => r.look === look),
         look,
@@ -702,10 +812,17 @@ describe('the light on it', () => {
       const n = night[k];
       if (d.look === 'flame') expect(n.colour).toEqual(d.colour);
       if (d.look === 'water') n.colour.forEach((v, c) => expect(v).toBeCloseTo(d.colour[c] * NIGHT.air[c], 6));
+      // the pour comes down into a fire, and has its red on it, though it is dim
+      if (d.look === 'pour') {
+        expect(n.colour[0]).toBeGreaterThan(n.colour[2]);
+        expect(n.colour[0]).toBeLessThan(d.colour[0] / 3);
+      }
       if (d.look === 'smoke') {
-        // red at the foot, where the fire lights it, and gone dark by the time it is old
-        expect(n.colour[0]).toBeGreaterThan(2 * n.colour[2]);
-        n.fade!.forEach((v, c) => expect(v).toBeCloseTo(d.fade![c] * NIGHT.air[c], 6));
+        // red at the foot, where the fire lights it, and still a little of it by the time it is old and well up the column
+        expect(n.colour[0]).toBeGreaterThan(3 * n.colour[2]);
+        expect(n.fade![0]).toBeGreaterThan(1.3 * n.fade![2]);
+        expect(n.fade![0]).toBeLessThan(0.6 * n.colour[0]);
+        expect(n.fade![2]).toBeLessThan(0.3 * d.fade![2]);
       }
       if (d.look === 'flare') expect(n.colour[0]).toBeGreaterThan(0.6 * d.colour[0]);
     });
@@ -750,11 +867,13 @@ describe('the wind on the smoke', () => {
     const camera: Camera = kind === 'smoke' ? middle(WEST) : [person.x, person.y, person.z];
     const fires = kind === 'smoke' ? [view(WEST, 4)] : [];
     const waiting = kind === 'smoke' ? NOBODY : Uint8Array.of(1, 0, 0);
+    // known by its life and by how that is spread, both: a spark has the spread of the smoke
+    const look = kind === 'smoke' ? SMOKE : FLARE;
     for (let f = 0; f < 120; f++) {
       const n = effects.step(1 / 60, fires, waiting, camera, undefined, w);
       for (let k = 0; k < n; k++) {
         const r = effects.records[k];
-        if (r.alpha > 0.5 && r.lifeSpread === (kind === 'smoke' ? SMOKE : FLARE).lifeSpread)
+        if (r.alpha > 0.5 && r.life === look.life && r.lifeSpread === look.lifeSpread)
           return JSON.parse(JSON.stringify(r)) as (typeof effects.records)[number];
       }
     }
@@ -816,8 +935,11 @@ describe('the wind on the smoke', () => {
     ] as const) {
       const [calm, blown] = [born(kind, { x: 0, y: 0 }), born(kind)];
       const follow = washFollow(look.gravity);
-      expect(blown.velocity[0] - calm.velocity[0], kind).toBeCloseTo(wind.x * follow, 6);
-      expect(blown.velocity[1] - calm.velocity[1], kind).toBeCloseTo(wind.y * follow, 6);
+      const [dx, dy] = [0, 1].map((c) => blown.velocity[c] - calm.velocity[c]);
+      const speed = Math.hypot(wind.x, wind.y);
+      expect((dx * wind.x + dy * wind.y) / speed, kind).toBeCloseTo(speed * follow, 6);
+      // the smoke of a fire goes nowhere else, and a flare's sways to a side of it
+      if (kind === 'smoke') expect(dx * wind.y - dy * wind.x).toBeCloseTo(0, 6);
       expect(blown.velocity[2], kind).toBe(calm.velocity[2]);
     }
     // the same wind at the same time is the same smoke, and nothing is handed in by default

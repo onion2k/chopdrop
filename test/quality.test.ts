@@ -1,7 +1,7 @@
 /** Stepping the picture down on a slow machine: a rung at a time, for frames that are slow and stay slow, and never back up by itself. */
 import { describe, expect, it } from 'vitest';
 import { FULL_ECONOMY } from 'artshape-render/game/renderer';
-import { FRAME_BUDGET_MS, Governor, RUNGS, pixelsFor } from '../src/quality';
+import { FRAME_BUDGET_MS, Governor, RUNGS, pixelsFor, shareFor } from '../src/quality';
 
 /**
  * Frames `gap` apart, `n` of them, into the governor, each of which cost `work` to draw and have the GPU finish (as
@@ -14,29 +14,42 @@ function feed(g: Governor, gap: number, n: number, work = gap) {
 }
 
 describe('the quality ladder', () => {
-  it('has rungs that only ever take things away: the smooth edges, then pixels, the lamps and the fine ripples, then the shadows', () => {
-    const smooth = { none: 0, fxaa: 1, msaa: 2 };
+  it('has rungs that only ever take things away: the pixels drawn, then the lamps, the fine ripples and half of what covers the ground, then the shadows', () => {
     /** How much of each thing a rung has. */
-    const has = RUNGS.map(({ economy: e, pixels, ripples }) => [
-      smooth[e.antialias ?? 'msaa'],
-      pixels,
+    const has = RUNGS.map(({ economy: e, pixels, drawn, ripples, cover }) => [
+      drawn,
       e.points ? 1 : 0,
-      e.shadows ? 1 : 0,
       ripples ? 1 : 0,
+      cover,
+      e.shadows ? 1 : 0,
+      pixels,
     ]);
-    expect(has[0]).toEqual([2, 1.5, 1, 1, 1]);
+    expect(has[0]).toEqual([1.08, 1, 1, 1, 1, 1.5]);
+    // the first step is taken in pixels alone, and what each rung after it takes is of a kind the ones before it left
+    expect(has[1].slice(1)).toEqual(has[0].slice(1));
     // the fine ripples go on the rung the lamps' light does
     expect(RUNGS.map((r) => r.ripples)).toEqual([true, true, false, false]);
     expect(RUNGS.map((r) => r.economy.points)).toEqual([true, true, false, false]);
     for (let r = 1; r < has.length; r++) {
       has[r].forEach((much, k) => expect(much, `rung ${r}`).toBeLessThanOrEqual(has[r - 1][k]));
-      expect(has[r], `rung ${r} takes something`).not.toEqual(has[r - 1]);
+      expect(has[r][0], `rung ${r} draws fewer pixels`).toBeLessThan(has[r - 1][0]);
     }
-    expect(has[has.length - 1]).toEqual([0, 0.75, 0, 0, 0]);
+    expect(has[has.length - 1]).toEqual([0.6, 0, 0, 0.25, 0, 1]);
+  });
+
+  it('names no way of smoothing an edge, which is done over the frames on every rung alike', () => {
+    for (const { economy } of RUNGS) expect(economy.antialias).toBeUndefined();
+  });
+
+  it('thins what covers the ground through the one number the renderer hands it, and leaves some on every rung', () => {
+    for (const { economy, cover } of RUNGS) {
+      expect(economy.grass).toBe(cover);
+      expect(cover).toBeGreaterThan(0);
+    }
   });
 
   it('is all the renderer can draw on the first rung', () => {
-    expect(RUNGS[0].economy).toEqual({ ...FULL_ECONOMY, shadows: true });
+    expect(RUNGS[0].economy).toEqual({ ...FULL_ECONOMY, shadows: true, grass: 1 });
   });
 
   it('never takes what the game is played by: the smoke a fire is found by, and the haze that hides the edge of the sea', () => {
@@ -50,11 +63,23 @@ describe('the quality ladder', () => {
     expect(RUNGS.slice(0, -1).every(({ economy }) => economy.shadows)).toBe(true);
   });
 
-  it('draws no more pixels than the screen has, nor than its rung allows', () => {
-    expect(RUNGS.map((r) => pixelsFor(r, 1))).toEqual([1, 1, 1, 0.75]);
-    expect(RUNGS.map((r) => pixelsFor(r, 3))).toEqual([1.5, 1.5, 1, 0.75]);
+  it('shows no more pixels than the screen has, nor than its rung allows', () => {
+    expect(RUNGS.map((r) => pixelsFor(r, 1))).toEqual([1, 1, 1, 1]);
+    expect(RUNGS.map((r) => pixelsFor(r, 3))).toEqual([1.5, 1.5, 1.5, 1]);
     // a browser that does not say has one to a point
     expect(pixelsFor(RUNGS[0], 0)).toBe(1);
+  });
+
+  it('draws about seven tenths of a sharp screen each way, all of one with a pixel to a point, and never more than is shown', () => {
+    expect(shareFor(RUNGS[0], 2)).toBeCloseTo(0.72, 9);
+    expect(shareFor(RUNGS[0], 1), 'which has few enough, and shows what is missing').toBe(1);
+    for (const rung of RUNGS)
+      for (const screen of [0, 1, 1.25, 1.5, 2, 3]) {
+        const share = shareFor(rung, screen);
+        expect(share).toBeLessThanOrEqual(1);
+        // under half each way there is less than one drawn to four that are shown, and leaves come and go
+        expect(share, `${rung.drawn} on ${screen}`).toBeGreaterThanOrEqual(0.5);
+      }
   });
 
   it('stays where it is on a machine that keeps up', () => {

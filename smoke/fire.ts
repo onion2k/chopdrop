@@ -254,32 +254,43 @@ export async function sceneAfar(page: Page, off = 450) {
   );
 }
 
+/** The sky over the horizon in `sceneAfar`: clear of any smoke, to know the sky by, and where the west fire's column stands. */
+export const CLEAR_SKY = { x0: 0, x1: 520, y0: 0, y1: 118 };
+export const WEST_SKY = { x0: 600, x1: 840, y0: 0, y1: 118 };
+
 /**
- * How many pixels of the picture `png` are smoke, in `area`: grey, which neither the sky, the sea nor a wood is, so a
- * pixel is smoke when no channel of it is more than `grey` over another and it is neither black nor white. Counted in
- * the page, which decodes the picture as it draws it.
+ * How many pixels of the picture `png` are smoke against the sky, in `area`: darker by more than a seventh than the sky is as high up where
+ * nothing burns, the middle one of `CLEAR_SKY`'s own row. A cloud is as grey as smoke is, and was counted for it by its colour; but it is
+ * no darker than the sky. Counted in the page, which decodes the picture as it draws it.
  */
 export function smokePixels(
   page: Page,
   png: Buffer,
   area: { x0: number; x1: number; y0: number; y1: number },
-  grey = 30,
 ): Promise<number> {
   return page.evaluate(
-    async ([data, area, grey]) => {
+    async ([data, area, clear]) => {
       const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const c = canvas.getContext('2d')!;
       c.drawImage(bitmap, 0, 0);
-      const { data: px } = c.getImageData(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0);
+      const row = (x0: number, x1: number, y: number) => {
+        const { data: px } = c.getImageData(x0, y, x1 - x0, 1);
+        return Array.from(
+          { length: x1 - x0 },
+          (_, i) => 0.21 * px[4 * i] + 0.72 * px[4 * i + 1] + 0.07 * px[4 * i + 2],
+        );
+      };
       let n = 0;
-      for (let i = 0; i < px.length; i += 4) {
-        const top = Math.max(px[i], px[i + 1], px[i + 2]);
-        if (top - Math.min(px[i], px[i + 1], px[i + 2]) <= grey && top > 30 && top < 235) n++;
+      for (let y = area.y0; y < area.y1; y++) {
+        const sky = row(clear.x0, clear.x1, y).sort((a, b) => a - b);
+        // the blue and not the clouds, which are a good deal brighter: smoke is darker than either
+        const dark = (sky[Math.floor(sky.length / 10)] * 9) / 10;
+        for (const light of row(area.x0, area.x1, y)) if (light < dark) n++;
       }
       return n;
     },
-    [png.toString('base64'), area, grey] as const,
+    [png.toString('base64'), area, CLEAR_SKY] as const,
   );
 }
 
