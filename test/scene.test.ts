@@ -3,15 +3,17 @@
  * island's, a mesh for each thing it is made of. No GPU is needed, since meshes are plain arrays; the island is built
  * once for the file, since it takes most of a second.
  */
+import { FLOW_CLEAR } from 'artshape-render/game/flow';
 import { describe, expect, it } from 'vitest';
 import { COLLECTIBLES, FIRES, ISLAND, LEVELS, PACKAGES, STRUCTURES, TREE_KINDS, theIsland } from '../src/arena';
 import { BUCKET, type BucketPose } from '../src/bucket';
+import { CLEAR, SEA_SHEET } from '../src/clear-water';
 import { PATCH, treesOnPatches } from '../src/fire';
 import { Mission, RING, RINGS, type Level, type Ring } from '../src/mission';
 import { HELICOPTER } from '../src/helicopter';
 import { SEA, SURFACE, TREE_STRIDE } from '../src/island';
 import { lightAt, makeLight } from '../src/day';
-import { groundMap, quarterOf } from '../src/ground-map';
+import { BED, groundMap, quarterOf } from '../src/ground-map';
 import { lampsOn, lit } from '../src/lamps';
 import {
   helicopterBody,
@@ -25,8 +27,9 @@ import {
   treeSize,
   trunkRadius,
 } from '../src/meshes';
-import { Scene, type HelicopterPose, firstGround } from '../src/scene';
-import { openWaterOf } from '../src/water';
+import { Scene, type HelicopterPose, firstGround, firstWater } from '../src/scene';
+import { riverSheet, sheetAt } from '../src/river-sheet';
+import { openWaterOf, watersOf } from '../src/water';
 import { DT, islandSway, thickestWood } from './helpers';
 
 const pose = (over: Partial<HelicopterPose> = {}): HelicopterPose => ({
@@ -259,7 +262,7 @@ describe('shadowBox', () => {
 /* ------------------------------------------------------------------ the island */
 
 const island = theIsland();
-const ground = groundMap(island);
+const ground = groundMap(island, watersOf(island));
 const { bulbs } = lampsOn(island.pads, STRUCTURES);
 const scene = new Scene();
 const groups = scene.static(island, ground, STRUCTURES);
@@ -331,7 +334,7 @@ describe('the land', () => {
     });
   });
 
-  it('draws the triangles the heightfield splits its squares into, and only those that have a surface', () => {
+  it('draws the triangles the heightfield splits its squares into, and only those that have a surface or are the sea’s bed', () => {
     const { cols, cell, originX, originY, heights } = terrain;
     // checked by counting what is wrong and not by an assertion each, since there are hundreds of thousands
     let offGrid = 0,
@@ -357,7 +360,7 @@ describe('the land', () => {
         if (!lower && !upper) wrongSplit++;
         const j = Math.floor(p / cols);
         const sq = j * n + (p - j * cols);
-        if (surface[2 * sq + (lower ? 0 : 1)] === SURFACE.none) wrongSurface++;
+        if (surface[2 * sq + (lower ? 0 : 1)] === SURFACE.none && sea[sq] === SEA.dry) wrongSurface++;
       }
     }
     expect({ offGrid, wrongHeight, wrongSplit, wrongSurface }).toEqual({
@@ -368,14 +371,12 @@ describe('the land', () => {
     });
   });
 
-  it('leaves out only what the sea is drawn over, and counts the rest against the surface', () => {
-    const drawn = new Set<number>();
+  it('draws the bed as far down as the water is seen into, and leaves out what lies deeper', () => {
     let triangleCount = 0;
     for (const name of LAND) triangleCount += triangles(name);
-    // every triangle with a surface is either in a group, or has its three corners at the sea or under it in a square the sea covers
     const { cols, heights } = terrain;
-    let left = 0;
-    let given = 0;
+    const floor = seaLevel - BED.depth;
+    let [wanted, bed, deeper] = [0, 0, 0];
     for (let sq = 0; sq < n * n; sq++) {
       const j = Math.floor(sq / n),
         k = j * cols + (sq - j * n);
@@ -384,17 +385,16 @@ describe('the land', () => {
         [k, k + cols + 1, k + cols],
       ];
       for (let half = 0; half < 2; half++) {
-        if (surface[2 * sq + half] === SURFACE.none) continue;
-        given++;
         const under = corners[half].every((v) => heights[v] <= seaLevel) && sea[sq] !== SEA.dry;
-        if (under) left++;
-        else drawn.add(2 * sq + half);
+        if (under && corners[half].every((v) => heights[v] <= floor)) deeper++;
+        else if (under) bed++;
+        else if (surface[2 * sq + half] !== SURFACE.none) wanted++;
       }
     }
-    expect(triangleCount).toBe(drawn.size);
-    expect(triangleCount + left).toBe(given);
-    // and a good deal of the sea floor is left out, which is the point
-    expect(left).toBeGreaterThan(given / 10);
+    expect(triangleCount).toBe(wanted + bed);
+    // the bed is a good deal of it, and what is left out more: the deep is most of the grid
+    expect(bed).toBeGreaterThan(20_000);
+    expect(deeper).toBeGreaterThan(bed);
   });
 
   it("shades it with the land's own normals, unit and facing up", () => {
@@ -421,72 +421,169 @@ describe('the land', () => {
 });
 
 describe('the water', () => {
-  const cell2 = terrain.cell * terrain.cell;
   const zs = (name: string) => {
     const { positions } = group(name).mesh;
     const out = new Set<number>();
     for (let v = 2; v < positions.length; v += 3) out.add(positions[v]);
     return [...out];
   };
-  const area = (name: string) => {
-    const { positions, indices } = group(name).mesh;
-    let sum = 0;
-    for (let t = 0; t < indices.length; t += 3) {
-      const [a, b, c] = [indices[t], indices[t + 1], indices[t + 2]];
-      sum +=
-        Math.abs(
-          (positions[3 * b] - positions[3 * a]) * (positions[3 * c + 1] - positions[3 * a + 1]) -
-            (positions[3 * c] - positions[3 * a]) * (positions[3 * b + 1] - positions[3 * a + 1]),
-        ) / 2;
-    }
-    return sum;
-  };
+  /** How far out a group's mesh goes. */
+  const outTo = (name: string) => group(name).mesh.positions.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
 
-  it('has a sea plane under the rest, out to the horizon, a hair below the water so they do not fight', () => {
-    const { positions } = group('ocean').mesh;
-    expect(zs('ocean')).toEqual([seaLevel - 0.25]);
-    expect(Math.max(...positions.map(Math.abs).filter((v) => v > 1))).toBeGreaterThanOrEqual(5000);
+  /** The kind of pattern a group has, which is what makes it clear water to the renderer. */
+  const kindOf = (name: string) => group(name).patterns?.[0];
+
+  it('is clear, all of it and nothing else, and has a first speck of it for the renderer to build its shaders by', () => {
+    for (const name of ['sea', 'lakes', 'rivers']) expect(kindOf(name), name).toBe(FLOW_CLEAR);
+    expect(groups.filter((g) => g.patterns?.[0] === FLOW_CLEAR)).toHaveLength(3);
+    expect(movers.filter((g) => g.patterns?.[0] === FLOW_CLEAR)).toHaveLength(0);
+    expect(firstWater().patterns?.[0]).toBe(FLOW_CLEAR);
   });
 
-  it('covers the deep sea and the shallows at sea level, to the square and no more', () => {
-    const deep = sea.filter((v) => v === SEA.deep).length;
-    const shallow = sea.filter((v) => v === SEA.shallow).length;
-    expect(zs('deep')).toEqual([seaLevel]);
-    expect(zs('shallow')).toEqual([seaLevel]);
-    expect(area('deep')).toBeCloseTo(deep * cell2, -1);
-    expect(triangles('shallow')).toBe(shallow * 2);
-    expect(area('shallow')).toBeCloseTo(shallow * cell2, -1);
-    // and the deep sea, which is most of the grid, is a few rectangles and not a quad a square
-    expect(triangles('deep')).toBeLessThan(deep / 10);
+  it('has a dark floor where the bed is no longer drawn, out to the horizon, of the colour the bed has come to there', () => {
+    expect(zs('sea floor')).toEqual([seaLevel - BED.depth]);
+    expect(outTo('sea floor')).toBeGreaterThanOrEqual(5000);
+    expect(group('sea floor').albedo).toEqual(BED.sea);
   });
 
-  it('fills each lake to its level over its squares, with a sheen', () => {
-    expect(island.lakes.length).toBeGreaterThan(0);
-    expect(zs('lakes').sort((a, b) => a - b)).toEqual(island.lakes.map((l) => l.level).sort((a, b) => a - b));
-    expect(triangles('lakes')).toBe(island.lakes.reduce((sum, l) => sum + l.squares.length * 2, 0));
-    expect(group('lakes').roughness).toBeLessThan(group('deep').roughness!);
-  });
-
-  it('lays each river as a ribbon on its surface, wider than the water by a little so its edges tuck under the banks', () => {
-    const { positions, indices } = group('rivers').mesh;
-    const points = island.rivers.reduce((sum, r) => sum + r.points.length / 4, 0);
-    expect(positions.length / 3).toBe(points * 2);
-    expect(indices.length / 3).toBe(2 * (points - island.rivers.length));
-    let v = 0;
-    for (const { points: p } of island.rivers) {
-      for (let k = 0; k < p.length / 4; k++, v++) {
-        // the pair of vertices at a point: at the water's height, either side of the point, 1.15 of the half-width out
-        expect(positions[6 * v + 2]).toBe(p[4 * k + 2]);
-        expect(positions[6 * v + 5]).toBe(p[4 * k + 2]);
-        const mx = (positions[6 * v] + positions[6 * v + 3]) / 2,
-          my = (positions[6 * v + 1] + positions[6 * v + 4]) / 2;
-        expect(mx).toBeCloseTo(p[4 * k], 3);
-        expect(my).toBeCloseTo(p[4 * k + 1], 3);
-        const across = Math.hypot(positions[6 * v] - positions[6 * v + 3], positions[6 * v + 1] - positions[6 * v + 4]);
-        expect(across).toBeCloseTo(2 * p[4 * k + 3] * 1.15, 3);
+  it('has a sea at sea level in one sheet out to the horizon, over every square the sea covers', () => {
+    expect(zs('sea')).toEqual([seaLevel]);
+    const { positions, indices } = group('sea').mesh;
+    // which squares of the grid a square of the sheet lies over, by the box round its two triangles, and how much of it lies beyond
+    const over = new Uint8Array(n * n);
+    let [widest, beyond] = [0, 0];
+    const reach = { x0: 0, x1: 0, y0: 0, y1: 0 };
+    // how far past the grid the swell can be made out from over the shore, whatever the sheet is cut to
+    const far = 200;
+    for (let t = 0; t < indices.length; t += 6) {
+      const xs: number[] = [],
+        ys: number[] = [];
+      for (let k = 0; k < 6; k++) {
+        xs.push(positions[3 * indices[t + k]]);
+        ys.push(positions[3 * indices[t + k] + 1]);
       }
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const from = (v: number, o: number) => Math.max(0, Math.ceil((v - o) / terrain.cell - 1e-6));
+      const to = (v: number, o: number) => Math.min(n, Math.floor((v - o) / terrain.cell + 1e-6));
+      const [i0, i1, j0, j1] = [
+        from(x0, terrain.originX),
+        to(x1, terrain.originX),
+        from(y0, terrain.originY),
+        to(y1, terrain.originY),
+      ];
+      if (i1 <= i0 || j1 <= j0) beyond += (x1 - x0) * (y1 - y0);
+      const { minX, minY, maxX, maxY } = island.bounds;
+      if (x0 > minX - far && y0 > minY - far && x1 < maxX + far && y1 < maxY + far)
+        widest = Math.max(widest, x1 - x0, y1 - y0);
+      [reach.x0, reach.y0] = [Math.min(reach.x0, x0), Math.min(reach.y0, y0)];
+      [reach.x1, reach.y1] = [Math.max(reach.x1, x1), Math.max(reach.y1, y1)];
+      for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) over[j * n + i]++;
     }
-    expect(group('rivers').roughness).toBeLessThan(group('deep').roughness!);
+    let [bare, twice, inland] = [0, 0, 0];
+    for (let sq = 0; sq < n * n; sq++) {
+      if (over[sq] > 1) twice++;
+      if (sea[sq] !== SEA.dry && !over[sq]) bare++;
+      if (sea[sq] === SEA.dry && !over[sq]) inland++;
+    }
+    expect({ bare, twice }).toEqual({ bare: 0, twice: 0 });
+    // out to the horizon on every side, and none of it missing on the way
+    for (const out of [-reach.x0, reach.x1, -reach.y0, reach.y1]) expect(out).toBeGreaterThanOrEqual(5000);
+    const whole = (reach.x1 - reach.x0) * (reach.y1 - reach.y0) - (n * terrain.cell) ** 2;
+    expect(beyond / whole).toBeCloseTo(1, 6);
+    // fine enough over the whole grid and round it to carry the swell, and not drawn under the land where it is never seen
+    expect(widest).toBeLessThanOrEqual(Math.min(...CLEAR.waves.map((w) => w.wavelength)) / 3);
+    expect(inland).toBeGreaterThan((n * n) / 8);
+  });
+
+  it('runs on under the edge of the land, past where the swell can carry it, so no bed shows dry between them', () => {
+    const { positions, indices } = group('sea').mesh;
+    const seen = new Set<string>();
+    const at = (v: number, origin: number) => Math.round((v - origin) / SEA_SHEET.cell);
+    for (let t = 0; t < indices.length; t += 6) {
+      const corner = 3 * indices[t];
+      seen.add(`${at(positions[corner], terrain.originX)},${at(positions[corner + 1], terrain.originY)}`);
+    }
+    // every place at the edge of the sheet over the grid has land well over the water for a swell's reach round it
+    const lift = CLEAR.waves.reduce((sum, w) => sum + w.amplitude, 0);
+    let edges = 0;
+    const across = Math.round((n * terrain.cell) / SEA_SHEET.cell);
+    for (let j = 2; j < across - 2; j++)
+      for (let i = 2; i < across - 2; i++) {
+        if (seen.has(`${i},${j}`)) continue;
+        // the middle of the side it shares with each of the four round it that is drawn
+        for (const [di, dj] of [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ]) {
+          if (!seen.has(`${i + di},${j + dj}`)) continue;
+          edges++;
+          const px = terrain.originX + (i + 0.5 + di / 2) * SEA_SHEET.cell;
+          const py = terrain.originY + (j + 0.5 + dj / 2) * SEA_SHEET.cell;
+          for (const [dx, dy] of [
+            [0, 0],
+            [-2, 0],
+            [2, 0],
+            [0, 2],
+            [0, -2],
+          ])
+            expect(terrain.heightAt(px + dx, py + dy), `${px}, ${py}`).toBeGreaterThan(seaLevel + lift);
+        }
+      }
+    expect(edges).toBeGreaterThan(200);
+  });
+
+  it('fills each lake to its level over its own squares, and leaves its banks to the rivers’ sheet', () => {
+    expect(island.lakes.length).toBeGreaterThan(0);
+    const { positions, indices } = group('lakes').mesh;
+    const { cell, originX, originY } = terrain;
+    const level = new Map<number, number>();
+    for (let t = 0; t < indices.length; t += 6) {
+      const o = 3 * indices[t];
+      const sq = Math.round((positions[o + 1] - originY) / cell) * n + Math.round((positions[o] - originX) / cell);
+      expect(level.has(sq)).toBe(false);
+      level.set(sq, positions[o + 2]);
+    }
+    expect(level.size).toBe(island.lakes.reduce((sum, l) => sum + l.squares.length, 0));
+    for (const lake of island.lakes) for (const sq of lake.squares) expect(level.get(sq)).toBe(lake.level);
+  });
+
+  it('says how high the water is drawn, for the spray and the rings: a river’s own height where it falls, and else what it is told', () => {
+    const waters = watersOf(island);
+    const { drawn } = riverSheet(
+      island,
+      CLEAR.waves.reduce((sum, w) => sum + w.amplitude, 0),
+    );
+    let falls = 0;
+    for (const { points: p } of island.rivers)
+      for (let k = 0; k < p.length; k += 4) {
+        const [x, y] = [p[k], p[k + 1]];
+        const told = waters.levelAt(x, y);
+        const at = scene.waterAt(x, y, told);
+        const there = sheetAt({ drawn }, terrain, x, y);
+        expect(at).toBe(there === -Infinity ? told : Math.min(told, there));
+        if (told - at > 1) falls++;
+      }
+    expect(falls).toBeGreaterThan(10);
+    const [lake] = island.lakes;
+    const sq = lake.squares[lake.squares.length >> 1];
+    const [i, j] = [sq % n, Math.floor(sq / n)];
+    const [x, y] = [terrain.originX + (i + 0.5) * terrain.cell, terrain.originY + (j + 0.5) * terrain.cell];
+    expect(scene.waterAt(x, y, lake.level)).toBe(lake.level);
+    expect(scene.waterAt(x, y, -Infinity)).toBe(-Infinity);
+    expect(new Scene().waterAt(x, y, 3)).toBe(3);
+  });
+
+  it('has the rivers and the lakes’ banks in the one sheet that covers them, its edges further under land than the swell can lift it', () => {
+    const { positions, normals, indices } = group('rivers').mesh;
+    const sheet = riverSheet(
+      island,
+      CLEAR.waves.reduce((sum, w) => sum + w.amplitude, 0),
+    );
+    expect(positions).toEqual(sheet.positions);
+    expect(indices).toEqual(sheet.indices);
+    for (let v = 0; v < normals.length; v += 3) expect([normals[v], normals[v + 1], normals[v + 2]]).toEqual([0, 0, 1]);
   });
 });
 
@@ -1424,7 +1521,7 @@ describe('the rescues', () => {
       // the sailor stands on the floor of the boat, a little aft of the spot's middle and over the sea
       const boat = rescues[k].id === 'boat-rescue';
       const yaw = (spot as { yaw?: number }).yaw ?? 0;
-      const s = boat ? { x: spot.x + Math.cos(yaw) * 0.4, y: spot.y + Math.sin(yaw) * 0.4, z: spot.z + 0.15 } : spot;
+      const s = boat ? { x: spot.x + Math.cos(yaw) * 0.4, y: spot.y + Math.sin(yaw) * 0.4, z: spot.z + 0.25 } : spot;
       const [left, right, torso, head, arm] = [0, 1, 2, 3, 4].map((b) => boxOf(poolOf('people'), 5 * k + b));
       expect(left.z).toBeCloseTo(s.z, 4);
       expect(right.z).toBeCloseTo(s.z, 4);
@@ -1461,7 +1558,7 @@ describe('the rescues', () => {
     const spot = spots[boat] as { x: number; y: number; z: number; yaw: number };
     show(null, { spot: rescues[boat].id, share: 0 });
     const [foot, torso] = [0, 2].map((b) => boxOf(poolOf('winch'), b));
-    expect(foot.z).toBeCloseTo(spot.z + 0.15, 3);
+    expect(foot.z).toBeCloseTo(spot.z + 0.25, 3);
     expect(torso.x).toBeCloseTo(spot.x + Math.cos(spot.yaw) * 0.4, 3);
     expect(torso.y).toBeCloseTo(spot.y + Math.sin(spot.yaw) * 0.4, 3);
   });
@@ -1634,13 +1731,18 @@ describe('the boat', () => {
   it('sits on the sea at the spot, turned as the spot says, the floor over the water and the tubes standing out of it', () => {
     show();
     for (let k = 0; k < 5; k++) expect(box(k).yaw, `box ${k}`).toBeCloseTo(spot.yaw, 4);
-    const [port, , , floor] = [0, 1, 2, 3].map(box);
+    const hull = [0, 1, 2, 3].map(box);
+    const floor = hull[3];
     expect(floor.x).toBeCloseTo(spot.x, 4);
     expect(floor.y).toBeCloseTo(spot.y, 4);
-    // the foot of the hull is just under the surface and the top of a tube well over it
-    expect(port.z).toBeLessThan(spot.z);
-    expect(port.z).toBeGreaterThan(spot.z - 0.3);
-    expect(port.z + port.h).toBeGreaterThan(spot.z + 0.4);
+    // the swell never drops from under the hull nor comes in over the floor, and the top of a tube is well over it
+    const lift = CLEAR.waves.reduce((sum, w) => sum + w.amplitude, 0);
+    for (const [k, part] of hull.entries()) {
+      expect(part.z, `the foot of box ${k}`).toBeLessThan(spot.z - lift);
+      expect(part.z, `the foot of box ${k}`).toBeGreaterThan(spot.z - 0.5);
+    }
+    expect(floor.z + floor.h).toBeGreaterThan(spot.z + lift);
+    for (const tube of hull.slice(0, 3)) expect(tube.z + tube.h).toBeGreaterThan(spot.z + 0.4);
     // the surface is where the island puts the sea
     expect(openWaterOf(island).surfaceAt(spot.x, spot.y)).toBeCloseTo(spot.z, 3);
   });

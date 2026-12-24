@@ -350,6 +350,9 @@ test.describe('on a phone', () => {
   });
 });
 
+/** The middle of the river that runs down into the west lake, half way along. */
+const RIVER = [-208, -73] as const;
+
 test('hovering 3 m over the west lake throws the rotor’s spray up, and over the land beside it does not', async ({
   page,
 }) => {
@@ -361,15 +364,26 @@ test('hovering 3 m over the west lake throws the rotor’s spray up, and over th
   await sceneSpray(page, 3, 60);
   const over = await state(page);
   expect(over.particles.wash, 'spray thrown up at the last frame drawn').toBeGreaterThan(0);
+  expect(over.water.rings, 'rings spreading from under the rotor').toBeGreaterThan(1);
   expect(over.particles.refused).toBe(0);
   // high over the same water it is none: past the reach of the spray
   await sceneSpray(page, 30, 60);
   expect((await state(page)).particles.wash, 'none from 30 m up').toBe(0);
+  await settle(page, 200);
+  expect((await state(page)).water.rings, 'and the last of the rings gone').toBe(0);
   // and low over the land, none: the fire's own ground has no open water
   await sceneSpray(page, 3, 60);
   await hoverOver(page, WEST.x, WEST.y, 3, 0.9, 60);
   expect((await state(page)).particles.wash, 'none over land').toBe(0);
   expect(LAKE.z).toBeGreaterThan(0);
+  // a river is water too, though no bucket is filled in one: the helicopter hangs over it, and stirs it
+  const [x, y] = RIVER;
+  await hoverOver(page, x, y, 1.5, 0.9, 90);
+  const river = await state(page);
+  expect(river.helicopter.overWater, 'hanging over the river').toBe(true);
+  expect(river.particles.wash, 'spray over a river').toBeGreaterThan(0);
+  expect(river.water.rings, 'rings on a river').toBeGreaterThan(1);
+  expect(river.particles.refused).toBe(0);
   expect(problems).toEqual([]);
 });
 

@@ -1597,6 +1597,107 @@ test.describe('the light, round the clock', () => {
     expect(problems).toEqual([]);
   });
 
+  /** The water from the air and from just over it: where the helicopter is put, how high over what is under it, and which way it faces. */
+  const WATERS = [
+    [
+      'a beach by day: sand seen through the shallows, surf along it, and the sea going down to blue',
+      'water-beach',
+      11,
+      480,
+      330,
+      70,
+      2.6,
+    ],
+    ['a river running white out of the hills and clear down to its mouth', 'water-river', 11, 640, 420, 55, -2.3],
+    [
+      'the sea at sunset: the colours of its own sky in it, and the sun’s lane',
+      'water-sunset',
+      20.9,
+      -480,
+      60,
+      45,
+      3.0,
+    ],
+    [
+      'the same sea with the sun just gone: no lane is left on it with nothing over it to lay one',
+      'water-dusk',
+      21.8,
+      -480,
+      60,
+      45,
+      3.0,
+    ],
+    [
+      'low over deep water a long way out: blue to the level of the sky, with no white specks along it',
+      'water-far',
+      11,
+      -700,
+      -700,
+      2,
+      0.1,
+    ],
+  ] as const;
+  for (const [what, name, hour, x, y, up, yaw] of WATERS)
+    test(what, async ({ page }) => {
+      const problems = watch(page);
+      await start(page, { seed: 11, paused: true });
+      await page.evaluate(
+        ([hour, x, y, up, yaw]) => {
+          const g = window.game!;
+          g.hour(hour);
+          g.teleport(x, y, up, yaw);
+          g.chase();
+          g.step(60);
+        },
+        [hour, x, y, up, yaw] as const,
+      );
+      await hideStats(page);
+      await expect(page.locator('#view')).toHaveScreenshot(`${name}.png`, TOLERANCE);
+      expect(problems).toEqual([]);
+    });
+
+  test('the rings that spread on the lake from under the rotor, seen from over it, inside the ring of spray', async ({
+    page,
+  }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await sceneSpray(page, 3, 120);
+    await page.evaluate(() => {
+      const g = window.game!;
+      const h = g.state().helicopter;
+      g.look(h.x, h.y, { azimuth: 0.6, polar: 0.75, radius: 34 });
+      g.stepDrawn(1);
+    });
+    await hideStats(page);
+    expect((await page.evaluate(() => window.game!.state())).water.rings).toBeGreaterThan(3);
+    await expect(page.locator('#view')).toHaveScreenshot('water-rings.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  // where the review of the water found a river ten metres in the air, a dry notch between a lake and its river, and a bend that lapped over itself
+  const RIVERS = [
+    ['a river that falls into another goes down with the ground, and is white', 'water-fall', -66, 60, 2.2, 0.8, 130],
+    ['a river leaves its lake with no dry ground between the two', 'water-outlet', 44, -75, 2.4, 0.6, 45],
+    ['a river’s bed is under water from bank to bank round a tight bend', 'water-bend', 382, 106, 0.6, 0.5, 70],
+  ] as const;
+  for (const [what, name, x, y, azimuth, polar, radius] of RIVERS)
+    test(what, async ({ page }) => {
+      const problems = watch(page);
+      await start(page, { seed: 11, paused: true });
+      await page.evaluate(
+        ([x, y, azimuth, polar, radius]) => {
+          const g = window.game!;
+          g.hour(11);
+          g.look(x, y, { azimuth, polar, radius });
+          g.step(1);
+        },
+        [x, y, azimuth, polar, radius] as const,
+      );
+      await hideStats(page);
+      await expect(page.locator('#view')).toHaveScreenshot(`${name}.png`, TOLERANCE);
+      expect(problems).toEqual([]);
+    });
+
   test('the cheapest picture there is, by day and by night: the last rung of the ladder', async ({ page }) => {
     const problems = watch(page);
     await page.goto('/?seed=11&paused=1&rung=3');

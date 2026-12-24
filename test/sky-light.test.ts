@@ -4,17 +4,22 @@ import { DAY, lightAt, makeLight, skyHour } from '../src/day';
 import { SkyLight } from '../src/sky-light';
 
 function rigged() {
-  const baked: { sun: number[]; gone: boolean }[] = [];
+  const baked: { sun: number[]; size: number; gone: boolean }[] = [];
   const worn: number[] = [];
+  /** Whether the light worn before was gone already as each was worn: the renderer would have been holding what was thrown away. */
+  const early: boolean[] = [];
   const sky = new SkyLight(
-    (sun) => {
-      const env = { sun: [...sun], gone: false, dispose: () => void (env.gone = true) };
+    ({ skySun, sunSize }) => {
+      const env = { sun: [...skySun], size: sunSize, gone: false, dispose: () => void (env.gone = true) };
       baked.push(env);
       return env;
     },
-    (env) => worn.push(baked.indexOf(env)),
+    (env) => {
+      early.push(worn.length > 0 && baked[worn[worn.length - 1]].gone);
+      worn.push(baked.indexOf(env));
+    },
   );
-  return { sky, baked, worn };
+  return { sky, baked, worn, early };
 }
 
 describe('the sky’s light', () => {
@@ -29,8 +34,9 @@ describe('the sky’s light', () => {
   });
 
   it('lets the one before go only once the next is worn, and holds the last', () => {
-    const { sky, baked } = rigged();
+    const { sky, baked, early } = rigged();
     for (let k = 0; k < 6; k++) sky.step(8 + k * DAY.bake);
+    expect(early).toEqual(Array(6).fill(false));
     expect(baked.map((e) => e.gone)).toEqual([true, true, true, true, true, false]);
   });
 
@@ -41,5 +47,13 @@ describe('the sky’s light', () => {
     sky.step(18.28);
     expect(baked[2].sun).toEqual(baked[0].sun);
     expect(baked[0].sun).toEqual(lightAt(skyHour(18.3), makeLight()).skySun);
+  });
+
+  it('is baked with the hour’s own size of sun, which is none to speak of by night', () => {
+    const { sky, baked } = rigged();
+    sky.step(12);
+    sky.step(1);
+    expect(baked.map((e) => e.size)).toEqual([12, 1].map((h) => lightAt(skyHour(h), makeLight()).sunSize));
+    expect(baked[1].size).toBeGreaterThan(4 * baked[0].size);
   });
 });

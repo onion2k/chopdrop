@@ -136,9 +136,8 @@ export const CHASE = {
   near: 2,
   /**
    * How far it sees. The island is 1,500 across and the sea runs on to the horizon past it, so this is far: the haze has
-   * taken the sea and the sky to one colour well before it, and the end of the world, where the sea's plane is cut, is never
-   * seen as an edge. Raising it to 30,000 with a sea to match was tried, and the shallows, a quarter of a unit over that plane,
-   * were lost in the distance, so it stays.
+   * taken the sea and the sky to one colour well before it, and the end of the world, where the sea is cut, is never seen as
+   * an edge. Further would see nothing more.
    */
   far: 8000,
   /** The lowest it goes above the ground under it, so it never looks up from under the land. */

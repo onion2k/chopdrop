@@ -144,7 +144,9 @@ test('boots, draws and downloads within budget, and as it did before', async ({ 
 test.describe('in a window as big as a desk has, at the most pixels to a point there are drawn', () => {
   test.use({ viewport: { width: 1728, height: 1000 }, deviceScaleFactor: 1.5 });
 
-  test('draws within budget, by day and by night with the lamps lit, and over a fire', async ({ page }, info) => {
+  test('draws within budget, by day and by night with the lamps lit, over a fire, and out over the sea', async ({
+    page,
+  }, info) => {
     test.setTimeout(120_000);
     const problems = watch(page);
     await start(page, { seed: 11, paused: true });
@@ -176,8 +178,16 @@ test.describe('in a window as big as a desk has, at the most pixels to a point t
     );
     await settle(page, 200);
     const fire = await at(0.5);
-    const figures = [noon.ms, night.ms, fire.ms].map((v) => Math.round(v * 1000) / 1000);
-    const words = `${figures[0]} ms at noon, ${figures[1]} ms at night, ${figures[2]} ms over a fire at night`;
+    // the most water there is to draw: out over the beach, all of the screen under the sky the sea, with the bed under it
+    await page.evaluate(() => {
+      const g = window.game!;
+      g.teleport(-230, -470, 40, -2.2);
+      g.chase();
+      g.step(60);
+    });
+    const sea = await at(11);
+    const figures = [noon.ms, night.ms, fire.ms, sea.ms].map((v) => Math.round(v * 1000) / 1000);
+    const words = `${figures[0]} ms at noon, ${figures[1]} ms at night, ${figures[2]} ms over a fire at night, ${figures[3]} ms over the sea`;
     info.annotations.push({ type: 'perf-window', description: `${words}, each held to the budget` });
     console.log(`perf: a 1728 by 1000 window at 1.5 pixels a point, ${words} (held to the budget)`);
     for (const ms of figures) expect(ms, 'frame within budget').toBeLessThanOrEqual(BUDGET.frameMs);

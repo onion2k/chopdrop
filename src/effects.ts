@@ -197,7 +197,7 @@ export const MIST = {
 };
 
 /**
- * The water the rotor throws up when the hub is low over open water: a ring of spray thrown out from under the rotor,
+ * The water the rotor throws up when the hub is low over any water, a river's too: a ring of spray thrown out from under the rotor,
  * and a faint mist over the water. It is full from `full` metres of hub over the water and thins to nothing at `reach`.
  * Each ring is `n` emitters set round a circle of `radius` about the point under the hub, `over` above the water's face,
  * and the circle is turned by `turn` every frame drawn, the golden angle, so the spray is a ring and not `n` streams.
@@ -228,7 +228,7 @@ export const ROTOR_SPRAY = {
     radius: 7,
     out: 5,
     up: 1.5,
-    rate: 15,
+    rate: 7.5,
     spread: 3,
     life: 2,
     lifeSpread: 0.3,
@@ -289,7 +289,7 @@ export function waitingFlares(
 
 /**
  * What the rotor's spray reads of the helicopter: where it is, its skids' height as the helicopter's is, and the level of
- * the open water under it, `-Infinity` where there is none (land, a river).
+ * the water under it, `-Infinity` where there is none.
  */
 export interface Air {
   x: number;
@@ -575,7 +575,7 @@ export class Effects {
   }
 
   /**
-   * The rotor's ring of spray and its mist while the hub is within `ROTOR_SPRAY.reach` of the open water under it, at
+   * The rotor's ring of spray and its mist while the hub is within `ROTOR_SPRAY.reach` of the water under it, at
    * a strength that is full from `full` down. The circles turn by the golden angle every frame drawn, whether or not a
    * burst is born in it, so the same frames give the same ring.
    */

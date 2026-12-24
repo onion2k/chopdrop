@@ -1,7 +1,7 @@
 /**
  * The world as it is drawn: the island, which does not move, and the
  * helicopter and the trees, which do. The island is the land in a mesh for
- * each thing it is made of, the sea, the lakes and the rivers as flat water,
+ * each thing it is made of, the sea, the lakes and the rivers as clear water,
  * and the landing pads. The helicopter is a group for each of its colours and
  * one for each rotor, and the trees a pair of instanced groups a kind, which
  * move with it since a group set as still cannot be written again. The island
@@ -13,7 +13,7 @@
  * drop's spray are particles, which `effects.ts` emits; what is drawn here of
  * a fire is the ground under it, and of the water the bucket.
  */
-import { FLOW_GLOW, packFlow } from 'artshape-render/game/flow';
+import { FLOW_CLEAR, FLOW_GLOW, packFlow } from 'artshape-render/game/flow';
 import { MATERIAL_STRIDE, PATTERN_STRIDE, type GameGroup } from 'artshape-render/game/renderer';
 import type { Box } from 'artshape-render/game/shadows';
 import { packTexture } from 'artshape-render/game/texture';
@@ -30,12 +30,14 @@ import {
   type PackagePlace,
 } from './arena';
 import { BUCKET, type BucketPose } from './bucket';
+import { CLEAR, SEA_SHEET, WATERS, type WaterPaint } from './clear-water';
 import type { Light } from './day';
 import { PATCH, treesOnPatches, type PatchTrees } from './fire';
-import type { GroundMap } from './ground-map';
+import { BED, type GroundMap } from './ground-map';
 import { HELICOPTER } from './helicopter';
 import { Heavens, SEAS } from './heavens';
-import { SEA, SURFACE, TREE_STRIDE, type Island, type Pad, type River } from './island';
+import { SEA, SURFACE, TREE_STRIDE, type Island, type Pad } from './island';
+import { riverSheet, sheetAt, type Sheet } from './river-sheet';
 import type { Sway } from './sway';
 import { lit, type Bulb } from './lamps';
 import { lean, place, placeFrame, placePart } from './matrix';
@@ -107,19 +109,6 @@ const DARK_PAINT: Paint = { albedo: seen(0x2a2c33), roughness: 0.6 };
  */
 const LAND = { names: ['south-west', 'south-east', 'north-west', 'north-east'], roughness: 1, shade: 0.5 } as const;
 
-/**
- * The water. Its colours are what is seen looking down into it: green over sand in the shallows, and blue-black where
- * it is deep, since most of what is blue on it is the sky's. The lakes and the rivers take a broad sheen from the sun, but the
- * sea is matte, shallows and all: with a gloss on them a low sun burnt them out white, up to a hard edge where the deep begins. And
- * out at sea: a glossy sea reflects the sky at a graze, and the nearer the horizon the more, so far out, where
- * the haze has not quite taken it, it was paler than the sky above it, and the sea's cut edge at the far plane
- * showed as a hard line across the sky. A matte sea fades into the haze by the same arithmetic as the sky does.
- */
-const SHALLOW_PAINT: Paint = { albedo: seen(0x27606a), roughness: 0.9 };
-const DEEP_PAINT: Paint = { albedo: seen(0x1d4763), roughness: 0.9 };
-const LAKE_PAINT: Paint = { albedo: seen(0x234650), roughness: 0.7 };
-const RIVER_PAINT: Paint = { albedo: seen(0x2b525a), roughness: 0.7 };
-
 /** The pads: grey concrete with white paint on it. */
 const SLAB_PAINT: Paint = { albedo: seen(0x65686b), roughness: 0.85 };
 const MARKING_PAINT: Paint = { albedo: seen(0xcfcdc4), roughness: 0.8 };
@@ -154,16 +143,6 @@ const TREE_PAINT: Record<(typeof TREE_KINDS)[number], { trunk: Paint; crown: Pai
 /** How far a tree's `shade`, at its most (one), moves its foliage: lighter or darker by the first, and toward yellow or toward blue by the second. */
 const SHADE_LIGHTNESS = 0.34;
 const SHADE_WARMTH = 0.2;
-
-/**
- * A river is drawn this much wider than the water it carries, so its edges tuck under the banks the generator
- * raised beside it and no strip of bed shows between the water and the land.
- */
-const RIVER_TUCK = 1.15;
-
-/** The sea beyond the grid is a plane at this much under the sea, so it never fights the water drawn at sea level, and runs this far each way. */
-const OCEAN_DROP = 0.25;
-const OCEAN_REACH = 12000;
 
 /**
  * How far round the helicopter there is anything to cast the sun's shadow, each way, and the grid its middle is held to so the
@@ -303,17 +282,18 @@ const PERSON_BOXES: readonly (readonly number[])[] = [
 const PERSON_COLOURS = [0x2b3440, 0x2b3440, 0xff6a1a, 0xe0b08a, 0xff6a1a];
 /**
  * The boat a sailor waits in, an orange rescue inflatable sat on the sea at the spot's `yaw`: two side tubes and a bow
- * tube 0.7 across, a dark floor and a dark outboard, six boxes in all. A box is `[forward, across, up, along, wide, tall]`
+ * tube 0.7 across, a dark floor and a dark outboard, five boxes in all. A box is `[forward, across, up, along, wide, tall]`
  * from the spot, `forward` along the way the boat points and `across` to its left, `up` from the sea's surface to the
- * box's foot. The sailor stands in it, on the floor `sailor.forward` aft of the middle and `sailor.up` over the sea, as
- * the people on the land are, and is winched up from there.
+ * box's foot. The hull's feet are further down than the swell drops, and its floor is further up than the swell lifts, so it neither
+ * hangs over a trough nor fills. The sailor stands on the floor `sailor.forward` aft of the middle and `sailor.up` over the sea, as
+ * the people on the land do, and is winched up from there.
  */
-const BOAT = { tube: 0xff6a1a, floor: 0x3b3f46, outboard: 0x2b3440, sailor: { forward: 0.4, up: 0.15 } };
+const BOAT = { tube: 0xff6a1a, floor: 0x3b3f46, outboard: 0x2b3440, sailor: { forward: 0.4, up: 0.25 } };
 const BOAT_BOXES: readonly (readonly number[])[] = [
-  [0, 0.85, -0.1, 4.4, 0.7, 0.7],
-  [0, -0.85, -0.1, 4.4, 0.7, 0.7],
-  [2.2, 0, -0.1, 0.7, 2.4, 0.7],
-  [0, 0, -0.15, 4.2, 1.2, 0.3],
+  [0, 0.85, -0.3, 4.4, 0.7, 0.9],
+  [0, -0.85, -0.3, 4.4, 0.7, 0.9],
+  [2.2, 0, -0.3, 0.7, 2.4, 0.9],
+  [0, 0, -0.3, 4.2, 1.2, 0.55],
   [-2.1, 0, 0.1, 0.5, 0.4, 0.7],
 ];
 const BOAT_COLOURS = [BOAT.tube, BOAT.tube, BOAT.tube, BOAT.floor, BOAT.outboard];
@@ -406,11 +386,18 @@ function mesh(positions: Float32Array, normals: Float32Array, indices: Uint32Arr
   return { positions, normals, uvs: new Float32Array(0), indices };
 }
 
+/** A sheet of water as a mesh, its normals straight up. */
+function upward({ positions, indices }: Sheet): Mesh {
+  const normals = new Float32Array(positions.length);
+  for (let k = 2; k < normals.length; k += 3) normals[k] = 1;
+  return mesh(positions, normals, indices);
+}
+
 /**
  * The land, a mesh for each quarter of the island, in the order `quarterOf` counts them. The triangles
  * are the ones `Heightfield` draws, split along the same diagonal, so the helicopter stands on what is seen. A
- * triangle with its three corners at or under the sea, in a square the sea covers, is left out: the water is
- * drawn over it and it can never be seen, and the sea floor is most of the grid. Each mesh shares its
+ * triangle with its three corners `BED.depth` or more under the sea is left out: the water is clear, but not to there, and the
+ * bed that lies deeper is most of the grid. Each mesh shares its
  * vertices among its own triangles, and their normals are the land's own, smooth across every join.
  */
 function landMeshes(island: Island): Mesh[] {
@@ -432,11 +419,12 @@ function landMeshes(island: Island): Mesh[] {
         h01 = heights[k + cols];
       const covered = sea[sq] !== SEA.dry;
       const quarter = (i >= n / 2 ? 1 : 0) + (j >= (rows - 1) / 2 ? 2 : 0);
-      if (surface[2 * sq] !== SURFACE.none && !(covered && h00 <= seaLevel && h10 <= seaLevel && h11 <= seaLevel)) {
+      const floor = seaLevel - BED.depth;
+      if (covered ? Math.max(h00, h10, h11) > floor : surface[2 * sq] !== SURFACE.none) {
         drawn[2 * sq] = quarter + 1;
         counts[quarter]++;
       }
-      if (surface[2 * sq + 1] !== SURFACE.none && !(covered && h00 <= seaLevel && h11 <= seaLevel && h01 <= seaLevel)) {
+      if (covered ? Math.max(h00, h11, h01) > floor : surface[2 * sq + 1] !== SURFACE.none) {
         drawn[2 * sq + 1] = quarter + 1;
         counts[quarter]++;
       }
@@ -536,6 +524,11 @@ function groupOf(
   return group;
 }
 
+/** What makes a group clear water to the renderer, drawn in a pass of its own over what is under it. */
+function clearPattern({ deep, scale, speed, tilt }: Readonly<WaterPaint>): Float32Array {
+  return packFlow(new Float32Array(PATTERN_STRIDE), 0, { kind: FLOW_CLEAR, scale, speed, glow: tilt, second: deep });
+}
+
 /** A set of grid squares of flat water, and how high its surface is. */
 interface Patch {
   squares: ArrayLike<number>;
@@ -588,51 +581,67 @@ function waterMesh(island: Island, patches: Patch[]): Mesh {
 }
 
 /**
- * Flat water over the squares of one kind of sea, merged into as few rectangles as it will go: the deep sea is
- * more than half the grid, and a plane needs no vertex at every square. Where rectangles meet end to end the
- * edges do not share every vertex, and a hairline may open between them; the ocean plane under the lot is the
- * same blue, so it shows nothing.
+ * Where the lines of the sea's sheet run along one side of the grid, which starts at `origin` and is `across` wide: every
+ * `SEA_SHEET.cell` over it and past it, and then further and further apart, out to the horizon, the same either way.
  */
-function seaRectangles(island: Island, kind: number): Mesh {
-  const { terrain, sea, seaLevel } = island;
-  const { cols, cell, originX, originY } = terrain;
-  const n = cols - 1;
-  const taken = new Uint8Array(n * n);
-  const at = (i: number, j: number) => sea[j * n + i] === kind && taken[j * n + i] === 0;
-  const found: number[] = [];
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      if (!at(i, j)) continue;
-      let w = 1;
-      while (i + w < n && at(i + w, j)) w++;
-      let h = 1;
-      grow: while (j + h < n) {
-        for (let x = i; x < i + w; x++) if (!at(x, j + h)) break grow;
-        h++;
-      }
-      for (let y = j; y < j + h; y++) taken.fill(1, y * n + i, y * n + i + w);
-      found.push(i, j, w, h);
-    }
-  }
-  const count = found.length / 4;
-  const positions = new Float32Array(count * 12);
-  const normals = new Float32Array(count * 12);
-  const indices = new Uint32Array(count * 6);
-  for (let r = 0; r < count; r++) {
-    const x0 = originX + found[4 * r] * cell,
-      y0 = originY + found[4 * r + 1] * cell,
-      x1 = x0 + found[4 * r + 2] * cell,
-      y1 = y0 + found[4 * r + 3] * cell;
-    positions.set([x0, y0, seaLevel, x1, y0, seaLevel, x1, y1, seaLevel, x0, y1, seaLevel], r * 12);
-    for (let v = 0; v < 4; v++) normals[r * 12 + v * 3 + 2] = 1;
-    indices.set([r * 4, r * 4 + 1, r * 4 + 2, r * 4, r * 4 + 2, r * 4 + 3], r * 6);
-  }
-  return mesh(positions, normals, indices);
+function sheetLines(origin: number, across: number): number[] {
+  const { cell, beyond, grow, reach } = SEA_SHEET;
+  const out: number[] = [];
+  for (let past = beyond, step = cell; past < reach; step = Math.max(cell, (past - beyond) / grow), past += step)
+    out.push(past);
+  out.push(reach);
+  const fine: number[] = [];
+  for (let v = cell - beyond; v < across + beyond; v += cell) fine.push(origin + v);
+  return [...out.map((past) => origin - past).reverse(), ...fine, ...out.map((past) => origin + across + past)];
 }
 
-/** The sea beyond the grid: one square plane, out to the horizon. */
-function ocean(z: number): Mesh {
-  const r = OCEAN_REACH;
+/**
+ * The sea: one sheet at sea level from horizon to horizon, fine enough over the grid and round it to carry the swell, with no
+ * square drawn under land that stands well clear of it (see `SEA_SHEET`). The sheet is one, near and far, so that there is no join
+ * in it for the swell to open or for the sky to show.
+ */
+function seaSheet(island: Island): Mesh {
+  const { terrain, seaLevel } = island;
+  const { cols, cell, originX, originY, heights } = terrain;
+  const across = (cols - 1) * cell;
+  const xs = sheetLines(originX, across);
+  const ys = sheetLines(originY, across);
+  const [w, h] = [xs.length, ys.length];
+  const positions = new Float32Array(w * h * 3);
+  const normals = new Float32Array(w * h * 3);
+  for (let j = 0, o = 0; j < h; j++)
+    for (let i = 0; i < w; i++, o += 3) {
+      positions[o] = xs[i];
+      positions[o + 1] = ys[j];
+      positions[o + 2] = seaLevel;
+      normals[o + 2] = 1;
+    }
+  /** Whether the land is well over the sea at every corner of the grid in the square from (x0, y0) to (x1, y1) and a square of the grid round it. */
+  const inland = (x0: number, y0: number, x1: number, y1: number): boolean => {
+    const i0 = Math.round((x0 - originX) / cell) - 1,
+      i1 = Math.round((x1 - originX) / cell) + 1,
+      j0 = Math.round((y0 - originY) / cell) - 1,
+      j1 = Math.round((y1 - originY) / cell) + 1;
+    if (i0 < 0 || j0 < 0 || i1 >= cols || j1 >= cols) return false;
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) if (heights[j * cols + i] < seaLevel + SEA_SHEET.under) return false;
+    return true;
+  };
+  const indices = new Uint32Array((w - 1) * (h - 1) * 6);
+  let o = 0;
+  for (let j = 0; j + 1 < h; j++)
+    for (let i = 0; i + 1 < w; i++) {
+      if (inland(xs[i], ys[j], xs[i + 1], ys[j + 1])) continue;
+      const a = j * w + i;
+      indices.set([a, a + 1, a + w + 1, a, a + w + 1, a + w], o);
+      o += 6;
+    }
+  return mesh(positions, normals, indices.slice(0, o));
+}
+
+/** The floor of the sea where its bed is too deep to be seen: one square plane, out as far as the sea is. */
+function seaFloor(z: number): Mesh {
+  const r = SEA_SHEET.reach;
   return mesh(
     new Float32Array([-r, -r, z, r, -r, z, r, r, z, -r, r, z]),
     new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
@@ -640,52 +649,8 @@ function ocean(z: number): Mesh {
   );
 }
 
-/**
- * The rivers as ribbons on the water's surface: two vertices to a point of a run, `RIVER_TUCK` times its half-width
- * out either side of it, across the way the run is going there. A run is smooth, so its quads do not fold.
- */
-function riverMesh(rivers: River[]): Mesh {
-  let points = 0;
-  let quads = 0;
-  for (const r of rivers) {
-    const m = r.points.length / 4;
-    points += m;
-    quads += Math.max(0, m - 1);
-  }
-  const positions = new Float32Array(points * 6);
-  const normals = new Float32Array(points * 6);
-  const indices = new Uint32Array(quads * 6);
-  let v = 0;
-  let o = 0;
-  for (const { points: p } of rivers) {
-    const m = p.length / 4;
-    for (let k = 0; k < m; k++) {
-      // the way it runs here: from the point before to the point after, so a bend is cut evenly
-      const a = Math.max(0, k - 1) * 4,
-        b = Math.min(m - 1, k + 1) * 4;
-      let dx = p[b] - p[a],
-        dy = p[b + 1] - p[a + 1];
-      const len = Math.hypot(dx, dy) || 1;
-      dx /= len;
-      dy /= len;
-      const w = p[4 * k + 3] * RIVER_TUCK;
-      const x = p[4 * k],
-        y = p[4 * k + 1],
-        z = p[4 * k + 2];
-      // the left bank, then the right
-      positions.set([x - dy * w, y + dx * w, z, x + dy * w, y - dx * w, z], v * 6);
-      normals[v * 6 + 2] = 1;
-      normals[v * 6 + 5] = 1;
-      if (k < m - 1) {
-        const l = v * 2;
-        indices.set([l, l + 1, l + 3, l, l + 3, l + 2], o);
-        o += 6;
-      }
-      v++;
-    }
-  }
-  return mesh(positions, normals, indices);
-}
+/** How far up the swell lifts the water at the most, which is how far under land the edge of a sheet of it has to be. */
+const LIFT = CLEAR.waves.reduce((sum, w) => sum + w.amplitude, 0);
 
 /** A tree's foliage colour moved by its shade, written as a colour and a roughness at `o`. */
 function shaded(out: Float32Array, o: number, paint: Paint, shade: number): void {
@@ -795,6 +760,8 @@ export class Scene {
   /** The bulbs drawn, the white and the red, and how dark it was when they were last written. */
   private bulbs: readonly (readonly Bulb[])[] = [];
   private darkFor = -1;
+  /** The rivers as drawn and the grid they are drawn over, once `static` has built them. */
+  private river: { sheet: Sheet; over: Island['terrain'] } | null = null;
   /** What is in the sky, and where its pools begin. */
   private readonly heavens = new Heavens();
   private heavensAt = -1;
@@ -884,29 +851,40 @@ export class Scene {
       });
     });
 
-    // the sea: the horizon, then the deep, then the shallows, which are cut out of the deep
-    add('ocean', ocean(island.seaLevel - OCEAN_DROP), DEEP_PAINT);
-    const shallows: number[] = [];
-    for (let s = 0; s < island.sea.length; s++) if (island.sea[s] === SEA.shallow) shallows.push(s);
-    if (island.sea.includes(SEA.deep)) add('deep', seaRectangles(island, SEA.deep), DEEP_PAINT);
-    if (shallows.length > 0) {
-      add('shallow', waterMesh(island, [{ squares: shallows, z: island.seaLevel }]), SHALLOW_PAINT);
-    }
-    if (island.lakes.length > 0) {
-      add(
+    // the water, clear, over the bed it is seen through to: the deep's floor, which the bed has come to the colour of where it leaves off
+    add('sea floor', seaFloor(island.seaLevel - BED.depth), { albedo: BED.sea, roughness: 1 });
+    const water = (name: keyof typeof WATERS, sheet: Mesh) => {
+      add(name, sheet, { albedo: WATERS[name].deep, roughness: 0.1 });
+      groups[groups.length - 1].patterns = clearPattern(WATERS[name]);
+    };
+    water('sea', seaSheet(island));
+    if (island.lakes.length > 0)
+      water(
         'lakes',
         waterMesh(
           island,
           island.lakes.map((l) => ({ squares: l.squares, z: l.level })),
         ),
-        LAKE_PAINT,
       );
+    if (island.rivers.length > 0 || island.lakes.length > 0) {
+      const sheet = riverSheet(island, LIFT);
+      this.river = { sheet, over: island.terrain };
+      water('rivers', upward(sheet));
     }
-    if (island.rivers.length > 0) add('rivers', riverMesh(island.rivers), RIVER_PAINT);
 
     this.pads(island, add);
     this.structures(structures, add);
     return groups;
+  }
+
+  /**
+   * How high the water is drawn at (x, y), where the game has it at `level` or, as `-Infinity`, has none: under that where a river falls, by
+   * metres at a steep one, since the game flies by the level of the upper end for a whole square. Makes nothing.
+   */
+  waterAt(x: number, y: number, level: number): number {
+    if (!this.river) return level;
+    const drawn = sheetAt(this.river.sheet, this.river.over, x, y);
+    return drawn === -Infinity ? level : Math.min(level, drawn);
   }
 
   /**
@@ -1761,5 +1739,21 @@ export function firstGround(): GameGroup {
     undefined,
   );
   speck.texture = packTexture(new Float32Array(4), 0, { layer: 1, repeat: 1, albedo: 1, shade: 0 });
+  return speck;
+}
+
+/**
+ * A speck of clear water, for the same: its shaders were otherwise asked for with the island, too late for the first frame, and
+ * a first visit began on dry sea beds, for most of a second.
+ */
+export function firstWater(): GameGroup {
+  const speck = groupOf(
+    disc(0.001, 3),
+    { albedo: [0, 0, 0], roughness: 1 },
+    new Float32Array(16),
+    undefined,
+    undefined,
+  );
+  speck.patterns = clearPattern(WATERS.sea);
   return speck;
 }

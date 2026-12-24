@@ -1,12 +1,15 @@
 /** The ground's colour, read back out of its four pictures as the renderer reads them: by where on the island a point is. */
 import { describe, expect, it } from 'vitest';
 import { theIsland } from '../src/arena';
-import { GROUND, GROUND_MAP, groundMap, quarterOf } from '../src/ground-map';
+import { CLEAR, WATERS } from '../src/clear-water';
+import { BED, GROUND, GROUND_MAP, groundMap, quarterOf } from '../src/ground-map';
 import { SURFACE, TREE_STRIDE } from '../src/island';
 import { seeded } from '../src/random';
+import { NO_WATER, watersOf } from '../src/water';
 
 const island = theIsland();
-const map = groundMap(island);
+const waters = watersOf(island);
+const map = groundMap(island, waters);
 const { terrain, surface, bounds, seaLevel } = island;
 const { side } = GROUND_MAP;
 const n = terrain.cols - 1;
@@ -47,7 +50,7 @@ for (let t = 0; t < island.treeCount; t++) {
   for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) wooded[(j + dj) * n + i + di] = 1;
 }
 const normal = new Float32Array(3);
-/** Squares at random over the land, with what they are of, how level they are and whether a tree is near. */
+/** Squares at random over the dry land, with what they are of, how level they are and whether a tree is near. */
 const random = seeded(4);
 const squares = Array.from({ length: 40_000 }, () => {
   const [i, j] = [3 + Math.floor(random() * (n - 6)), 3 + Math.floor(random() * (n - 6))];
@@ -55,7 +58,7 @@ const squares = Array.from({ length: 40_000 }, () => {
   const x = terrain.originX + (i + 0.5) * terrain.cell;
   const y = terrain.originY + (j + 0.5) * terrain.cell;
   return { x, y, kind: kindRound(i, j), up: normal[2], tree: wooded[j * n + i] === 1, z: terrain.heightAt(x, y) };
-}).filter((s) => s.z > seaLevel + 2);
+}).filter((s) => s.z > seaLevel + 2 && waters.surfaceAt(s.x, s.y) === NO_WATER);
 const mean = (of: typeof squares) => {
   const out: Rgb = [0, 0, 0];
   for (const s of of) patchAt(s.x, s.y).forEach((v, k) => (out[k] += v / of.length));
@@ -129,6 +132,40 @@ describe('the ground’s colour', () => {
     expect(worst).toBeLessThan(3);
   });
 
+  it('is the bed as it looks through the water: sand in the shallows, darker with depth, and the deep’s own colour under the deep', () => {
+    /** The mean colour of the bed where the water stands between two depths over it, of the sea or of a lake. */
+    const bed = (from: number, to: number, fresh: boolean) => {
+      const out: Rgb = [0, 0, 0];
+      let n = 0;
+      const random = seeded(8);
+      for (let k = 0; k < 200_000 && n < 250; k++) {
+        const x = bounds.minX + 6 + random() * (bounds.maxX - bounds.minX - 12);
+        const y = bounds.minY + 6 + random() * (bounds.maxY - bounds.minY - 12);
+        const level = waters.levelAt(x, y);
+        const deep = level - terrain.heightAt(x, y);
+        if (!(deep >= from && deep < to) || level > seaLevel !== fresh) continue;
+        colourAt(x, y).forEach((v, m) => (out[m] += v));
+        n++;
+      }
+      expect(n, `${from} to ${to} m of ${fresh ? 'fresh' : 'salt'} water`).toBeGreaterThan(40);
+      return out.map((v) => v / n) as Rgb;
+    };
+    const down = [bed(0.5, 1.5, false), bed(3, 5, false), bed(7, 9, false), bed(BED.depth - 2, BED.depth, false)];
+    // red goes first, as it does through water: each depth has less of it than the one over it
+    for (let k = 1; k < down.length; k++) expect(down[k][0]).toBeLessThan(down[k - 1][0]);
+    // what is drawn at an edge before the deep is the deep's colour near enough, so that no bright line is left round it
+    for (let m = 0; m < 3; m++) expect(Math.abs(down[3][m] - BED.sea[m])).toBeLessThan(0.09);
+    expect(sum(down[0])).toBeGreaterThan(1.7 * sum(down[3]));
+    // where it is no longer drawn the water hides it, all but a ninth, and what it has come to is the water's own hue
+    expect(Math.exp(-BED.depth / CLEAR.clarity)).toBeLessThan(0.15);
+    const order = (c: Rgb) => [0, 1, 2].sort((a, b) => c[a] - c[b]);
+    expect(order(BED.sea)).toEqual(order(WATERS.sea.deep));
+    expect(BED.fresh.indexOf(Math.min(...BED.fresh))).toBe(WATERS.lakes.deep.indexOf(Math.min(...WATERS.lakes.deep)));
+    const [thin, thick] = [bed(0.2, 1, true), bed(4, 9, true)];
+    expect(thick[0]).toBeLessThan(thin[0]);
+    for (let m = 0; m < 3; m++) expect(Math.abs(thick[m] - BED.fresh[m])).toBeLessThan(0.09);
+  });
+
   it('is the same on either side of the line between two quarters, so there is no seam', () => {
     const [mx, my] = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
     let checked = 0;
@@ -163,7 +200,7 @@ describe('the ground’s colour', () => {
   });
 
   it('is the same island painted twice, to the byte, since it draws on no chance', () => {
-    const again = groundMap(island);
+    const again = groundMap(island, waters);
     expect(again.span).toBe(map.span);
     again.layers.forEach((l, q) => {
       expect(l.albedo).toEqual(map.layers[q].albedo);

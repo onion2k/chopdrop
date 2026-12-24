@@ -19,9 +19,11 @@ hills and meadows, a snowy range in the north-west, gullies and valleys
 cut where the rain would cut them, lakes, rivers from the hills to the sea,
 some seven thousand trees of five kinds, which bow hard away from the
 rotor's downwash and thrash in it when the helicopter comes down low over
-them, and spring back when it has gone, water that sprays up in a ring
-under it when it is low over a lake or the sea, and nine landing pads with
-home on the south coast. Two
+them, and spring back when it has gone, clear water that is seen to the
+bottom in the shallows, with surf along the beaches, white falls in the
+rivers and a low swell, which
+rings and sprays up under it when it is low over a lake, a river or the
+sea, and nine landing pads with home on the south coast. Two
 bridges in red steel cross gorges, and five pairs of red and white towers
 stand on open ground: they are there in every level, and solid, and each is
 collected the first time the helicopter flies under or between it, a toast
@@ -141,6 +143,10 @@ is fixed, and no baseline is moved to make it green.
     src/collection.ts  the structures collected: an opening flown through, either way
     src/finds.ts       the hidden packages found, and the radar that hears the nearest
     src/water.ts       where the water is, which nothing lands on, and the bucket's fill and drop
+    src/clear-water.ts how the water looks, and how far each place on it is from a shore, for the surf
+    src/river-sheet.ts the rivers as they are drawn, one sheet over the land's own grid, down with the ground where they fall
+    src/far-foam.ts    the renderer's surf put right far off, where it flickered
+    src/ripples.ts     the rings on the water, from under the rotor and from the bucket
     src/fire.ts        a fire's patches burning, out or not yet caught, spreading while its level is going
     src/autopilot.ts   a careful pilot that flies the level, which the gates play the game by
     src/helicopter.ts  the player's machine: how it flies over the ground, and its size

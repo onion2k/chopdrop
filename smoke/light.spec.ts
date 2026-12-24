@@ -114,18 +114,19 @@ async function drawnWith(page: Page): Promise<() => Promise<string[]>> {
     });
 }
 
-/** What each rung draws with, from its pipelines' names: whether its edges are smoothed and how, and whether it has lamps and shadows. */
+/** What each rung draws with, from its pipelines' names: whether its edges are smoothed and how, and whether it has lamps, shadows and its water. */
 const DRAWN = [
-  { msaa: true, fxaa: false, lamps: true, shadows: true },
-  { msaa: false, fxaa: true, lamps: true, shadows: true },
-  { msaa: false, fxaa: true, lamps: false, shadows: true },
-  { msaa: false, fxaa: false, lamps: false, shadows: false },
+  { msaa: true, fxaa: false, lamps: true, shadows: true, water: true },
+  { msaa: false, fxaa: true, lamps: true, shadows: true, water: true },
+  { msaa: false, fxaa: true, lamps: false, shadows: true, water: true },
+  { msaa: false, fxaa: false, lamps: false, shadows: false, water: true },
 ];
 const readDrawn = (lines: string[]) => ({
   msaa: lines.some((l) => l.endsWith('-x4')),
   fxaa: lines.some((l) => l.includes('fxaa')),
   lamps: lines.some((l) => l.includes('points')),
   shadows: lines.some((l) => l.includes('shadow depth')) && lines.some((l) => l.includes('shadowed')),
+  water: lines.some((l) => l === 'game clear' || l === 'game clear unshadowed'),
 });
 
 test('compiles the shaders of the one look it has, and none of the toon one’s', async ({ page }) => {
@@ -159,6 +160,31 @@ test('has the sky’s light on everything from the first frame a player sees', a
   expect(problems).toEqual([]);
 });
 
+test('has its water from the first frame a player sees, its shaders asked for before the island is built and waited for', async ({
+  page,
+}) => {
+  const problems = watch(page);
+  await page.addInitScript(() => {
+    const ready = new Map<string, number>();
+    (window as unknown as { builtAt: Map<string, number> }).builtAt = ready;
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const compile = GPUDevice.prototype.createRenderPipelineAsync;
+    GPUDevice.prototype.createRenderPipelineAsync = function (described) {
+      const made = compile.call(this, described);
+      void made.then(() => ready.set(described.label ?? '', performance.now()));
+      return made;
+    };
+  });
+  await start(page, { seed: 11, paused: true });
+  const { water, began } = await page.evaluate(() => {
+    const { builtAt } = window as unknown as { builtAt: Map<string, number> };
+    return { water: builtAt.get('game clear') ?? Infinity, began: window.game!.bootMs };
+  });
+  // asked for with the rest of the scene, it came in after the frame loop began: on a first visit, dry sea beds for most of a second
+  expect(water).toBeLessThan(began);
+  expect(problems).toEqual([]);
+});
+
 for (const [k, rung] of RUNGS.entries())
   test(`is drawn on rung ${k} of the quality ladder, by day and by night, with nothing wrong`, async ({ page }) => {
     const problems = watch(page);
@@ -174,13 +200,15 @@ for (const [k, rung] of RUNGS.entries())
       // what the renderer really draws with, and not what it was asked to
       expect(readDrawn(await drawn()), `at ${hour}`).toEqual(DRAWN[k]);
     }
-    const { picture, view } = await page.evaluate(() => {
+    const { picture, ripples, view } = await page.evaluate(() => {
       const { width, height } = document.querySelector<HTMLCanvasElement>('#view')!;
-      return { picture: window.game!.state().picture, view: { width, height } };
+      const s = window.game!.state();
+      return { picture: s.picture, ripples: s.water.ripples, view: { width, height } };
     });
     const pixels = pixelsFor(rung, 1);
     expect(picture).toEqual({ rung: k, width: 1280 * pixels, height: 800 * pixels });
     expect(view).toEqual({ width: 1280 * pixels, height: 800 * pixels });
+    expect(ripples, 'the finest ripples, which go with the pixels').toBe(rung.ripples);
     expect(problems).toEqual([]);
   });
 

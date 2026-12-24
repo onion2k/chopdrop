@@ -27,6 +27,7 @@ function api(over: Partial<DebugHost> = {}) {
     rope: () => false,
     radar: () => ({ badge: 'quiet', step: 0 }),
     particles: () => ({ live: 7, refused: 0, flames: 1, smoke: 2, flares: 3, spray: 4 }),
+    water: () => ({ rings: 5, ripples: true }),
     ground: () => ({ burning: 10, burnt: 0 }),
     burnt: () => ({ trees: 40, pool: 120 }),
     bucket: () => ({ hung: false, full: false, line: 0 }),
@@ -295,6 +296,11 @@ describe('the test API and the drawing of particles', () => {
   it('says the particles as the page counts them, the live run, what the renderer refused and what each kind emitted', () => {
     const { api: a } = api();
     expect(a.state().particles).toEqual({ live: 7, refused: 0, flames: 1, smoke: 2, flares: 3, spray: 4 });
+  });
+
+  it('says the water as it is drawn: the rings on it, and whether it has its finest ripples', () => {
+    const { api: a } = api();
+    expect(a.state().water).toEqual({ rings: 5, ripples: true });
   });
 
   it('says the bucket as it is drawn, the badge as it is shown and how many flares are lit', () => {

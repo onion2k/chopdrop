@@ -4,8 +4,8 @@
  * The renderer's bake hands `setBindGroup` its list of offsets whether it has one or not. A list that is `undefined` is the
  * same as none by the rules, and the browser takes it so until the bake has run some two hundred times and is compiled again
  * to go faster: from then on every bake throws, Chromium 153 at the 230th of 1,500. A game baked once at boot never gets
- * there. This one bakes every five seconds as the sun goes round, and after nineteen minutes the sky would have stopped
- * lighting anything until the page was loaded again. With the list left out where there is none, 1,500 bakes in a row are
+ * there. This one bakes some 750 times as the sun goes round, most of them while it is low, and after nine minutes the sky
+ * would have stopped lighting anything until the page was loaded again. With the list left out where there is none, 1,500 bakes in a row are
  * well.
  *
  * It is here until the renderer leaves it out itself, and then the bake can be handed the device as it is.

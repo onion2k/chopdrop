@@ -21,14 +21,18 @@ import { CHASE, ChaseCamera, fovFor } from './chase';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES } from './arena';
 import { Autopilot } from './autopilot';
 import { stepsIn } from './clock';
-import { DAY, HAZE_AMBIENT, hourAt, lightAt, makeLight } from './day';
+import { DAY, EXPOSURE, HAZE_AMBIENT, hourAt, lightAt, makeLight } from './day';
+import { CLEAR, PLAIN, SHORE, shoreField } from './clear-water';
 import { createApi, levelRows } from './debug';
+import { bucketInWater } from './bucket';
 import { Column } from './column';
 import { MM_PER_UNIT, PARTICLES, Effects, particleWindAt, rescuePeople, waitingFlares, type Air } from './effects';
+import { steadyFoam } from './far-foam';
 import { frameCost } from './frame-cost';
 import { Game } from './game';
 import { keepGroundPicture } from './ground-fade';
 import { groundMap, toImages } from './ground-map';
+import { HELICOPTER } from './helicopter';
 import { Hud } from './hud';
 import { Input } from './input';
 import { FLOODS, Lamps, lampsOn, type Craft, type Seen } from './lamps';
@@ -38,7 +42,8 @@ import { Progress, browserStore } from './progress';
 import type { Wind } from './wind';
 import { Governor, pixelsFor } from './quality';
 import { seeded } from './random';
-import { Scene, firstGround, type Drawn } from './scene';
+import { Ripples, type Stirred } from './ripples';
+import { Scene, firstGround, firstWater, type Drawn } from './scene';
 import { SkyLight } from './sky-light';
 import { steadyDevice } from './steady-device';
 import { TouchView } from './touch-view';
@@ -55,6 +60,8 @@ const LIGHT_CAPACITY = 48,
  */
 const light = makeLight();
 
+/** The water, clear, mirroring the sky of the hour: written over in place for the rung of the ladder the picture is on. */
+const WATER = { ...CLEAR, mirrorTint: light.mirror };
 /**
  * The look: surfaces lit as real ones are, so the colours in `scene.ts` and `ground-map.ts` are those of the things themselves,
  * and how they look is the light's doing. What the light is at each hour is `day.ts`'s, and here only what does not change
@@ -64,12 +71,12 @@ const LOOK: Partial<Look> = {
   shading: 'pbr',
   sunDir: light.sunDir,
   sunColour: light.sunColour,
-  exposure: 1.2,
+  exposure: EXPOSURE,
   background: light.horizon,
   shadowSoftness: 0.9,
-  waterShadow: true,
   // how far a lamp carries: down to half at this many metres
   falloffHalf: FLOODS.half,
+  clear: WATER,
   // four samples a pixel once the frame loop is running, and not before: see `ready`
   antialias: 'none',
 };
@@ -86,8 +93,7 @@ const POST: Partial<Post> = { tone: 'soft', vignette: 0.14, grain: 0, dither: 1 
 /**
  * The haze: a mist that lies low and thickens toward the horizon, in the colour of the sky there, so the far coast
  * and the sea fade into it, the sky pales to the horizon, and the sea's cut edge at `CHASE.far` is gone (which also wants
- * the open sea matte, as `scene.ts` has it: a glossy one reflects the horizon at a graze and stays paler than the sky above
- * it). It is lit by the sun as air is, so `day.ts` works its colour out from the horizon's at every hour, and says how thick it lies.
+ * the sea to mirror the sky that is over it, and not the one the renderer bakes: see `mirror` in `day.ts`). It is lit by the sun as air is, so `day.ts` works its colour out from the horizon's at every hour, and says how thick it lies.
  */
 const HAZE: Partial<Fog> = {
   base: 0,
@@ -99,8 +105,8 @@ const HAZE: Partial<Fog> = {
   cones: 0,
 };
 
-/** How big the sky's light is baked: 64 across and five blurs of it, which takes the GPU 3.6 ms, and is not told from twice the size on a matte island. Its sun is wider than the sun and as much dimmer: at its own size it is smaller than a texel, and came and went between them from one bake to the next. */
-const SKY_BAKE = { size: 64, mips: 5, sunSize: 0.06 };
+/** How big the sky's light is baked: 64 across and five blurs of it, which takes the GPU 3.6 ms, and is not told from twice the size, on the land or in the water. */
+const SKY_BAKE = { size: 64, mips: 5 };
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const boot = document.getElementById('boot')!;
@@ -128,6 +134,7 @@ async function main() {
   bootMsg.textContent = 'compiling shaders…';
   keepGroundPicture();
   withoutToon(ctx.device);
+  steadyFoam(ctx.device, SHORE.scale);
   const renderer = new GameRenderer(ctx, LIGHT_CAPACITY, EFFECT_CAPACITY, PARTICLES.capacity, MM_PER_UNIT);
   renderer.look = { ...renderer.look, ...LOOK, sky: SKY };
   renderer.post = { ...renderer.post, ...POST };
@@ -137,7 +144,7 @@ async function main() {
   renderer.particleFog = 'own';
   const baking = { ...ctx, device: steadyDevice(ctx.device) };
   const skyLight = new SkyLight(
-    (sun) => bakeEnvironment(baking, 'daylight', { ...SKY_BAKE, sun }),
+    ({ skySun: sun, sunSize }) => bakeEnvironment(baking, 'daylight', { ...SKY_BAKE, sun, sunSize }),
     (env) => renderer.setEnvironment(env.specular, env.brdf, env.mips),
   );
   renderer.camera.near = CHASE.near;
@@ -148,7 +155,7 @@ async function main() {
   // the island takes most of a second to build, on the one thread, so the page is given a frame to say so first
   bootMsg.textContent = 'building the island…';
   // what the first frame cannot do without, compiling while the island is built, and not after it
-  renderer.setStatic([firstGround()]);
+  renderer.setStatic([firstGround(), firstWater()]);
   const compiling = Promise.all([renderer.prepare(), envPipelinesReady(baking.device)]);
   await nextFrame();
   const query = new URLSearchParams(location.search);
@@ -238,12 +245,13 @@ async function main() {
   bootMsg.textContent = 'laying out the land…';
   await nextFrame();
   const scene = new Scene();
-  const ground = groundMap(game.island);
+  const ground = groundMap(game.island, game.waters);
   renderer.setGroundTexture(await toImages(ground));
   // waited for here, since the shaders for what gives out light are asked for by the groups handed over next, and are not
   // what the first frame waits for: see `ready`
   await compiling;
   renderer.setStatic(scene.static(game.island, ground, game.solids.blocks));
+  renderer.setShoreField(shoreField(game.island, game.waters));
   const { bulbs, floods } = lampsOn(game.island.pads, game.solids.blocks);
   renderer.setDynamic(scene.dynamic(game.island, game.patchTrees, bulbs));
   renderer.setSunShadow(scene.shadowBox, scene.shadowFit);
@@ -342,6 +350,7 @@ async function main() {
   /** The picture as its rung has it. */
   function takeRung() {
     renderer.economy = governor.rung.economy;
+    Object.assign(WATER, governor.rung.ripples ? CLEAR : PLAIN);
     resize();
   }
   takeRung();
@@ -352,8 +361,11 @@ async function main() {
   const drawn: Drawn = { fires: game.fires, light, eye: rig.position };
   /** Which people are waiting, for their flares, written each frame in place. */
   const waiting = new Uint8Array(people.length);
-  /** Where the helicopter is and the open water under it, for the rotor's spray, written each frame in place. */
+  /** Where the helicopter is and the water under it, for the rotor's spray, written each frame in place. */
   const air: Air = { x: 0, y: 0, z: 0, level: 0 };
+  /** The rings on the water, and what stirs it, written each step in place. */
+  const ripples = new Ripples();
+  const stirred: Stirred = { x: 0, y: 0, above: Infinity, thrust: 0, dipped: false };
   /** The island's wind at the game's time in metres a second, written each frame in place, and as the tuple its `setWind` takes. */
   const blow: Wind = { x: 0, y: 0 };
   const wind: [number, number, number] = [0, 0, 0];
@@ -364,7 +376,7 @@ async function main() {
 
   /**
    * The light of the hour, worked out from the game's own time, so that a game held behind the panel holds it: the sun and
-   * the sky, the haze, and the sky's light on things, baked again every few seconds of it.
+   * the sky, the haze, and the sky's light on things, baked again every five seconds of it and every second or less while the sun is low.
    */
   function dawn() {
     lightAt(hourAt(game.t + ahead), light);
@@ -375,6 +387,20 @@ async function main() {
     fog.height = light.haze.height;
     post.bloom = light.bloom;
     skyLight.step(light.hour);
+    // the water moves by the game's time, so a game held behind the panel holds it
+    renderer.time = game.t;
+    renderer.setRings(ripples.data, ripples.count);
+  }
+
+  /** The rings on the water after a step, from under the rotor, over a river too, and round the bucket where it is in the water. */
+  function ripple() {
+    const { helicopter: h, bucket } = game;
+    stirred.x = h.x;
+    stirred.y = h.y;
+    stirred.above = h.z + HELICOPTER.size.mastTop - scene.waterAt(h.x, h.y, game.waters.surfaceAt(h.x, h.y));
+    stirred.thrust = h.thrust;
+    stirred.dipped = bucket.out && bucket.hung && bucketInWater(bucket.bottom, game.water.surfaceAt(h.x, h.y));
+    ripples.step(game.t, stirred);
   }
 
   /** The lamps and all else that throws light by night, those near enough to be seen, handed to the renderer. */
@@ -402,7 +428,7 @@ async function main() {
     air.x = h.x;
     air.y = h.y;
     air.z = h.z;
-    air.level = game.water.levelAt(h.x, h.y);
+    air.level = scene.waterAt(h.x, h.y, game.waters.levelAt(h.x, h.y));
     // the wind is the game's time's, so the same time gives the same smoke, and a game held behind the panel holds it
     particleWindAt(game.t, blow);
     // the water falls from the bucket's bottom while the pour goes, over the ground there, from wherever the bucket is now
@@ -500,6 +526,7 @@ async function main() {
     // a ping is told on the step it falls due, and the badge reads its ring's age from the game's clock
     if (game.finds.pinged) hud.ping(game.t);
     rig.step(dt, game.helicopter);
+    ripple();
   }
   function draw(dt: number, emit = true) {
     touchView.draw(panel.shown);
@@ -576,6 +603,7 @@ async function main() {
     boats: () => scene.boatsDrawn,
     smoke: () => effects.flaring,
     particles: () => ({ live: renderer.particles.live, refused, sprites, ...effects.counts }),
+    water: () => ({ rings: ripples.count, ripples: WATER.detailPixels > 0 }),
     ground: () => scene.groundDrawn,
     burnt: () => scene.burntDrawn,
     bucket: () => scene.bucketDrawn,

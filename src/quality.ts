@@ -3,7 +3,8 @@
  * that watches how long frames take and steps down a rung when they are slow and stay slow.
  *
  * What a rung takes is what was measured to cost the most and to matter least to flying: the smooth edges, then the pixels a
- * sharp screen has over one to a point, and the light the lamps throw, though not the lamps, then the shadows. The haze and the
+ * sharp screen has over one to a point, the light the lamps throw, though not the lamps, and the water's finest ripples with the light
+ * they throw on its bed, then the shadows. The haze and the
  * finish of the picture were measured to cost nothing that shows, and so they stay, and the particles stay whatever they cost,
  * since a fire is found by its smoke and somebody waiting by their flare. The shadows go last because a helicopter is set down
  * by its own.
@@ -37,10 +38,11 @@ const JUDGE_MS = 4000;
  */
 const DRAWING_SHARE = 0.65;
 
-/** What the picture is drawn with on a rung: the renderer's economy, and the most pixels to a point of the screen. */
+/** What the picture is drawn with on a rung: the renderer's economy, the most pixels to a point of the screen, and whether the water has its fine ripples. */
 export interface Rung {
   economy: GameEconomy;
   pixels: number;
+  ripples: boolean;
 }
 
 /** Everything the renderer can draw, written out so that the browser's tests, which cannot load the renderer, can read the ladder. */
@@ -55,8 +57,9 @@ const WHOLE: GameEconomy = {
   occlusion: true,
 };
 
-const rung = (pixels: number, less: Partial<GameEconomy>): Rung => ({
+const rung = (pixels: number, less: Partial<GameEconomy>, ripples = true): Rung => ({
   pixels,
+  ripples,
   economy: { ...WHOLE, ...less },
 });
 
@@ -64,8 +67,8 @@ const rung = (pixels: number, less: Partial<GameEconomy>): Rung => ({
 export const RUNGS: readonly Rung[] = [
   rung(1.5, {}),
   rung(1.5, { antialias: 'fxaa' }),
-  rung(1, { antialias: 'fxaa', points: false }),
-  rung(0.75, { antialias: 'none', points: false, shadows: false }),
+  rung(1, { antialias: 'fxaa', points: false }, false),
+  rung(0.75, { antialias: 'none', points: false, shadows: false }, false),
 ];
 
 /** How many pixels are drawn to a point on `rung`, on a screen that has `screen` of them. */

@@ -63,12 +63,12 @@ The three properties, and what holds each:
 
 Numbers, held by gates, on this machine at 1280×800:
 
-| Property                                                                                                             | Budget                       | Held by |
-| -------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------- |
-| Boot, page start to the frame loop running                                                                           | 3000 ms                      | `perf`  |
-| Download, scripts and styles gzipped                                                                                 | 400 kB; baseline to the byte | `perf`  |
-| A frame drawn, the least of 24 at the standard view                                                                  | 8 ms                         | `perf`  |
-| The same in a 1728×1000 window at 1.5 pixels a point, at noon, by night with the lamps lit, and over a fire by night | 8 ms                         | `perf`  |
+| Property                                                                                                                               | Budget                       | Held by |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------- |
+| Boot, page start to the frame loop running                                                                                             | 3000 ms                      | `perf`  |
+| Download, scripts and styles gzipped                                                                                                   | 400 kB; baseline to the byte | `perf`  |
+| A frame drawn, the least of 24 at the standard view                                                                                    | 8 ms                         | `perf`  |
+| The same in a 1728×1000 window at 1.5 pixels a point, at noon, by night with the lamps lit, over a fire by night, and out over the sea | 8 ms                         | `perf`  |
 
 A budget is what the game may cost at all; a baseline is what it cost at
 the last commit, held both ways, so a step toward a budget is noticed as
@@ -114,7 +114,7 @@ back with the first body.
     npm run fuzz           the game played at random, rules checked; -- --seed N plays one failure again,
                            -- --level ID begins one level at once on every seed
     npm run perf           boot, frame and download held to smoke/perf-baseline.json and the budget;
-                           a big window's frames by day and by night held to the budget; a cold boot, in a
+                           a big window's frames by day, by night and over the sea held to the budget; a cold boot, in a
                            browser with no shaders compiled, and the chase and downwash views' frames told, not held
     npm run smoke          the game in headless Chromium on the real GPU (Playwright, smoke/)
     npm run look           the scenes held to the pictures in smoke/screens, to the pixel
@@ -206,7 +206,7 @@ says why. Look at every picture.
   corner badges are the radar and the tank. `src/effects.ts` is what the
   page emits into the renderer's particles each frame it draws, by rates in
   game seconds: the flames, the smoke, the rescues' flares, a drop's spray
-  and the spray the rotor throws off open water under it, held inside the
+  and the spray the rotor throws off any water under it, held inside the
   pool's ring by a test, and the rotor's air handed to the renderer as a
   wash. Particles move only when a frame is drawn, so they are emitted in
   `draw`, and `step(n)`, which draws once, emits none. `src/column.ts` is
@@ -259,8 +259,11 @@ says why. Look at every picture.
   mixed. There is one light that casts a shadow, the sun's until it has set and
   then the moon's, and it passes from one to the other while it is at nothing.
   `src/sky-light.ts` bakes the sky's light on things again every tenth of an
-  hour, and twice as often while the sun is down, each by so little that it is
-  not seen to change. It bakes through `steadyDevice` (`src/steady-device.ts`),
+  hour, and twice as often while the sun is down, each by so little that the
+  land is not seen to change; the water, which mirrors the baked sun, is, so
+  while the sun is low it bakes every second, and four times in one as the sun
+  sets or rises, when the sun in it is widened until it lays no lane (`DAY.low`,
+  `DAY.last`, `DAY.sun`). It bakes through `steadyDevice` (`src/steady-device.ts`),
   which puts right a call of the renderer's that Chromium comes to refuse after
   some two hundred of them. `src/heavens.ts` is the stars, the sun and the
   moon, a mesh round the eye. `src/lamps.ts` is what is lit by night: `lampsOn`
@@ -276,16 +279,46 @@ says why. Look at every picture.
   what stands over it, so that one kind of ground runs into the next.
   `src/ground-fade.ts` takes out of the renderer's shader what fades such a
   picture away with distance, which drew a white line along every crest.
+  `src/far-foam.ts` puts right its foam, which is eased by the pixel where it
+  goes by the depth, and flickered white along the horizon.
   `src/one-look.ts` keeps the renderer from compiling its toon builds, which are
-  never drawn here and made a first visit wait another second. Those two and
-  `steady-device.ts` go when the renderer has its own answer; the test of
-  the first fails when it might. Its colours, and those in `scene.ts`, are the
+  never drawn here and made a first visit wait another second. Those three and
+  `steady-device.ts` go when the renderer has its own answer; the tests of
+  the first two fail when it might. Its colours, and those in `scene.ts`, are the
   things' own, as they are and not as they look in the sun: how they look is
   the light's doing.
+- The water is drawn clear, by a pass of the renderer's own over the finished
+  picture, and is only looked at: `water.ts` says what is water and how high,
+  and the surface drawn heaves about that by 0.16 m at the most.
+  `src/clear-water.ts` has its look, `CLEAR`, every length named in metres
+  because the renderer's own are a pond's, and `shoreField`, how far each place
+  on the sea is from land, which the surf is drawn by; fresh water is far from
+  everything in it, or every river would be white, but where it falls (`FALLS`),
+  the steeper the whiter. `scene.ts` lays the sea as one
+  sheet to the horizon, leaving out what is under land, and draws the land on
+  down under it to `BED.depth`, over a flat dark floor. The rivers are one sheet
+  over the land's own grid (`src/river-sheet.ts`) and not ribbons along their
+  runs, which double back on themselves: it is no higher over the ground than a
+  river is deep, so that it goes down with the ground at a fall, but flat over a
+  pool. A lake is drawn over its own squares alone, and its banks are in the
+  rivers' sheet, which has the lake's level at every corner the two share, or
+  there were cracks and teeth between them; it ends under land by more than the
+  swell lifts it. What is seen to touch a river, the spray and the rings, is put
+  by the height it is drawn at (`scene.waterAt`), since the game flies by a level
+  that is metres over it at a fall. `ground-map.ts` paints
+  that bed as it looks through the water, darker with depth to the deep's own
+  colour, or there was a bright line round everything seen against it.
+  `Light.mirror` tints the sky the renderer bakes to the one we draw, by the
+  `EXPOSURE` the water has and the sky has not, so the far sea meets the haze. It moves by the game's time. A speck of it is handed over
+  with the ground's (`firstWater`), or a first visit began on dry sea beds. The
+  helicopter's shadow falls through it to the bed, and it is the rings
+  (`src/ripples.ts`: eight for the rotor, four for the bucket, stepped with the
+  game) and the spray that say how high it is.
 - `src/quality.ts` is the ladder the picture steps down on a machine that
   cannot keep up, two seconds of slow frames to a rung, four at the most, and
-  never back up: first the smoothed edges, then a sharp screen's extra pixels
-  and what the lamps light, then the shadows. Never the particles, which a fire
+  never back up: first the smoothed edges, then a sharp screen's extra pixels,
+  what the lamps light and the water's finest ripples with the light on its bed,
+  then the shadows. Never the particles, which a fire
   and a flare are found by. The game does not know of it. `?rung=N` holds one.
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
   at a point, from where the helicopter is, how fast its rotor turns and how
@@ -532,6 +565,18 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   `downwash-wood.png`, the spray in `spray.png`; its frames told by the perf
   gate in the wood at `WOOD` (`smoke/game.ts`), over a wood bowed and over
   the west lake with the spray up.
+- **The water**, for anything drawn on it or under it: its look and its shore
+  in `clear-water.ts`, its rings in `ripples.ts`, its sheets and bed in
+  `scene.ts`, `river-sheet.ts` and `ground-map.ts`, its sky from `day.ts`; what floats on it stands
+  deeper than the swell drops, as the boat does; read by `debug.ts`
+  (`state().water`); ruled by `test/clear-water.test.ts`,
+  `test/river-sheet.test.ts` (no dry notch, no edge to be seen, nothing hung in
+  the air), `test/far-foam.test.ts` and `test/ripples.test.ts`; its shaders held to be in before the first frame, and
+  drawn on every rung, in `smoke/light.spec.ts`; stirred over a lake and a river
+  in `smoke/fire.spec.ts`; its frame out over the sea held to the budget by the
+  perf gate; pictured (`water-beach.png`, `water-river.png`,
+  `water-sunset.png`, `water-dusk.png`, `water-far.png`, `water-rings.png`,
+  `water-fall.png`, `water-outlet.png`, `water-bend.png`).
 - **The light**, for anything that changes with the hour, or must be seen by
   night: worked out by `day.ts` from the game's time and never read by the
   game; the lamps put where they stand by `lampsOn` and lit by `Lamps`; what

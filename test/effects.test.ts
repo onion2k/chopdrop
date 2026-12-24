@@ -28,7 +28,7 @@ import {
   type FireView,
 } from '../src/effects';
 import { PATCH } from '../src/fire';
-import { DROP, NO_WATER, openWaterOf } from '../src/water';
+import { DROP, NO_WATER, watersOf } from '../src/water';
 import { HELICOPTER } from '../src/helicopter';
 import { windAt } from '../src/wind';
 
@@ -423,7 +423,7 @@ describe('the rotor’s spray', () => {
     expect(wash(over(60))).toBe(0);
   });
 
-  it('is none over a river or over land, which have no open water, whatever the height', () => {
+  it('is none over land, where there is no water, whatever the height', () => {
     expect(wash({ x: 10, y: -20, z: 31, level: NO_WATER })).toBe(0);
     expect(wash({ x: 10, y: -20, z: 0, level: NO_WATER })).toBe(0);
   });
@@ -511,10 +511,9 @@ describe('the rotor’s spray', () => {
 describe('the budget', () => {
   /**
    * The worst the island can ask of the pool at once, as the model allows it: the going fire with every patch burning, the
-   * other two at their start (only the going fire spreads past `lit`, which `checkFires` holds), all three people waiting
-   * and either a drop pouring or the rotor's spray at full: the two cannot happen together, since a drop falls only
-   * over a fire, which burns on land, and the spray is only over open water, so the larger of the two is taken. The pool is
-   * a ring, so what must fit is everything emitted over the longest life of any stream, not what is alive at once: a
+   * other two at their start (only the going fire spreads past `lit`, which `checkFires` holds), all three people waiting,
+   * a drop pouring and the rotor's spray at full: the two can be at once, since a river runs by the north wood's fire, within
+   * a drop's reach of a patch of it. The pool is a ring, so what must fit is everything emitted over the longest life of any stream, not what is alive at once: a
    * particle is lost when the ring comes round to its slot again.
    */
   const patches = FIRES[0].patches.length;
@@ -537,10 +536,8 @@ describe('the budget', () => {
   const flares = 3 * FLARE.rate;
   const pour = (SPRAY.rate + MIST.rate) * DROP.pour;
   const sprayRate = ROTOR_SPRAY.ring.n * ROTOR_SPRAY.ring.rate + ROTOR_SPRAY.mist.n * ROTOR_SPRAY.mist.rate;
-  /** What the fires, the flares and the one thing that is not the other, over the longest life. */
-  const windowOf = (extra: 'a drop' | 'the spray') =>
-    (flames + smoke + flares + (extra === 'the spray' ? sprayRate : 0)) * longestLife + (extra === 'a drop' ? pour : 0);
-  const window = Math.max(windowOf('a drop'), windowOf('the spray'));
+  /** What the fires, the flares, the spray and a drop come to over the longest life. */
+  const window = (flames + smoke + flares + sprayRate) * longestLife + pour;
 
   it('has the pool and the renderer’s emitters said once', () => {
     expect(PARTICLES).toEqual({ capacity: 32768, emitters: 128 });
@@ -554,67 +551,62 @@ describe('the budget', () => {
     expect(window).toBeLessThanOrEqual(0.9 * PARTICLES.capacity);
     // a pour is within a life of each stream, so what it adds is all of it
     expect(DROP.pour).toBeLessThanOrEqual(Math.min(longest(SPRAY), longest(MIST)));
-    // the spray is the larger of the two, so what the pool is held to is the spray's
-    expect(window).toBe(windowOf('the spray'));
   });
 
-  it('has the drop and the spray apart: a fire burns on land, and the spray is only over open water', () => {
-    // a burning patch is dry land, by the fires' own pins; the water at a patch is none
-    const island = theIsland();
-    const water = openWaterOf(island);
-    for (const fire of FIRES)
-      for (const patch of fire.patches) expect(water.levelAt(patch.x, patch.y), `${fire.id}`).toBe(NO_WATER);
+  it('has a drop and the spray to allow for at once: a river runs within a drop’s reach of a patch', () => {
+    const water = watersOf(theIsland());
+    let both = 0;
+    for (const { patches: places } of FIRES)
+      for (const p of places)
+        for (let a = 0; a < 2 * Math.PI; a += Math.PI / 16)
+          if (water.levelAt(p.x + 0.9 * DROP.over * Math.cos(a), p.y + 0.9 * DROP.over * Math.sin(a)) !== NO_WATER)
+            both++;
+    expect(both).toBeGreaterThan(0);
   });
 
-  for (const extra of ['a drop', 'the spray'] as const) {
-    it(`holds when played with ${extra}, by the renderer’s own rule for the live run of its ring, and the emitters in a frame`, () => {
-      for (const dt of [1 / 60, 1 / 30, 1 / 20]) {
-        const effects = new Effects(FIRES, PEOPLE);
-        const fires = [view(FIRES[0], patches), view(FIRES[1], FIRES[1].lit), view(FIRES[2], FIRES[2].lit)];
-        // the camera over the going fire, which is within the smoke range of the others
-        const camera = middle(FIRES[0]);
-        // the helicopter at the water's face, the spray full, wherever the camera is
-        const air: Air = { x: 0, y: 0, z: 0, level: 0 };
-        // the renderer keeps every burst with the moment its last particle can have died, and the live run of the ring is
-        // all that was emitted since the oldest burst not yet dead: this is that rule
-        const bursts: { start: number; until: number }[] = [];
-        let emitted = 0;
-        let time = 0;
-        let most = 0;
-        let emitters = 0;
-        const frames = Math.round(40 / dt);
-        for (let f = 0; f < frames; f++) {
-          if (extra === 'a drop')
-            effects.pouring(
-              f >= Math.round(15 / dt) && f < Math.round((15 + DROP.pour) / dt),
-              FIRES[0].x,
-              FIRES[0].y,
-              80,
-              60,
-            );
-          const n = effects.step(dt, fires, Uint8Array.of(1, 1, 1), camera, extra === 'the spray' ? air : undefined);
-          emitters = Math.max(emitters, n);
-          for (let k = 0; k < n; k++) {
-            const r = effects.records[k];
-            bursts.push({ start: emitted, until: time + r.life * (1 + (r.lifeSpread ?? 0)) + slack });
-            emitted += r.count;
-          }
-          time += dt;
-          while (bursts.length && bursts[0].until < time) bursts.shift();
-          const run = bursts.length ? emitted - bursts[0].start : 0;
-          if (time > 8) most = Math.max(most, run);
+  it('holds when played with a drop and the spray together, by the renderer’s own rule for the live run of its ring, and the emitters in a frame', () => {
+    for (const dt of [1 / 60, 1 / 30, 1 / 20]) {
+      const effects = new Effects(FIRES, PEOPLE);
+      const fires = [view(FIRES[0], patches), view(FIRES[1], FIRES[1].lit), view(FIRES[2], FIRES[2].lit)];
+      // the camera over the going fire, which is within the smoke range of the others
+      const camera = middle(FIRES[0]);
+      // the helicopter at the water's face, the spray full, wherever the camera is
+      const air: Air = { x: 0, y: 0, z: 0, level: 0 };
+      // the renderer keeps every burst with the moment its last particle can have died, and the live run of the ring is
+      // all that was emitted since the oldest burst not yet dead: this is that rule
+      const bursts: { start: number; until: number }[] = [];
+      let emitted = 0;
+      let time = 0;
+      let most = 0;
+      let emitters = 0;
+      const frames = Math.round(40 / dt);
+      for (let f = 0; f < frames; f++) {
+        effects.pouring(
+          f >= Math.round(15 / dt) && f < Math.round((15 + DROP.pour) / dt),
+          FIRES[0].x,
+          FIRES[0].y,
+          80,
+          60,
+        );
+        const n = effects.step(dt, fires, Uint8Array.of(1, 1, 1), camera, air);
+        emitters = Math.max(emitters, n);
+        for (let k = 0; k < n; k++) {
+          const r = effects.records[k];
+          bursts.push({ start: emitted, until: time + r.life * (1 + (r.lifeSpread ?? 0)) + slack });
+          emitted += r.count;
         }
-        const label = `${extra} at ${dt}: live run ${most} of ${PARTICLES.capacity}, emitters ${emitters}`;
-        expect(most, label).toBeLessThanOrEqual(0.9 * PARTICLES.capacity);
-        // the run reaches most of what the model says, so the check is looking at the worst case and not at nothing
-        expect(most, label).toBeGreaterThan(0.6 * windowOf(extra));
-        // a frame's emitters, with the spray's twenty on top of whatever else, within the renderer's limit: those of the
-        // spray's run have them already, and those of a drop's, which has none, are given them
-        const sprays = extra === 'the spray' ? 0 : ROTOR_SPRAY.ring.n + ROTOR_SPRAY.mist.n;
-        expect(emitters + sprays, label).toBeLessThanOrEqual(PARTICLES.emitters);
+        time += dt;
+        while (bursts.length && bursts[0].until < time) bursts.shift();
+        const run = bursts.length ? emitted - bursts[0].start : 0;
+        if (time > 8) most = Math.max(most, run);
       }
-    });
-  }
+      const label = `at ${dt}: live run ${most} of ${PARTICLES.capacity}, emitters ${emitters}`;
+      expect(most, label).toBeLessThanOrEqual(0.9 * PARTICLES.capacity);
+      // the run reaches most of what the model says, so the check is looking at the worst case and not at nothing
+      expect(most, label).toBeGreaterThan(0.6 * window);
+      expect(emitters, label).toBeLessThanOrEqual(PARTICLES.emitters);
+    }
+  });
 });
 
 describe('making nothing', () => {

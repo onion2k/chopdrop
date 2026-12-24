@@ -42,9 +42,21 @@ export const DAY = {
   /**
    * The hour the sky's light on things is baked at is rounded to this while the sun is up, and to half of it while it is down, when
    * the sky changes the most: five seconds of the game, a degree and a bit of the sun, and two and a half. Each changes what
-   * falls on the ground by under two parts in a hundred, which is not seen to happen.
+   * falls on the ground by under two parts in a hundred, which is not seen to happen. The water shows more: it mirrors the baked
+   * sun, whose lane on the sea was seen to jump sideways at each. So for `low.hours` after it rises and before it sets, when it lays one, it is
+   * rounded to `low.bake`, a second, and moves no more than the waves do; and to `last.bake`, a quarter of one, from `last.hours` before it sets
+   * until `low.after`, while the lane goes, and so as it comes.
    */
   bake: 0.1,
+  low: { hours: 2, after: 0.2, bake: 0.02 },
+  last: { hours: 0.7, bake: 0.005 },
+  /**
+   * How big the sun is in the baked sky, in radians: a good deal wider than it is, and as much dimmer, since at its own size it is
+   * smaller than a texel and came and went between them. Once it has `set` it is so wide that nothing is left of it, or it laid its
+   * lane on the sea from under the horizon for a minute after. It goes from one to the other between two heights, as sines: from `going` over the
+   * horizon to `gone` under it, and evenly in how bright it is and not how wide, or most of the lane went at two bakes.
+   */
+  sun: { size: 0.06, set: 0.3, going: 0.1, gone: 0.05 },
 } as const;
 
 /**
@@ -72,6 +84,8 @@ export interface Light {
   skyHeight: number;
   haze: { density: number; height: number; colour: Rgb };
   bloom: number;
+  /** How big the sun is in the baked sky: see `DAY.sun`. */
+  sunSize: number;
   /** Toward the sun as the baked sky has it: the sun's own way by day, and lifted by night, when a low one would leave the sky red. */
   skySun: Rgb;
   /** How dark it is, from nothing by day to one at night: what brings the lamps on. */
@@ -80,6 +94,8 @@ export interface Light {
   stars: number;
   /** What the air's smoke and spray are lit by, a share of what they are at noon in each colour. */
   air: Rgb;
+  /** What the sky baked for the water to mirror is to be tinted by, for the water to have the sky that is drawn over it, by the `EXPOSURE` it is lit with. */
+  mirror: Rgb;
 }
 
 /** What the light is made of at an hour named. The colour is the sun's, and not read while it is down, when the light is the moon's. */
@@ -244,7 +260,10 @@ export function hourAt(t: number): number {
 
 /** The hour the sky's light is baked at for `hour`, the nearest of so many round the day: the same however the hour was come to. */
 export function skyHour(hour: number): number {
-  const steps = Math.round(24 / DAY.bake) * (hour > DAY.rise && hour < DAY.set ? 1 : 2);
+  const up = Math.min(hour - DAY.rise, DAY.set - hour);
+  const { bake, low, last } = DAY;
+  const step = up <= -low.after ? bake / 2 : up < last.hours ? last.bake : up < low.hours ? low.bake : bake;
+  const steps = Math.round(24 / step);
   return ((Math.round((hour / 24) * steps) % steps) * 24) / steps;
 }
 
@@ -262,10 +281,12 @@ export function makeLight(): Light {
     skyHeight: 0,
     haze: { density: 0, height: 0, colour: [0, 0, 0] },
     bloom: 0,
+    sunSize: DAY.sun.size,
     skySun: [0, 0, 1],
     dark: 0,
     stars: 0,
     air: [1, 1, 1],
+    mirror: [1, 1, 1],
   };
 }
 
@@ -279,6 +300,40 @@ function toward(out: Rgb, turn: number, lean: number, lowest: number): void {
   out[1] = y / l;
   out[2] = z / l;
 }
+
+/** How much the light on things is turned up as it is drawn: the renderer's `exposure`, which it lights the water's mirror by and not the sky itself. */
+export const EXPOSURE = 1.2;
+
+/** How far up the sky, as a sine, the water's mirror is matched to it: most of what is seen of the sky in water is seen at a graze, from low in it. */
+export const MIRROR = { up: 0.12 };
+
+/**
+ * The sky the renderer bakes, `up` of the way up it, with the sun at `sun`: what its water mirrors. It is a blue one that reddens as its
+ * sun goes down, and knows nothing of our hours. Said here as the renderer's shader has it but for the sun itself and the glow round it, which
+ * the water is meant to have while the sun is up; written into `out`.
+ */
+export function bakedSky(up: number, sun: Readonly<Rgb>, out: Rgb = [0, 0, 0]): Rgb {
+  const warm = 1 - smooth(0.1, 0.6, Math.max(0.05, sun[2]));
+  const high = up ** 0.55;
+  for (let k = 0; k < 3; k++) {
+    const horizon = BAKED.horizon[0][k] * (1 - warm) + BAKED.horizon[1][k] * warm;
+    const zenith = BAKED.zenith[0][k] * (1 - 0.6 * warm) + BAKED.zenith[1][k] * 0.6 * warm;
+    out[k] = horizon * (1 - high) + zenith * high;
+  }
+  return out;
+}
+/** Its colours at the level and overhead, under a high sun and under a low one. */
+const BAKED = {
+  horizon: [
+    [0.78, 0.8, 0.82],
+    [0.95, 0.72, 0.5],
+  ],
+  zenith: [
+    [0.28, 0.46, 0.85],
+    [0.4, 0.42, 0.62],
+  ],
+};
+const mirrored: Rgb = [0, 0, 0];
 
 /** How much light is in the air: what the sky gives and what the light gives, in one colour. */
 const inAir = (ambient: number, light: number) => 0.25 * ambient + 0.08 * light;
@@ -316,6 +371,9 @@ export function lightAt(hour: number, out: Light): Light {
   const deep = smooth(0, Math.sin(DAY.lean), -sunUp);
   toward(out.skySun, turn, DAY.lean, 0.05 + 0.7 * deep);
 
+  const { size, going, gone } = DAY.sun;
+  const least = (size / DAY.sun.set) ** 2;
+  out.sunSize = size / Math.sqrt(least + (1 - least) * smooth(-gone, going, sunUp));
   out.hour = hour;
   out.ambient = v(3);
   for (let k = 0; k < 3; k++) {
@@ -329,6 +387,10 @@ export function lightAt(hour: number, out: Light): Light {
   out.haze.height = v(11);
   out.bloom = v(12);
   out.skyHeight = v(13);
+  bakedSky(MIRROR.up, out.skySun, mirrored);
+  const own = smooth(0, out.skyHeight, MIRROR.up);
+  for (let k = 0; k < 3; k++)
+    out.mirror[k] = (out.horizon[k] * (1 - own) + out.zenith[k] * own) / (mirrored[k] * EXPOSURE);
   out.dark = 1 - smooth(-0.4, 0.1, sunUp);
   out.stars = smooth(0.08, 0.4, -sunUp);
   return out;

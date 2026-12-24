@@ -714,7 +714,6 @@ export const ISLAND: IslandRecipe = {
     forest: 0.5,
     dirt: 6,
   },
-  sea: { shallow: 6 },
   // About 7,500 trees by habitat. The order of `habitats` is the order of `TREE_KINDS`.
   trees: {
     spacing: 5.5,

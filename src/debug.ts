@@ -149,7 +149,7 @@ export interface GameState {
   /**
    * The particles: how many slots of the renderer's pool may hold a live one, how many bursts the renderer has refused
    * since the page began (none, if the budget holds), and how many particles of each kind the page emitted at the last
-   * frame it drew: flames, smoke, the rescue's flares, the drop's spray and mist, and the rotor's spray over open water;
+   * frame it drew: flames, smoke, the rescue's flares, the drop's spray and mist, and the rotor's spray over water;
    * and how many sprites the column of smoke drew at it.
    */
   particles: {
@@ -162,6 +162,8 @@ export interface GameState {
     spray: number;
     wash: number;
   };
+  /** The water as it is drawn: how many rings are spreading on it, and whether it has its finest ripples and the light on its bed, which a slow machine goes without. */
+  water: { rings: number; ripples: boolean };
   /** How many patches of every fire the scene draws glowing, and how many burnt: what the pictures show of the fires' ground. */
   ground: { burning: number; burnt: number };
   /** How many trees the scene draws burnt, black and with no crown, and how many the pool for them holds: every tree on a fire's patches. */
@@ -397,6 +399,8 @@ export interface DebugHost {
   smoke(): number;
   /** The particles as the page counts them: see `GameState.particles`. */
   particles(): GameState['particles'];
+  /** The water as it is drawn: see `GameState.water`. */
+  water(): GameState['water'];
   /** The fires' ground as the scene last drew it. */
   ground(): GameState['ground'];
   burnt(): GameState['burnt'];
@@ -506,6 +510,7 @@ export function createApi(host: DebugHost): GameApi {
         pour: game.pour,
         fires: game.fires.map((f) => ({ id: f.id, burning: f.burning, patches: [...f.states] })),
         particles: host.particles(),
+        water: host.water(),
         ground: host.ground(),
         burnt: host.burnt(),
         bucket: { out: game.bucket.out, ...host.bucket() },

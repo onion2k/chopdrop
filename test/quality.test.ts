@@ -14,21 +14,25 @@ function feed(g: Governor, gap: number, n: number, work = gap) {
 }
 
 describe('the quality ladder', () => {
-  it('has rungs that only ever take things away: the smooth edges, then pixels and the lamps, then the shadows', () => {
+  it('has rungs that only ever take things away: the smooth edges, then pixels, the lamps and the fine ripples, then the shadows', () => {
     const smooth = { none: 0, fxaa: 1, msaa: 2 };
     /** How much of each thing a rung has. */
-    const has = RUNGS.map(({ economy: e, pixels }) => [
+    const has = RUNGS.map(({ economy: e, pixels, ripples }) => [
       smooth[e.antialias ?? 'msaa'],
       pixels,
       e.points ? 1 : 0,
       e.shadows ? 1 : 0,
+      ripples ? 1 : 0,
     ]);
-    expect(has[0]).toEqual([2, 1.5, 1, 1]);
+    expect(has[0]).toEqual([2, 1.5, 1, 1, 1]);
+    // the fine ripples go on the rung the lamps' light does
+    expect(RUNGS.map((r) => r.ripples)).toEqual([true, true, false, false]);
+    expect(RUNGS.map((r) => r.economy.points)).toEqual([true, true, false, false]);
     for (let r = 1; r < has.length; r++) {
       has[r].forEach((much, k) => expect(much, `rung ${r}`).toBeLessThanOrEqual(has[r - 1][k]));
       expect(has[r], `rung ${r} takes something`).not.toEqual(has[r - 1]);
     }
-    expect(has[has.length - 1]).toEqual([0, 0.75, 0, 0]);
+    expect(has[has.length - 1]).toEqual([0, 0.75, 0, 0, 0]);
   });
 
   it('is all the renderer can draw on the first rung', () => {

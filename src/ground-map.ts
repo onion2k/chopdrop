@@ -20,6 +20,7 @@
 import { boxBlur } from './heightfield';
 import { SURFACE, TREE_STRIDE, type Island } from './island';
 import { fbm, hash01 } from './noise';
+import type { Waters } from './water';
 
 type Rgb = [number, number, number];
 
@@ -41,6 +42,22 @@ export const GROUND: Readonly<Record<number, Rgb>> = {
   [SURFACE.rock]: seen(0x7d766d),
   [SURFACE.snow]: seen(0xd2d8de),
   [SURFACE.dirt]: seen(0x7f6a50),
+};
+
+/**
+ * The bed of the water, painted as it looks from over it and not as it is: its own sand or silt, `pale` of the way to as bright as
+ * it is dry, where the water is thin, and darker with every metre, by `falls` of them for the sea's to lose two thirds and half as many
+ * for fresh water's, until it is the colour the water over it comes to. The renderer smooths the edges of things before it draws
+ * the water, by mixing in what is behind them, so a bright bed is a bright line round everything seen against the deep. The sea's is
+ * drawn down to `depth`, and under that a flat floor in its colour.
+ */
+export const BED = {
+  sea: seen(0x1f6076),
+  fresh: seen(0x28625c),
+  silt: seen(0x9a8a62),
+  pale: 0.85,
+  falls: 7,
+  depth: 13,
 };
 
 /** The pictures: how many texels a side, and how many of those lie past the quarter's own edge on every side. */
@@ -105,7 +122,7 @@ const inTile = (x: number, y: number, cell: number) =>
   ((Math.floor(y / cell) & TILE_MASK) << 8) | (Math.floor(x / cell) & TILE_MASK);
 
 /** Every square's own colour, three grids of them, softened over the squares beside it. */
-function squareColours(island: Island): [Float32Array, Float32Array, Float32Array] {
+function squareColours(island: Island, waters: Pick<Waters, 'surfaceAt'>): [Float32Array, Float32Array, Float32Array] {
   const { terrain, surface, seaLevel } = island;
   const { cols, cell, originX, originY, heights } = terrain;
   const n = cols - 1;
@@ -141,6 +158,14 @@ function squareColours(island: Island): [Float32Array, Float32Array, Float32Arra
       }
       const soaked = 1 - smooth(wet.to, wet.from, z);
       for (let m = 0; m < 3; m++) out[m][q] = c[m] * (1 - wet.takes[m] * soaked);
+      const level = waters.surfaceAt(x, y);
+      const under = level - seaLevel - z;
+      if (under > 0) {
+        const fresh = level > seaLevel;
+        const [own, deep] = fresh ? [BED.silt, BED.fresh] : [c, BED.sea];
+        const left = Math.exp(-under / (fresh ? BED.falls / 2 : BED.falls));
+        for (let m = 0; m < 3; m++) out[m][q] = own[m] * BED.pale * left + deep[m] * (1 - left);
+      }
     }
   const room = new Float32Array(n * n);
   for (const channel of out) boxBlur(channel, room, n, n, 1, 1);
@@ -167,12 +192,12 @@ function treeShade(island: Island, across: number): { grid: Float32Array; side: 
   return { grid, side };
 }
 
-/** The ground of `island`, painted. It takes about as long as building the land did, and is done once, at boot. */
-export function groundMap(island: Island): GroundMap {
+/** The ground of `island` under `waters`, painted. It takes about as long as building the land did, and is done once, at boot. */
+export function groundMap(island: Island, waters: Pick<Waters, 'surfaceAt'>): GroundMap {
   const { terrain, bounds } = island;
   const { cell, originX, originY } = terrain;
   const squares = terrain.cols - 1;
-  const [red, green, blue] = squareColours(island);
+  const [red, green, blue] = squareColours(island, waters);
   const across = bounds.maxX - bounds.minX;
   const { side, border } = GROUND_MAP;
   const half = across / 2;

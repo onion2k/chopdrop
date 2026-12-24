@@ -21,7 +21,7 @@ import { Flood, Heightfield, boxBlur, chamfer, fillGently, flowAccumulation } fr
 import { fbm, hash01, noise2, ridged } from './noise';
 import type { Random } from './random';
 
-/** What a triangle of the land is made of. `none` is not drawn: it is deep under the sea. */
+/** What a triangle of the land is made of. `none` is the bed of the sea past where it matters, seen through the water while it is not too deep. */
 export const SURFACE = {
   none: 0,
   sand: 1,
@@ -35,8 +35,8 @@ export const SURFACE = {
 } as const;
 export type Surface = (typeof SURFACE)[keyof typeof SURFACE];
 
-/** What a square of the grid is under: dry land, or the open sea, shallow near the shore and deep beyond. */
-export const SEA = { dry: 0, shallow: 1, deep: 2 } as const;
+/** What a square of the grid is under: nothing, for dry land, or the open sea. */
+export const SEA = { dry: 0, open: 1 } as const;
 
 /** A lake: its level, its middle, and the grid squares its water covers (index j * (cols - 1) + i). */
 export interface Lake {
@@ -78,7 +78,7 @@ export interface Island {
   seaLevel: number;
   /** Two a square, one per triangle in the order the heightfield draws them, at 2 * square and 2 * square + 1: a SURFACE. */
   surface: Uint8Array;
-  /** One a square: SEA.dry, or open sea shallow or deep. */
+  /** One a square: a SEA, whether it is dry or under the open sea. */
   sea: Uint8Array;
   lakes: Lake[];
   rivers: River[];
@@ -325,7 +325,7 @@ export interface IslandRecipe {
     };
   };
   surface: {
-    /** A triangle with every corner more than this under the sea is not drawn. */
+    /** A triangle with every corner more than this under the sea is of nothing in particular. */
     none: number;
     /** Thresholds are shifted by noise of this size, by this much of height, of slope, and of a mask. */
     wavelength: number;
@@ -354,10 +354,6 @@ export interface IslandRecipe {
     forest: number;
     /** Dirt this far beyond a pad's rim. */
     dirt: number;
-  };
-  sea: {
-    /** Open sea is shallow until its deepest corner is this far down. */
-    shallow: number;
   };
   trees: {
     /**
@@ -1534,7 +1530,7 @@ function paint(
     for (let i = 0; i < n; i++) {
       const k = j * cols + i;
       const sq = j * n + i;
-      // Deep under the sea there is nothing to tell: neither triangle is drawn.
+      // Deep under the sea there is nothing to tell: what is seen of it there is the water's colour.
       if (H[k] < floorLevel && H[k + 1] < floorLevel && H[k + cols] < floorLevel && H[k + cols + 1] < floorLevel) {
         surface[2 * sq] = SURFACE.none;
         surface[2 * sq + 1] = SURFACE.none;
@@ -1912,7 +1908,7 @@ export function buildIsland(recipe: IslandRecipe, random: Random, onStage?: (sta
     for (let i = 0; i < n; i++) {
       const k = j * cols + i;
       const low = Math.min(H[k], H[k + 1], H[k + cols], H[k + cols + 1]);
-      sea[j * n + i] = low >= r.seaLevel ? SEA.dry : low > r.seaLevel - r.sea.shallow ? SEA.shallow : SEA.deep;
+      sea[j * n + i] = low >= r.seaLevel ? SEA.dry : SEA.open;
     }
   }
   stage('sea');
