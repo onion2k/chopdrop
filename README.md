@@ -160,6 +160,7 @@ is fixed, and no baseline is moved to make it green.
     src/finds.ts       the hidden packages found, and the radar that hears the nearest
     src/water.ts       where the water is, which nothing lands on, and the bucket's fill and drop
     src/clear-water.ts how the water looks, and how far each place on it is from a shore, for the surf
+    src/runs.ts        the river nearest each corner of the land's grid, which it is drawn by
     src/river-sheet.ts the rivers as they are drawn, one sheet over the land's own grid, down with the ground where they fall
     src/far-foam.ts    the renderer's surf put right far off, where it flickered
     src/ripples.ts     the rings on the water, from under the rotor and from the bucket

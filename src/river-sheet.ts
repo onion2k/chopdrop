@@ -12,6 +12,7 @@
  * level at every corner the two share, so that there is no crack between them and no teeth along the shore.
  */
 import { SEA, type Island } from './island';
+import { nearestRuns } from './runs';
 
 /**
  * A river is as deep as `deep` of its half-width and `slack` more, or `pool` more where a bank beyond comes up to it; with no bank it thins out
@@ -78,37 +79,12 @@ export function riverSheet(
   const { cols, rows, cell, originX, originY, heights } = terrain;
   const n = cols - 1;
   const count = cols * rows;
-  /** For each corner the place on a run that is nearest: how far off, where, how high its water is and half its width. */
-  const off = new Float32Array(count).fill(Infinity);
-  const [nearX, nearY] = [new Float32Array(count), new Float32Array(count)];
-  const [level, half] = [new Float32Array(count), new Float32Array(count)];
+  const { off, nearX, nearY, level, half, fall } = nearestRuns(rivers, terrain, {
+    widths: RIVER_BED.reach,
+    squares: 2,
+  });
   /** Whether it is a pool there. */
-  const still = new Uint8Array(count);
-  for (const { points: p } of rivers)
-    for (let k = 4; k < p.length; k += 4) {
-      const [x0, y0, z0, w0] = [p[k - 4], p[k - 3], p[k - 2], p[k - 1]];
-      const [dx, dy, dz, dw] = [p[k] - x0, p[k + 1] - y0, p[k + 2] - z0, p[k + 3] - w0];
-      const long = dx * dx + dy * dy;
-      const reach = RIVER_BED.reach * Math.max(w0, w0 + dw) + 2 * cell;
-      const i0 = Math.max(0, Math.ceil((Math.min(x0, x0 + dx) - reach - originX) / cell));
-      const i1 = Math.min(cols - 1, Math.floor((Math.max(x0, x0 + dx) + reach - originX) / cell));
-      const j0 = Math.max(0, Math.ceil((Math.min(y0, y0 + dy) - reach - originY) / cell));
-      const j1 = Math.min(rows - 1, Math.floor((Math.max(y0, y0 + dy) + reach - originY) / cell));
-      for (let j = j0; j <= j1; j++)
-        for (let i = i0; i <= i1; i++) {
-          const [x, y] = [originX + i * cell - x0, originY + j * cell - y0];
-          const t = long > 0 ? Math.min(1, Math.max(0, (x * dx + y * dy) / long)) : 0;
-          const d = Math.hypot(x - dx * t, y - dy * t);
-          const v = j * cols + i;
-          if (d > reach || d >= off[v]) continue;
-          off[v] = d;
-          nearX[v] = x0 + dx * t;
-          nearY[v] = y0 + dy * t;
-          level[v] = z0 + dz * t;
-          half[v] = w0 + dw * t;
-          still[v] = +(Math.abs(dz) <= RIVER_BED.still * Math.sqrt(long));
-        }
-    }
+  const still = (v: number): boolean => off[v] < Infinity && fall[v] <= RIVER_BED.still;
 
   /** Whether the ground comes up to the water of corner `v` somewhere from `a` to `b` off the run, on the way out through it. */
   const bank = (v: number, a: number, b: number): boolean => {
@@ -123,7 +99,7 @@ export function riverSheet(
     if (off[v] === Infinity) continue;
     z[v] = level[v];
     // what is well under land is left where it is, and a pool is flat
-    if (heights[v] >= level[v] + lift || (still[v] && off[v] <= half[v])) continue;
+    if (heights[v] >= level[v] + lift || (still(v) && off[v] <= half[v])) continue;
     const { deep, slack, pool, from, to, reach } = RIVER_BED;
     const most = reach * half[v];
     let room = deep * half[v] + pool;
@@ -158,7 +134,7 @@ export function riverSheet(
   // 1 for the corners that lie at the level of a still water, a pool of a river or a lake, and 2 for those so far inside the hill that what falls away to them
   // is no water
   const held = new Uint8Array(count);
-  for (let v = 0; v < count; v++) if (still[v] && z[v] === level[v]) held[v] = 1;
+  for (let v = 0; v < count; v++) if (still(v) && z[v] === level[v]) held[v] = 1;
   for (const lake of lakes)
     for (const sq of lake.squares)
       for (const v of cornersOf(sq)) {
