@@ -1,8 +1,8 @@
 /**
  * The runs of the rivers as the corners of the land's grid have them: for each corner near one, the place on it that is
  * nearest. A run is a line of points with a width, and doubles back on itself, so no walk along it says what the water is
- * at a place beside it; this does. The river is drawn from it (`river-sheet.ts`), and it is apart from that so that
- * whatever else has to know how high a river is can go by the same.
+ * at a place beside it; this does. The river is drawn from it (`river-sheet.ts`) and flown over by it (`water.ts`), and
+ * worked out apart the two would come not to agree, and a helicopter would hover over water that is not there.
  */
 import type { Island } from './island';
 

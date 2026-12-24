@@ -155,7 +155,8 @@ says why. Look at every picture.
   level ended on starts nothing until the helicopter lifts off.
   `src/water.ts` is the water: `watersOf` says where any water is, a lake,
   the sea or a river, which the helicopter hangs `HOVER_OVER_WATER` over
-  and never lands on; `openWaterOf` the lakes and the sea alone, which a
+  and never lands on, by a level (`flownAt`) that goes down a river evenly, as it is drawn, both of them from
+  `src/runs.ts`; `openWaterOf` the lakes and the sea alone, which a
   bucket fills in. The tank is the helicopter's and no level's: with the
   bucket out (`game.setBucket`), its bottom under open water for
   `SCOOP.time` fills it. Full, over the flames (`DROP.over` of a burning
@@ -192,7 +193,8 @@ says why. Look at every picture.
   about `landSpeed`, and sliding, it is rubbed to a stop. Its tilt is taken off it
   near the ground (`tiltShare`), or its skids would go in, and there it is slowed
   outright by what that tilt would have done, and gathers way slowly. A slide
-  leaves the nose alone. `thrust`, 0 to 1, is
+  leaves the nose alone. Flown on at land that rises into its way, with the lift not held down, it looks ahead, climbs
+  over it, and eases off for one too steep to climb at that speed (`over`); nothing else moves it from a height held. `thrust`, 0 to 1, is
   how hard the rotor is pulling, which lift-off waits on and the wash is
   multiplied by; `touched`, true for the step its skids meet the ground, with how
   fast down and across, is told as the game's `touched` event. Both are there
@@ -378,8 +380,8 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   `chase.ts`, above the ground and the treetops and never losing it; flown
   by `input.ts`; read and set by `debug.ts`; ruled by `invariants.ts`,
   and by its `FlightWatch`, stepped beside it, which holds the slip under 10° above
-  14 m/s and clear of anything solid, and that it does not climb on the ground
-  unasked; the camera by `checkCamera`; played by the fuzzer's actions, the camera stepped beside
+  14 m/s and clear of anything solid, that it does not climb on the ground
+  unasked, and that a hill it had the time to climb does not set it down (`RISE`); the camera by `checkCamera`; played by the fuzzer's actions, the camera stepped beside
   it;
   flown by key, by touch and by a stand-in gamepad in
   `smoke/game.spec.ts`, and pictured in
@@ -505,7 +507,7 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   are drawn; `scene.ts` draws it as a group for each surface and each kind
   of water, the pads and the trees; `debug.ts` reads it through `content()`
   and `groundAt`; the invariants hold the helicopter to its ground; the
-  fuzzer flies it, off the pads and onto them, and low at rising land.
+  fuzzer flies it, off the pads and onto them, and low at rising land, over it and, let down, onto it.
 - **The trees**, for scenery there are thousands of: placed by habitat in
   `island.ts`, their heights and widths `TREE_SHAPE` in `arena.ts`, which the
   camera and the autopilot keep clear of (`canopy.ts`) and

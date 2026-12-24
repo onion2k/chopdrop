@@ -410,7 +410,7 @@ async function main() {
   details.bake(opened.ground!, ground.kinds, opened.noise);
   const under = underfoot(ground, {
     heightAt: (x, y) => game.island.terrain.heightAt(x, y),
-    levelAt: (x, y) => scene.waterAt(x, y, game.waters.levelAt(x, y)),
+    levelAt: (x, y) => scene.waterAt(x, y, game.waters.besideAt(x, y)),
     seaLevel: game.island.seaLevel,
     crownAt: crownsOver(game.canopy),
     light,
@@ -452,7 +452,7 @@ async function main() {
   const craftTold = new Float32Array(TOLD);
   const beneath = new HeliGround(ground, game.island.bounds, game.island.pads, game.solids.blocks, {
     heightAt: (x, y) => land.heightAt(x, y),
-    surfaceAt: (x, y) => game.waters.surfaceAt(x, y),
+    surfaceAt: (x, y) => game.waters.flownAt(x, y),
   });
   /** Where the pool of the helicopter's beam lies, and what the ground is there, written each frame in place. */
   const poolAt = { x: 0, y: 0, z: 0 };
@@ -620,7 +620,7 @@ async function main() {
     const { helicopter: h, bucket } = game;
     stirred.x = h.x;
     stirred.y = h.y;
-    stirred.above = h.z + HELICOPTER.size.mastTop - scene.waterAt(h.x, h.y, game.waters.surfaceAt(h.x, h.y));
+    stirred.above = h.z + HELICOPTER.size.mastTop - scene.waterAt(h.x, h.y, game.waters.flownAt(h.x, h.y));
     stirred.thrust = h.thrust;
     stirred.dipped = bucket.out && bucket.hung && bucketInWater(bucket.bottom, game.water.surfaceAt(h.x, h.y));
     ripples.step(game.t, stirred);
@@ -659,7 +659,7 @@ async function main() {
     air.x = h.x;
     air.y = h.y;
     air.z = h.z;
-    air.level = scene.waterAt(h.x, h.y, game.waters.levelAt(h.x, h.y));
+    air.level = scene.waterAt(h.x, h.y, game.waters.besideAt(h.x, h.y));
     air.vx = h.vx;
     air.vy = h.vy;
     air.strength = washStrength(h);

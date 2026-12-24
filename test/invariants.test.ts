@@ -8,6 +8,7 @@ import { BOARD, DELIVERY, RING, WINCH, type Level, type Ring } from '../src/miss
 import {
   SLIP,
   FlightWatch,
+  RISE,
   checkCamera,
   checkCollection,
   checkFinds,
@@ -100,6 +101,86 @@ describe('the slip', () => {
     h.vz = 0;
     watch.step(DT, rest);
     expect(watch.problems()).toEqual([]);
+  });
+
+  it('is told of a helicopter set down by a hill that it had all it needed to climb over', () => {
+    const { game } = newGame();
+    const h = game.helicopter;
+    /** Flown on at a height for `seconds`, `before` done to it a second from the end, and then on the ground, the land there `up` from that height. */
+    const setDown = (seconds: number, controls: Controls = FLAT_OUT, up = 5, speed = 20, before?: () => Controls) => {
+      const watch = new FlightWatch(game);
+      h.place(0, 0, 150, 0);
+      h.vx = speed;
+      const steps = Math.round(seconds / DT);
+      for (let f = 0; f < steps; f++) {
+        watch.step(DT, before && f === steps - 60 ? before() : FLAT_OUT);
+        game.solids.touched = false;
+        [h.x, h.y, h.z] = [0, 0, 150];
+      }
+      h.floor = h.z = 150 + up;
+      watch.step(DT, controls);
+      const problems = watch.problems();
+      watch.step(DT, controls);
+      expect(watch.problems(), 'and once').toEqual([]);
+      return problems;
+    };
+    expect(setDown(RISE.after + 0.5).join()).toMatch(/set down by a hill: .* 20\.0/);
+    expect(setDown(RISE.after - 0.5), 'not for long enough').toEqual([]);
+    expect(setDown(RISE.after + 0.5, { ...FLAT_OUT, lift: -0.1 }), 'coming down').toEqual([]);
+    expect(setDown(RISE.after + 0.5, { ...FLAT_OUT, turn: 0.5 }), 'turning into it').toEqual([]);
+    expect(setDown(RISE.after + 0.5, FLAT_OUT, RISE.most * RISE.after - 0.1), 'as steep as it may be').toHaveLength(1);
+    expect(setDown(RISE.after + 0.5, FLAT_OUT, RISE.most * RISE.after + 0.1), 'a cliff').toEqual([]);
+    expect(setDown(RISE.after + 5, FLAT_OUT, RISE.most * RISE.after + 0.1), 'a cliff, however long before it').toEqual(
+      [],
+    );
+    expect(setDown(RISE.after + 0.5, FLAT_OUT, 5, 3), 'crept onto it').toEqual([]);
+    // and nothing is told of it for a while after anything that would explain it
+    const asked = (controls: Partial<Controls>) => () => ({ ...FLAT_OUT, ...controls });
+    for (const [what, before] of Object.entries({
+      turned: asked({ turn: 0.5 }),
+      slid: asked({ strafe: 1 }),
+      'let down': asked({ lift: -0.1 }),
+      knocked: () => {
+        game.solids.touched = true;
+        return FLAT_OUT;
+      },
+      'at the edge': () => {
+        h.x = h.bounds.maxX;
+        return FLAT_OUT;
+      },
+      'by a structure': () => {
+        const [block] = game.solids.blocks;
+        [h.x, h.y, h.z] = [block.x, block.y, block.z + block.height + 5];
+        return FLAT_OUT;
+      },
+      'by a ring': () => {
+        const [ring] = game.solids.rings;
+        [h.x, h.y, h.z] = [ring.x, ring.y, ring.z + 12];
+        return FLAT_OUT;
+      },
+    })) {
+      expect(setDown(RISE.after + 0.5, FLAT_OUT, 5, 20, before), `${what} a second before`).toEqual([]);
+      expect(
+        setDown(RISE.after + 1.5, FLAT_OUT, 5, 20, before),
+        `${what} a second before, and long after it began`,
+      ).toEqual([]);
+    }
+  });
+
+  it('judges a hill by how high it has been since the last thing that would explain it, and not before', () => {
+    const { game } = newGame();
+    const h = game.helicopter;
+    const watch = new FlightWatch(game);
+    h.place(0, 0, 200, 0);
+    h.vx = 20;
+    for (let f = 0; f < 1 / DT; f++) watch.step(DT, FLAT_OUT);
+    watch.step(DT, { ...FLAT_OUT, turn: 1 });
+    h.place(0, 0, 150, 0);
+    h.vx = 20;
+    for (let f = 0; f < (RISE.after + 0.2) / DT; f++) watch.step(DT, FLAT_OUT);
+    h.floor = h.z = 150 + RISE.most * RISE.after + 5;
+    watch.step(DT, FLAT_OUT);
+    expect(watch.problems(), 'a cliff from where it is, and none from where it was').toEqual([]);
   });
 
   it('is not had by the helicopter as it flies, thrown about at speed', () => {

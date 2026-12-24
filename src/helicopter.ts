@@ -11,15 +11,17 @@
  *
  * What it does not have is as much a choice: with nothing held it hangs
  * exactly where it is, nothing gusts, and neither its speed nor its bank
- * costs it height, so that a player on keys can hold one.
+ * costs it height, so that a player on keys can hold one. The one thing that moves it unasked is land that
+ * rises into its way: flown on at it, it goes over.
  *
  * Its height is absolute, above the sea, and it is held between the ground
  * under it and the ceiling. The ground is handed in, a bounds and a height
  * at every point, so nothing here knows what the island is. Over water, a lake, the sea or a river, which the
  * ground is also told of, it is never landed: its floor is the water's surface and `HOVER_OVER_WATER` more, so
  * coming down onto water it holds a low hover, and its rotor never idles there. The land it
- * flies over can rise: a helicopter low over a hill is set down on the
- * slope that meets it, has no thrust there, and has to lift to get over.
+ * flies over can rise. Flown low at a hill it looks ahead, climbs over it, and eases off for one it cannot climb at the
+ * speed it has. With the lift held down it does not, however little: it is set down on the slope that meets it, has no
+ * thrust there, and has to lift to get over.
  * Without it the game has nothing a player can do, and nothing the camera,
  * the scene or the fuzzer could follow.
  */
@@ -158,6 +160,20 @@ export const HELICOPTER = {
   climbAccel: 18,
   climbLag: 0.07,
   ceiling: 220,
+  /**
+   * Land that rises into its way, going faster than `overFrom` and not coming down, and once it is climbing over some, down
+   * to `overLeast`. It looks this many seconds along the way it is going, at this many places, and climbs to clear each by
+   * `overRoom`, or by as much as the land rises if that is less, so that it is lifted by nothing over level ground, however
+   * low. Where that takes more than `overShare` of the climb it has, it eases off to a speed the climb is enough for. Let
+   * go of or held back it looks no further than it will go: what the braking takes, and the `overLag` it takes to come.
+   */
+  overFrom: 4,
+  overLeast: 1,
+  overAhead: 1.25,
+  overLooks: 24,
+  overRoom: 1,
+  overShare: 0.9,
+  overLag: 0.1,
   /** The cushion under it: how hard it is braked over the last of the way down, so as to touch at the landing speed. */
   cushion: 10,
   landSpeed: 0.9,
@@ -252,6 +268,8 @@ export class Helicopter {
   rollRate = 0;
   /** The push up or down it has now, which lags the one asked for. */
   climbing = 0;
+  /** The fastest it may go ahead and still climb over what rises before it, as of the step going: no bound where nothing does. */
+  private most = Infinity;
   /** The seconds left of the stand at the end of a braking, before it backs; 0 with none. */
   standing = 0;
   /** The rotor's angle, kept within a turn, and how fast it is spinning. */
@@ -271,6 +289,11 @@ export class Helicopter {
   private readonly ground: Ground;
   /** Where the step going began, and the speed its move across the ground was made with: written over each step. */
   private readonly began = { x: 0, y: 0, z: 0, vx: 0, vy: 0 };
+  /** The places it has looked at for land that rises, and how high it must be at each to clear it, three numbers a place; and one to ask the solids about. */
+  private readonly places = new Float64Array(3 * HELICOPTER.overLooks);
+  private readonly at = { x: 0, y: 0, z: 0 };
+  /** When it would be in something solid if it climbed as it is to, from the first place that it would be to the last. */
+  private readonly under = { from: 0, to: 0 };
   /** Whether its middle is over water, as of where it last was put or flown to: then its floor is a hover, and it is not landed. */
   private wet = false;
 
@@ -356,9 +379,11 @@ export class Helicopter {
     this.thrust += ((pulling ? 1 : 0) - this.thrust) * (1 - Math.exp(-(pulling ? H.thrustEase : H.thrustFade) * dt));
 
     this.touched = false;
+    const rising = this.most < Infinity;
+    this.most = Infinity;
     const began = this.began;
     began.z = this.z;
-    let down = this.climb(dt, lift);
+    let down = this.climb(dt, lift, lift < 0 ? 0 : this.over(forward, strafe, rising));
     const grounded = this.landed;
     if (grounded) this.rubAlong(dt);
     else this.fly(dt, forward, turn, strafe);
@@ -397,9 +422,9 @@ export class Helicopter {
    * after what the stick asks along one straight line, the climb at 1, still at nothing and the way down at −1, by a push
    * that lags a little, so that it swells and dies and does not switch. Over the floor there is a cushion: the way down is
    * held to what braking at `cushion` would bring to the landing speed by the ground, so that a descent held all the way
-   * is quick, and gentle at the last. The ground and the ceiling are hard stops.
+   * is quick, and gentle at the last. Land that rises into its way has it climb at `over` at the least. The ground and the ceiling are hard stops.
    */
-  private climb(dt: number, lift: number): number {
+  private climb(dt: number, lift: number, over: number): number {
     const H = HELICOPTER;
     // the skids stay down until the rotor pulls; and with no lift asked they are down, and a climb it had as the land met
     // it is over, or it slid on up a slope for as long as that took to die
@@ -407,7 +432,7 @@ export class Helicopter {
       this.vz = this.climbing = 0;
       return 0;
     }
-    let want = lift * H.climbSpeed;
+    let want = lift < 0 ? lift * H.climbSpeed : Math.max(lift * H.climbSpeed, over);
     let braking = 0;
     const soft = -Math.sqrt(H.landSpeed * H.landSpeed + 2 * H.cushion * (this.z - this.floor));
     if (want < soft) {
@@ -432,6 +457,84 @@ export class Helicopter {
       this.climbing = Math.min(this.climbing, 0);
     }
     return falling;
+  }
+
+  /**
+   * How fast it must climb to go over the land that rises into its way, nothing where none does; and, for the push ahead,
+   * the fastest it may go to manage it (`most`). `already` is whether it was at it a step ago. It looks along the way it is
+   * going, however it faces, and round the bend it is flying, and the land it is over is the measure of a rise, water
+   * counting as the hover over it. The climb is the steepest of the ways to clear each place it looks at, so that it begins
+   * early and gently for a hill it is coming to, and hard only for one that it is at. Before something solid that it would
+   * climb into, a bridge's deck, it climbs only for the land on the way there, and goes only as fast as leaves it time to
+   * climb the rest once it is out.
+   */
+  private over(forward: number, strafe: number, already: boolean): number {
+    const H = HELICOPTER;
+    const { speed, x, y, z } = this;
+    if (speed < (already ? H.overLeast : H.overFrom)) return 0;
+    const cos = Math.cos(this.yaw),
+      sin = Math.sin(this.yaw);
+    const ahead = this.vx * cos + this.vy * sin;
+    const across = -this.vx * sin + this.vy * cos;
+    // how far it goes yet each way: for ever as it is asked to, and otherwise to where it stops
+    const farAhead = forward * ahead > 0 ? Infinity : stopsIn(ahead, H.coast + (H.brake - H.coast) * Math.abs(forward));
+    const farAcross = strafe * across > 0 ? Infinity : stopsIn(across, H.sidePush);
+    const places = this.places;
+    let climb = 0,
+      top = z;
+    for (let look = 0; look < H.overLooks; look++) {
+      const away = (H.overAhead * (look + 1)) / H.overLooks;
+      const along = clamp(ahead * away, -farAhead, farAhead),
+        aside = clamp(across * away, -farAcross, farAcross);
+      // a bend flown for so long is gone along by half of what it turns through
+      const way = this.yaw + (this.yawRate * away) / 2;
+      const c = Math.cos(way),
+        s = Math.sin(way);
+      const px = x + along * c - aside * s,
+        py = y + along * s + aside * c;
+      const land = this.floorAt(px, py);
+      const clear = land + Math.min(land - this.floor, H.overRoom);
+      places[look * 3] = px;
+      places[look * 3 + 1] = py;
+      places[look * 3 + 2] = clear;
+      climb = Math.max(climb, (clear - z) / away);
+      top = Math.max(top, clear);
+    }
+    if (climb === 0) return 0;
+    let steepest = climb;
+    if (this.solid && this.wouldStrike(this.solid, Math.min(climb, H.climbSpeed), top)) {
+      const { from, to } = this.under;
+      climb = steepest = 0;
+      for (let look = 0; look < H.overLooks; look++) {
+        const away = (H.overAhead * (look + 1)) / H.overLooks;
+        const up = places[look * 3 + 2] - z;
+        // the land on the way there now, and what is beyond in the time that is left once it is out
+        if (away < from) climb = Math.max(climb, up / away);
+        steepest = Math.max(steepest, up / (away > to ? away - to : away));
+      }
+    }
+    if (steepest > 0) this.most = (speed * H.climbSpeed * H.overShare) / steepest;
+    return Math.min(climb, H.climbSpeed);
+  }
+
+  /**
+   * Whether it would fly into anything, climbing at `climb` to `top` along the places it has looked at; and from when to
+   * when, in seconds from now, written into `under`. What stands in its way at any height is the player's to go round.
+   */
+  private wouldStrike(solid: Solid, climb: number, top: number): boolean {
+    const H = HELICOPTER;
+    const { places, at, under } = this;
+    under.from = under.to = 0;
+    for (let look = 0; look < H.overLooks; look++) {
+      const away = (H.overAhead * (look + 1)) / H.overLooks;
+      at.x = places[look * 3];
+      at.y = places[look * 3 + 1];
+      at.z = Math.min(this.z + climb * away, top);
+      if (!solid.holds(at)) continue;
+      if (under.from === 0) under.from = away;
+      under.to = away;
+    }
+    return under.to > 0;
   }
 
   /** On the ground, for a step: the skids are down, with no thrust and no turning, only a slide that is rubbed to a stop, and a lean to the slope. */
@@ -477,10 +580,11 @@ export class Helicopter {
     if (forward >= 0) this.standing = 0;
     else if (ahead > 2) this.standing = H.stand;
     else if (ahead < 0.5) this.standing = Math.max(0, this.standing - dt);
-    const want = forward > 0 ? forward * H.maxSpeed : this.standing > 0 ? 0 : forward * H.backSpeed;
-    // held back it brakes harder than let go, by as much as it is held back
+    const asked = forward > 0 ? forward * H.maxSpeed : this.standing > 0 ? 0 : forward * H.backSpeed;
+    const want = Math.min(asked, this.most);
+    // held back it brakes harder than let go, by as much as it is held back; and as hard for a hill it must slow for to climb
     const back = Math.max(0, -forward);
-    const slowing = H.coast + (H.brake - H.coast) * back;
+    const slowing = forward > 0 && want < asked ? H.brake : H.coast + (H.brake - H.coast) * back;
     const chase = H.chase + (H.chaseBack - H.chase) * back;
     const airAhead = (H.drag + H.dragSquare * going) * ahead;
     // turned as it slides, the nose comes round into the slide and makes it a speed ahead, which is to be taken off again
@@ -599,6 +703,7 @@ export class Helicopter {
     this.yaw = wrapYaw(yaw);
     this.yawRate = this.pitchRate = this.rollRate = this.climbing = this.standing = 0;
     this.touched = false;
+    this.most = Infinity;
     this.pitch = this.landed ? this.slopePitch() : 0;
     this.roll = this.landed ? this.slopeRoll() : 0;
   }
@@ -715,6 +820,11 @@ export class Helicopter {
 }
 
 const TAU = Math.PI * 2;
+
+/** How far it goes yet from `speed`, braked by `slowing`: the braking takes a moment to come. */
+function stopsIn(speed: number, slowing: number): number {
+  return (speed * speed) / (2 * slowing) + Math.abs(speed) * HELICOPTER.overLag;
+}
 
 /** What is left across of a push of `all` in some direction, when `one` way takes its part of it. */
 function rest(all: number, one: number): number {

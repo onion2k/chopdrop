@@ -17,8 +17,10 @@
  * The tank is the helicopter's and not a level's: it is kept through a level begun, finished or given up, and through
  * the bucket being taken in.
  */
+import { Heightfield } from './heightfield';
 import { SEA, type Island } from './island';
 import type { GroundAt, Lander, Point3 } from './mission';
+import { nearestRuns } from './runs';
 
 /**
  * What fills the tank: the bucket put out, with its bottom under the surface of open water, for `time` seconds, at any
@@ -205,13 +207,33 @@ export class OpenWater {
  * It is what the helicopter's floor is built on: over any of it, a hover. A beach in a square of the shallows is
  * ground, told from the water by the height of the island's ground there; a river square is water whatever the ground,
  * since its banks stand over its surface.
+ *
+ * A square of a river has one level, its upper end's, and where a river falls the next has another, up to
+ * 4.4 m off: which is as good as any for what is painted by the square, and no good to a helicopter, which it lifted by that at
+ * once. So it is flown over by another (`flownAt`), eased from corner to corner of the squares as the river is drawn.
  */
 export class Waters extends OpenWater {
   /** Whether a square is a river's, by the same place as the levels. */
   private readonly river: Uint8Array;
+  /** The level of the water nearest each corner of the squares, which is only read in a river's. */
+  private readonly eased: Heightfield;
 
   constructor(island: WaterIsland & Pick<Island, 'rivers'>) {
     super(island);
+    const { terrain } = island;
+    const { level, off } = nearestRuns(island.rivers, terrain, { widths: 1, squares: 2 });
+    // a corner of still water has the level of that, or there would be a step where a river leaves a lake or comes into one;
+    // but where one falls into the sea its water is over the sea's until it is down
+    const { cols } = terrain;
+    for (let sq = 0; sq < this.levels.length; sq++) {
+      const still = this.levels[sq];
+      if (still === NO_WATER) continue;
+      const v = sq + Math.floor(sq / this.across);
+      const sea = island.sea[sq] !== SEA.dry;
+      for (const c of [v, v + 1, v + cols, v + cols + 1])
+        level[c] = sea && off[c] < Infinity ? Math.max(level[c], still) : still;
+    }
+    this.eased = new Heightfield(terrain.originX, terrain.originY, terrain.cell, terrain.cols, terrain.rows, level);
     this.river = new Uint8Array(this.levels.length);
     const { across, cell, originX, originY, levels, river } = this;
     // a segment's squares are reached by their middles, so the reach is the half width or the half diagonal of a square
@@ -252,6 +274,25 @@ export class Waters extends OpenWater {
     const level = this.levels[sq];
     if (level === NO_WATER) return NO_WATER;
     return this.river[sq] === 1 || !beach(this.heightAt, level, x, y) ? level : NO_WATER;
+  }
+
+  /**
+   * The level of the water at (x, y) for what flies over it, or `NO_WATER` where `surfaceAt` has none: a lake's or the
+   * sea's own, and a river's with no step in it. Makes nothing.
+   */
+  flownAt(x: number, y: number): number {
+    const level = this.surfaceAt(x, y);
+    if (level === NO_WATER || this.river[this.squareAt(x, y)] === 0) return level;
+    return this.eased.heightAt(x, y);
+  }
+
+  /**
+   * The level of the water at (x, y) for what is wetted by it: as it is flown over, and on a beach, where `flownAt` has none, that of the lake or
+   * the sea it is the beach of, by which its sand is damp and raises no dust. Makes nothing.
+   */
+  besideAt(x: number, y: number): number {
+    const flown = this.flownAt(x, y);
+    return flown === NO_WATER ? this.levelAt(x, y) : flown;
   }
 }
 

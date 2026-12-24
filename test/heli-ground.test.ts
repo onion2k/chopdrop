@@ -12,7 +12,7 @@ const island = theIsland();
 const waters = watersOf(island);
 const lie = {
   heightAt: (x: number, y: number) => island.ground.heightAt(x, y),
-  surfaceAt: (x: number, y: number) => waters.surfaceAt(x, y),
+  surfaceAt: (x: number, y: number) => waters.flownAt(x, y),
 };
 let ground: HeliGround;
 beforeAll(() => {
@@ -73,7 +73,7 @@ describe('what is under it', () => {
     let found = 0;
     for (let x = island.bounds.minX + 10; x < island.bounds.maxX; x += 41)
       for (let y = island.bounds.minY + 10; y < island.bounds.maxY; y += 41) {
-        const top = waters.surfaceAt(x, y);
+        const top = waters.flownAt(x, y);
         if (top === NO_WATER || top < lie.heightAt(x, y)) continue;
         found++;
         expect(under(x, y, top + 1.5).level).toBeCloseTo(top, 3);

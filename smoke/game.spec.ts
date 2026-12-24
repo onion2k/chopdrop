@@ -179,6 +179,38 @@ test('flies by the keyboard', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('W held low at a hill takes it up over it, still flying, and Shift sets it down on it', async ({ page }) => {
+  const problems = watch(page);
+  await start(page, { paused: true });
+  const heli = () => page.evaluate(() => window.game!.state().helicopter);
+  const step = (frames: number) => page.evaluate((n) => window.game!.step(n), frames);
+  // a hillside with nothing standing on it, which rises 45 in a hundred along its way
+  const foot = () => page.evaluate(() => window.game!.teleport(-324, -396, 4, Math.PI / 2));
+  await foot();
+  const from = await heli();
+  await page.keyboard.down('w');
+  for (let f = 0; f < 420; f += 10) {
+    await step(10);
+    const now = await heli();
+    expect(now.landed, `after ${f + 10} frames, at ${now.y.toFixed(0)}`).toBe(false);
+  }
+  const over = await heli();
+  await page.keyboard.up('w');
+  expect(over.z - from.z, 'and well up it').toBeGreaterThan(30);
+  expect(over.y - from.y).toBeGreaterThan(90);
+  expect(over.speed, 'and going on').toBeGreaterThan(15);
+
+  await foot();
+  await page.keyboard.down('w');
+  await step(120);
+  await page.keyboard.down('Shift');
+  await step(60);
+  expect((await heli()).landed, 'with Shift held it is set down on the slope').toBe(true);
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('w');
+  expect(problems).toEqual([]);
+});
+
 test('a tap of A is a nudge, and Q and E slide it left and right as it faces', async ({ page }) => {
   const problems = watch(page);
   await start(page, { paused: true });

@@ -368,6 +368,20 @@ describe('the water', () => {
         if (told - at > 1) falls++;
       }
     expect(falls).toBeGreaterThan(10);
+    // and told the level the helicopter flies by, it is the river's own everywhere, and never far under it
+    let drawnOn = 0;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const [x, y] = [terrain.originX + (i + 0.4) * terrain.cell, terrain.originY + (j + 0.6) * terrain.cell];
+        const there = sheetAt({ drawn }, terrain, x, y);
+        const flown = waters.flownAt(x, y);
+        if (flown === -Infinity || there < terrain.heightAt(x, y)) continue;
+        const at = scene.waterAt(x, y, flown);
+        expect(at, `${x}, ${y}`).toBeCloseTo(there, 5);
+        expect(flown - at, `${x}, ${y}`).toBeLessThan(0.75);
+        drawnOn++;
+      }
+    expect(drawnOn).toBeGreaterThan(800);
     const [lake] = island.lakes;
     const sq = lake.squares[lake.squares.length >> 1];
     const [i, j] = [sq % n, Math.floor(sq / n)];

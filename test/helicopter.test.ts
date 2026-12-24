@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { COLLECTIBLES } from '../src/arena';
 import { Game } from '../src/game';
 import {
   HELICOPTER,
@@ -357,9 +358,11 @@ describe('touching down', () => {
   it('is said of land that rises to meet it, with the speed it was going across', () => {
     const h = new Helicopter(landscape((x) => Math.max(0, x) * 0.8));
     h.place(-60, 0, 6, 0);
-    until(h, level(1, 0), (h) => h.touched);
+    // with the lift a little down as it comes to it, or it would be carried over
+    until(h, level(1, 0), (h) => h.x > -5);
+    until(h, { forward: 1, turn: 0, lift: -0.05 }, (h) => h.touched);
     expect(h.landed).toBe(true);
-    expect(h.touchDown).toBe(0);
+    expect(h.touchDown).toBeLessThan(0.7);
     expect(h.touchAcross).toBeGreaterThan(15);
   });
 
@@ -1043,7 +1046,7 @@ describe('on the ground', () => {
           const step = (controls: Controls, seconds: number) => {
             for (let f = 0; f < seconds * rate; f++) h.step(1 / rate, controls);
           };
-          for (let f = 0; f < 10 * rate && !h.landed; f++) h.step(1 / rate, level(1, 0));
+          for (let f = 0; f < 10 * rate && !h.landed; f++) h.step(1 / rate, { forward: 1, turn: 0, lift: -0.05 });
           expect(h.landed).toBe(true);
           step({ forward: 1, turn: 0, lift: 1 }, 0.4);
           for (let f = 0; f < 10 * rate && !h.landed; f++) h.step(1 / rate, { forward: 1, turn: 0, lift: 1 });
@@ -1190,14 +1193,434 @@ describe('on land that is not flat', () => {
   it('is set on land that rises to meet it in the air, and loses its thrust on it', () => {
     const h = new Helicopter(ramp(0.8), { x: 0, y: 0, yaw: 0 });
     h.place(0, 0, 6, 0);
-    fly(h, level(1, 0), 4, (h) => {
+    // with the lift a little down, so that it is not carried over it
+    fly(h, { forward: 1, turn: 0, lift: -0.1 }, 4, (h) => {
       expect(h.z).toBeGreaterThanOrEqual(h.floor);
-      expect(h.vz).toBeGreaterThanOrEqual(0);
+      if (h.landed) expect(h.vz).toBe(0);
     });
     expect(h.landed).toBe(true);
     expect(h.x).toBeGreaterThan(4);
     // on the slope with the stick forward it is dragging its skids, and has stopped, not flown up it
     expect(h.speed).toBe(0);
+  });
+
+  describe('flown at land that rises, with its height held', () => {
+    /** Land level at the sea to x = 0 and then rising at `rise` a unit for ever, with room to fly at it. */
+    const hill = (rise: number, top = Infinity): Ground => ({
+      bounds: WIDE.bounds,
+      heightAt: (x) => Math.min(top, Math.max(0, x) * rise),
+    });
+    /** Put `up` over the sea `before` short of the hill and going at it at `speed`, as if it had flown there. */
+    const at = (ground: Ground, up: number, speed: number, before = 60) => {
+      const h = new Helicopter(ground);
+      h.place(-before, 0, up, 0);
+      h.vx = speed;
+      return h;
+    };
+
+    it.each([5, 2, 0.5])('climbs over it from %s m up, and hardly slows for a hill it can climb', (up) => {
+      const h = at(hill(0.4), up, 20);
+      fly(h, level(1, 0), 10, (h) => expect(h.landed, `at ${h.x.toFixed(1)}`).toBe(false));
+      expect(h.x).toBeGreaterThan(130);
+      expect(h.speed).toBeGreaterThan(20);
+      expect(h.height).toBeGreaterThan(0.3);
+      expect(h.height, 'low still').toBeLessThan(4);
+    });
+
+    it.each([0.8, 1, 1.5])(
+      'eases off for one too steep to climb at speed, nose up, and gets up it: %s a unit',
+      (rise) => {
+        const h = at(hill(rise, 60), 5, 26);
+        let noseUp = 0;
+        let slowest = Infinity;
+        fly(h, level(1, 0), 14, (h) => {
+          expect(h.landed, `at ${h.x.toFixed(1)}, ${h.height.toFixed(2)} up`).toBe(false);
+          expect(h.vz).toBeLessThanOrEqual(H.climbSpeed);
+          if (h.x < 60 / rise) noseUp = Math.min(noseUp, h.pitch);
+          if (h.x > 0) slowest = Math.min(slowest, h.speed);
+        });
+        expect(noseUp).toBeLessThan(-0.08);
+        expect(slowest, 'no faster than it can climb').toBeLessThan(H.climbSpeed / rise + 1);
+        expect(slowest, 'and never near to stopped').toBeGreaterThan(4);
+        // over the top it is let go again, and holds the height it came to
+        expect(h.speed).toBeGreaterThan(H.maxSpeed * 0.9);
+        expect(h.vz).toBe(0);
+        expect(h.z).toBeGreaterThan(60);
+        expect(h.z).toBeLessThan(66);
+      },
+    );
+
+    it.each([0.05, 0.3])('climbs over it with the lift left a little up, as a lever or a trigger is: %s', (lift) => {
+      const h = at(hill(0.4), 3, 20);
+      fly(h, { forward: 1, turn: 0, lift }, 8, (h) => expect(h.landed, `at ${h.x.toFixed(1)}`).toBe(false));
+      expect(h.x).toBeGreaterThan(100);
+    });
+
+    it.each([2.5, 3, 4])('goes up a face as slowly as it must, and is not let go half way: %s a unit', (rise) => {
+      for (const speed of [12, 20, 26]) {
+        const h = at(hill(rise, 60), 5, speed);
+        fly(h, level(1, 0), 25, (h) => expect(h.landed, `from ${speed}, at ${h.z.toFixed(1)}`).toBe(false));
+        expect(h.x, `from ${speed}`).toBeGreaterThan(60);
+      }
+    });
+
+    it.each([1, 1.2, 1.5, 2])('goes steadily up a long one, with no nodding: %s a unit', (rise) => {
+      const h = at(hill(rise), 5, 20);
+      until(h, level(1, 0), (h) => h.x > 60);
+      let [least, most] = [Infinity, -Infinity];
+      fly(h, level(1, 0), 8, (h) => {
+        least = Math.min(least, h.pitch);
+        most = Math.max(most, h.pitch);
+      });
+      expect(most - least).toBeLessThan((1.5 * Math.PI) / 180);
+    });
+
+    it('goes steadily over the island’s own hills too, the nose not bobbing as the climb comes to all it can have', () => {
+      const h = new Game({ random: seeded(1) }).helicopter;
+      // six places where it swung six degrees up and down and up again within three seconds
+      for (const [x, y, yaw] of [
+        [437.9, 340.49, 3.2845],
+        [-143.72, 445.83, 3.9068],
+        [-405.08, -8.23, 0.4376],
+        [4.19, -463.4, 0.5409],
+        [114.37, -12.05, 2.0088],
+        [-193.63, -90.11, 1.6595],
+      ]) {
+        h.placeAbove(x, y, 5, yaw);
+        h.vx = 20 * Math.cos(yaw);
+        h.vy = 20 * Math.sin(yaw);
+        const swings: number[] = [];
+        let [way, end, f] = [1, 0, 0];
+        fly(h, level(1, 0), 15, (h) => {
+          f++;
+          const nose = (h.pitch * 180) / Math.PI;
+          if ((nose - end) * way > 0) end = nose;
+          else if ((end - nose) * way > 6) {
+            swings.push(f);
+            [way, end] = [-way, nose];
+          }
+          expect(swings.filter((at) => f - at < 180).length, `from ${x}, at ${(f * DT).toFixed(1)} s`).toBeLessThan(5);
+        });
+      }
+    });
+
+    it('forgets how slowly it had to go as soon as nothing rises before it', () => {
+      const h = at(hill(3, 60), 5, 12);
+      until(h, level(1, 0), (h) => h.z > 30);
+      expect(h.speed).toBeLessThan(6);
+      h.place(-500, 0, 50, 0);
+      fly(h, level(1, 0), 4);
+      expect(h.speed).toBeGreaterThan(20);
+    });
+
+    it('is not let down onto the top of a ridge by looking past it', () => {
+      const game = new Game({ random: seeded(1) });
+      const h = game.helicopter;
+      // places on the island where it was, at 24 to 26 m/s, a second or two after it had begun to climb over them, or as it
+      // stepped over a sharp one between two of the places that it looks at
+      for (const [x, y, yaw, speed] of [
+        [-244.2, -98.5, 1.283, 26],
+        [116.4, 189.3, 1.972, 24],
+        [135.166, 318.891, 3.977, 20],
+        [-404.567, -19.521, 1.374, 20],
+        [50.78, 359.35, -2.1239, 20],
+        [-24.95, 365.46, -1.2307, 20],
+      ]) {
+        h.placeAbove(x, y, 5, yaw);
+        h.vx = speed * Math.cos(yaw);
+        h.vy = speed * Math.sin(yaw);
+        fly(h, level(1, 0), 13, (h) =>
+          expect(h.landed, `from ${x}, at ${h.x.toFixed(1)}, ${h.y.toFixed(1)}`).toBe(false),
+        );
+      }
+    });
+
+    it('is not carried up a hill that it is stopping short of, let go or held back', () => {
+      for (const [forward, stop] of [
+        // it stops in 26.3 and in 35.6, with its skids a metre and a half before its middle
+        [-1, 30],
+        [0, 40],
+      ]) {
+        const wall: Ground = { bounds: WIDE.bounds, heightAt: (x) => Math.max(0, x) * 3 };
+        const h = at(wall, 3, 26, stop);
+        fly(h, level(forward, 0), 5.5, (h) => expect(h.z, `at ${h.x.toFixed(1)}`).toBeCloseTo(3, 9));
+        expect(h.x).toBeLessThan(0);
+      }
+      // nor by one beside it that a slide let go of stops short of
+      const beside: Ground = { bounds: WIDE.bounds, heightAt: (_x, y) => Math.max(0, y) * 3 };
+      const slid = new Helicopter(beside, { x: 0, y: -9, yaw: 0 });
+      slid.place(0, -9, 3, 0);
+      slid.vy = H.slideSpeed;
+      fly(slid, level(0, 0), 4, (h) => expect(h.z, `at ${h.y.toFixed(1)}`).toBeCloseTo(3, 9));
+      // but from too near to stop, it is
+      const h = at(hill(0.6), 3, 26, 12);
+      fly(h, level(-1, 0), 4, (h) => expect(h.landed).toBe(false));
+      expect(h.z).toBeGreaterThan(6);
+    });
+
+    it('is not carried up into a deck over its way, and climbs once it is out from under', () => {
+      // a deck 8 wide across the way, its underside 12 up, and the land rising from 20 past it
+      const deck: Block = {
+        name: 'a deck',
+        kind: 'deck',
+        x: 0,
+        y: 0,
+        z: 12,
+        yaw: Math.PI / 2,
+        length: 80,
+        width: 8,
+        height: 2.7,
+      };
+      // or close behind it and steep, which it must have slowed for before it is out
+      for (const [from, rise] of [
+        [20, 1],
+        [12, 1.5],
+        [8, 3],
+      ])
+        for (const [speed, up] of [8, 14, 20, 26].flatMap((v) => [1, 3, 5].map((up) => [v, up]))) {
+          const past: Ground = { bounds: WIDE.bounds, heightAt: (x) => Math.min(60, Math.max(0, (x - from) * rise)) };
+          const solids = new Solids({ middle: H.size.middle, radius: H.size.rotorRadius }, [deck]);
+          const h = new Helicopter(past, { x: -60, y: 0, yaw: 0 }, solids);
+          h.place(-60, 0, up, 0);
+          h.vx = speed;
+          const what = `${up} up from ${speed}, land from ${from} at ${rise}`;
+          fly(h, level(1, 0), 15, (h) => {
+            expect(solids.touched, `${what}, at ${h.x.toFixed(1)}`).toBe(false);
+            expect(h.landed, `${what}, at ${h.x.toFixed(1)}`).toBe(false);
+          });
+          expect(h.x, what).toBeGreaterThan(60);
+        }
+    });
+
+    it('looks round the bend it is flying, and is not lifted into a deck by land it is turning away from', () => {
+      const game = new Game({ random: seeded(1) });
+      const h = game.helicopter;
+      for (const [x, y, z, yaw, speed, turning, id] of [
+        [-45.5, 306.5, 80.5, 1.35, 22, 0.8, 'gorge-bridge'],
+        [-303.9, 138.6, 43.1, 1.44, 21, 1.1, 'west-bridge'],
+      ] as const) {
+        const { opening } = COLLECTIBLES.find((c) => c.id === id)!;
+        const past = () => {
+          const along = (h.x - opening.x) * Math.cos(opening.yaw) + (h.y - opening.y) * Math.sin(opening.yaw);
+          return along * Math.sign(Math.cos(h.yaw - opening.yaw));
+        };
+        h.place(x, y, z, yaw);
+        h.vx = speed * Math.cos(yaw);
+        h.vy = speed * Math.sin(yaw);
+        for (let f = 0; f < 300 && past() < 5; f++) {
+          game.step(DT, level(1, f * DT < turning ? -1 : 0));
+          expect(game.solids.touched, `${id}, ${past().toFixed(1)} past`).toBe(false);
+        }
+        expect(past(), id).toBeGreaterThanOrEqual(5);
+      }
+    });
+
+    it('climbs the bank before a deck, and slows for it, though it will not climb into the deck', () => {
+      const game = new Game({ random: seeded(1) });
+      const h = game.helicopter;
+      // low up the banks at the west bridge and the gorge bridge, which it was set down on at 25 m/s well short of either
+      for (const [x, y, z, yaw, speed] of [
+        [-332.94, 121.34, 22.35, 0.54, 5.41],
+        [-324.843, 124.655, 0, 0.5629, 22.9],
+        [-327.336, 131.697, 25.541, 0.4698, 7.35],
+        [-79.19, 316.86, 74.28, 0.41, 14.27],
+      ]) {
+        h.placeAbove(x, y, 5.698, yaw);
+        if (z) h.place(x, y, z, yaw);
+        h.vx = speed * Math.cos(yaw);
+        h.vy = speed * Math.sin(yaw);
+        fly(h, level(1, 0), 6, (h) => {
+          const [at, clear] = [
+            `from ${x}, at ${h.x.toFixed(1)}`,
+            game.solids.distanceAt(h.x, h.y, h.z + H.size.middle),
+          ];
+          if (clear > 10) expect(h.landed, at).toBe(false);
+        });
+      }
+    });
+
+    it('starts afresh once it has been let down: helped again only from the speed it is helped from', () => {
+      const steps: Ground = {
+        bounds: WIDE.bounds,
+        heightAt: (x) => 0.4 * (Math.min(50, Math.max(0, x)) + Math.max(0, x - 150)),
+      };
+      const h = at(steps, 5, 10, 20);
+      until(h, level(1, 0), (h) => h.x > 60);
+      until(h, { ...level(0.1, 0), lift: -0.001 }, (h) => h.x > 146);
+      expect(h.speed).toBeLessThan(H.overFrom);
+      until(h, level(0.1, 0), (h) => h.landed);
+      expect(h.landed).toBe(true);
+    });
+
+    it('goes up a hill as it would have at something that stands in its way there, which is the player’s to go round', () => {
+      const tower: Block = {
+        name: 'a tower',
+        kind: 'tower',
+        x: 60,
+        y: 0,
+        z: 0,
+        yaw: 0,
+        length: 6,
+        width: 6,
+        height: 90,
+      };
+      const solids = new Solids({ middle: H.size.middle, radius: H.size.rotorRadius }, [tower]);
+      const h = new Helicopter(hill(0.6), { x: -20, y: 0, yaw: 0 }, solids);
+      h.place(-20, 0, 3, 0);
+      h.vx = 20;
+      until(h, level(1, 0), (h) => {
+        expect(h.landed, `at ${h.x.toFixed(1)}`).toBe(false);
+        return solids.touched;
+      });
+      expect(h.x).toBeGreaterThan(45);
+    });
+
+    it("goes under both of the island's bridges as low as it did, either way, and touches neither", () => {
+      const game = new Game({ random: seeded(1) });
+      const h = game.helicopter;
+      const { rotorRadius, middle } = H.size;
+      let tried = 0;
+      for (const { id, opening } of COLLECTIBLES.filter((c) => c.id.endsWith('bridge')))
+        for (const way of [0, Math.PI])
+          for (const speed of [8, 14, 20])
+            for (const down of [0.3, 1.5, 3]) {
+              const yaw = opening.yaw + way;
+              const z = opening.z + opening.height / 2 - rotorRadius - middle - down;
+              const [x, y] = [opening.x - 25 * Math.cos(yaw), opening.y - 25 * Math.sin(yaw)];
+              if (z < h.floorAt(x, y) + 0.5 || z < h.floorAt(opening.x, opening.y) + 0.5) continue;
+              h.place(x, y, z, yaw);
+              h.vx = speed * Math.cos(yaw);
+              h.vy = speed * Math.sin(yaw);
+              const past = () => (h.x - opening.x) * Math.cos(yaw) + (h.y - opening.y) * Math.sin(yaw);
+              for (let f = 0; f < 600 && past() < 5; f++) {
+                game.step(DT, level(1, 0));
+                expect(game.solids.touched, `${id} at ${speed}, ${down} under it, ${past().toFixed(1)} past`).toBe(
+                  false,
+                );
+              }
+              expect(past(), `${id} at ${speed}, ${down} under it`).toBeGreaterThanOrEqual(5);
+              tried++;
+            }
+      expect(tried).toBeGreaterThan(15);
+    });
+
+    it('is carried over it going backward, and across, as well as ahead', () => {
+      const back = new Helicopter(hill(0.6));
+      back.place(-20, 0, 2, Math.PI);
+      fly(back, level(-1, 0), 12, (h) => expect(h.landed).toBe(false));
+      expect(back.x).toBeGreaterThan(30);
+      const across = new Helicopter(hill(0.6));
+      across.place(-20, 0, 2, Math.PI / 2);
+      fly(across, { forward: 0, turn: 0, lift: 0, strafe: -1 }, 12, (h) => expect(h.landed).toBe(false));
+      expect(across.x).toBeGreaterThan(30);
+    });
+
+    it('is set on it with the lift down, however little, as it was', () => {
+      for (const lift of [-0.05, -1]) {
+        const h = at(hill(0.5), 5, 20);
+        until(h, { forward: 1, turn: 0, lift }, (h) => h.landed);
+        expect(h.landed, `lift ${lift}`).toBe(true);
+        expect(h.x).toBeLessThan(20);
+      }
+    });
+
+    it('is not slowed for one that it is let down onto', () => {
+      const h = at(hill(1.5), 5, 26, 20);
+      until(h, { ...level(1, 0), lift: -0.02 }, (h) => {
+        if (!h.landed) expect(h.speed, `at ${h.x.toFixed(1)}`).toBeGreaterThan(24.5);
+        return h.landed;
+      });
+    });
+
+    it('can be crept onto it, too slow to be carried over', () => {
+      const h = new Helicopter(hill(0.5));
+      h.place(-5, 0, 0.4, 0);
+      until(h, level(0.12, 0), (h) => h.landed);
+      expect(h.landed).toBe(true);
+    });
+
+    it('holds its height to the hair where the land does not rise into its way: level, falling away, or lower than it flies', () => {
+      const falls: Ground = { bounds: WIDE.bounds, heightAt: (x) => -Math.max(0, x) * 0.5 };
+      const bumps: Ground = { bounds: WIDE.bounds, heightAt: (x) => Math.sin(x / 10) + 1 };
+      for (const [name, ground, up] of [
+        ['level', WIDE, 0.2],
+        ['falling away', falls, 0.2],
+        ['bumps under it', bumps, 3.1],
+      ] as const) {
+        const h = new Helicopter(ground);
+        h.place(-60, 0, up, 0);
+        h.vx = 20;
+        fly(h, level(1, 0), 8, (h) => expect(h.z, name).toBe(up));
+        expect(h.x, name).toBeGreaterThan(5);
+      }
+    });
+
+    it('goes the same way over it however the time is cut', () => {
+      const over = (rate: number) => {
+        const h = at(hill(1, 40), 5, 22);
+        let least = Infinity;
+        for (let f = 0; f < rate * 8; f++) {
+          h.step(1 / rate, level(1, 0));
+          least = Math.min(least, h.height);
+        }
+        return { x: h.x, z: h.z, least };
+      };
+      const fine = over(240);
+      for (const rate of [60, 120]) {
+        const it = over(rate);
+        expect(Math.abs(it.x - fine.x), `along at ${rate}`).toBeLessThan(2);
+        expect(Math.abs(it.z - fine.z), `up at ${rate}`).toBeLessThan(0.5);
+        expect(it.least, `off the ground at ${rate}`).toBeGreaterThan(0);
+      }
+    });
+
+    it('comes in off the water over a shore, and out over it, with no jump up', () => {
+      // the sea to x = 0, and a beach that rises from a hand's breadth over it
+      const shore: Ground = {
+        bounds: WIDE.bounds,
+        heightAt: (x) => (x > 0 ? 0.1 + x * 0.3 : 0),
+        surfaceAt: (x) => (x > 0 ? NO_WATER : 0),
+      };
+      for (const [from, yaw] of [
+        [-60, 0],
+        [40, Math.PI],
+      ]) {
+        const h = new Helicopter(shore);
+        h.placeAbove(from, 0, 0.3, yaw);
+        let was = h.z;
+        fly(h, level(1, 0), 5, (h) => {
+          expect(h.landed, `at ${h.x.toFixed(1)}`).toBe(false);
+          expect(h.z - was, `at ${h.x.toFixed(1)}`).toBeLessThanOrEqual(H.climbSpeed * DT + 1e-9);
+          was = h.z;
+        });
+      }
+    });
+
+    it('on the island, low at speed from five hundred places, is seldom set down, and hardly ever but by a cliff it was put before', () => {
+      const game = new Game({ random: seeded(1) });
+      const { helicopter: h, waters, island } = game;
+      const random = seeded(7);
+      const { minX, maxX, minY, maxY } = h.bounds;
+      let [runs, down, later] = [0, 0, 0];
+      while (runs < 500) {
+        const [x, y, yaw] = [minX + random() * (maxX - minX), minY + random() * (maxY - minY), random() * TURN];
+        if (waters.levelAt(x, y) !== NO_WATER || island.ground.heightAt(x, y) < 1) continue;
+        runs++;
+        h.placeAbove(x, y, 5, yaw);
+        h.vx = 20 * Math.cos(yaw);
+        h.vy = 20 * Math.sin(yaw);
+        let f = 0;
+        while (f < 300 && !h.landed) {
+          h.step(DT, level(1, 0));
+          f++;
+        }
+        if (h.landed) down++;
+        if (h.landed && f > 60) later++;
+      }
+      // half of them were, before it was carried over
+      expect(down / runs).toBeLessThan(0.13);
+      expect(later / runs, 'after the first second').toBeLessThan(0.03);
+    });
   });
 
   it('flies over a ridge if it climbs, and is never in the ground', () => {
@@ -1465,6 +1888,26 @@ describe('over water', () => {
       expect(h.landed).toBe(false);
       expect(h.overWater).toBe(true);
       expect(h.rotorSpeed).toBeGreaterThan(H.rotorFull - 0.01);
+    });
+
+    it('goes up a river with no step in it: held down onto it, it is never lifted at once', () => {
+      const game = new Game({ random: seeded(1) });
+      const { helicopter: h, island } = game;
+      let most = 0;
+      for (const { points: p } of island.rivers) {
+        let was = NaN;
+        for (let k = p.length - 4; k >= 4; k -= 4) {
+          const [dx, dy] = [p[k - 4] - p[k], p[k - 3] - p[k + 1]];
+          const steps = Math.ceil(Math.hypot(dx, dy) / 0.05);
+          for (let s = 0; s < steps; s++) {
+            const floor = h.floorAt(p[k] + (dx * s) / steps, p[k + 1] + (dy * s) / steps);
+            most = Math.max(most, Math.abs(floor - was) || 0);
+            was = floor;
+          }
+        }
+      }
+      // it stood up by 4.4 m between one square of a river and the next, and a twentieth of a metre along is a fall's height at the most
+      expect(most).toBeLessThan(0.25);
     });
 
     it('lands on a beach at the water, whose ground is above it', () => {

@@ -219,7 +219,7 @@ export class Game {
     this.waters = watersOf(this.island);
     const waters = this.waters;
     this.helicopter = new Helicopter(
-      { bounds, heightAt, surfaceAt: (x, y) => waters.surfaceAt(x, y) },
+      { bounds, heightAt, surfaceAt: (x, y) => waters.flownAt(x, y) },
       pads[0],
       this.solids,
     );

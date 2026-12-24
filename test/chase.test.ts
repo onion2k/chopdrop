@@ -716,8 +716,8 @@ describe('how it is flown, shown', () => {
     }
   });
 
-  it('is not jolted with a helicopter lifted at once over a step in a river', () => {
-    // low over a river it is held a hover over the water, whose surface climbs a hill in steps, the most of them 4.5 m
+  it('is not jolted with a helicopter lifted at once', () => {
+    // coming off a shore it is lifted onto the hover over the water at once; this is three times as far, as a river's steps once were
     const cam = new ChaseCamera();
     const f = flown({ z: 30, height: 0, vx: 26 });
     cam.snap(f);
@@ -977,13 +977,14 @@ describe('over the island', () => {
           chase(game, cam, 90, { forward: 1, turn: 0, lift: HOVER_LIFT });
           let was = cam.position[2];
           chase(game, cam, 200, { forward: 1, turn, lift: HOVER_LIFT }, () => {
-            steps++;
+            if (!game.helicopter.landed) steps++;
             if (Math.abs(cam.position[2] - was) > 0.65) jolts++;
             was = cam.position[2];
           });
         }
     // a move of more than 0.65 in a step, most of them held up by a crown bowed over it: 4 of them, against 37 when it did
-    // not look along the arc it swings round, and 26 when it was only eased after the helicopter
+    // not look along the arc it swings round, and 26 when it was only eased after the helicopter. That was with a third of
+    // the way spent set down on a slope; it goes over them now, all of it is flown, and there are 9
     expect(steps).toBe(3200);
     expect(jolts).toBeLessThan(10);
   });
@@ -1039,7 +1040,8 @@ describe('over the island', () => {
       chase(game, cam, 60, { ...IDLE, turn }, watched);
       chase(game, cam, 180, IDLE, watched);
       // fallen back over the river or the clearing behind it, and swung round over the wood beside, it went to 36, 25 and 21
-      expect(most).toBeLessThan(18);
+      // (over the river it hangs 2.9 lower than it did then, over the water that is drawn, and the camera is no higher)
+      expect(most).toBeLessThan(19);
     },
   );
 
@@ -1050,10 +1052,11 @@ describe('over the island', () => {
     // a crown the wash has bowed over it comes onto it whole, the top of a tree leaning in, and the camera is lifted over it
     // as it does, never left in it: in the frames it was, eight of all these, it rose 5.31 in a frame at the most
     // (flown here through the thickest wood every way the trees within the wash's reach are all bowed, so no rise was held
-    // up by a crown at rest at all, and the look-ahead has nothing left to do)
+    // up by a crown at rest at all, and the look-ahead has nothing left to do). Those were with six in ten of the frames
+    // through the wood spent set down on a slope; it goes over them now, and they are fifteen
     expect(bowedRise).toBeGreaterThan(0);
     expect(bowedRise).toBeLessThan(6);
-    expect(bowedFrames).toBeLessThan(15);
+    expect(bowedFrames).toBeLessThan(18);
     // and every other move is its easing toward where it settles, which crossed 0.42 in a frame at the most before the
     // trees bowed, and 0.62 after; carried along by the helicopter's speed, 0.45
     expect(most).toBeLessThan(0.65);

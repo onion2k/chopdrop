@@ -591,8 +591,10 @@ export class Scene {
   }
 
   /**
-   * How high the water is drawn at (x, y), where the game has it at `level` or, as `-Infinity`, has none: under that where a river falls, by
-   * metres at a steep one, since the game flies by the level of the upper end for a whole square. Makes nothing.
+   * How high the water is drawn at (x, y), where there is some at `level` or, as `-Infinity`, none: under that where a river falls, by metres at
+   * a steep one, where `level` is a square's, which is its upper end's for the whole of it. What is told by where the helicopter is, the spray and
+   * the rings, hands it the level that is flown by, which is never under what is drawn (`Waters.flownAt`, and `besideAt` for what is damp on a beach).
+   * Makes nothing.
    */
   waterAt(x: number, y: number, level: number): number {
     if (!this.river) return level;

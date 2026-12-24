@@ -26,7 +26,7 @@ import { FIRE, PATCH } from './fire';
 import { bucketAt, bucketInWater } from './bucket';
 import { HELICOPTER, HOVER_OVER_WATER, type Controls } from './helicopter';
 import { TREE_STRIDE } from './island';
-import { BOARD, fireOf, inWindow, loadFor, onBoard, onPad, type Step } from './mission';
+import { BOARD, fireOf, inWindow, loadFor, onBoard, onPad, RING, type Step } from './mission';
 import { SWAY, type Sway } from './sway';
 import { DROP, NO_WATER, SCOOP } from './water';
 
@@ -108,7 +108,7 @@ export function checkInvariants(game: Game): string[] {
     if (h.landed && h.vz < 0)
       out.push(`sinking: the helicopter is on the ground ${where} and falling at ${h.vz.toFixed(3)}`);
     // over any water, a river too, by the island's own maps and not by anything the helicopter says of itself
-    const surface = game.waters.surfaceAt(h.x, h.y);
+    const surface = game.waters.flownAt(h.x, h.y);
     if (surface !== NO_WATER) {
       if (h.landed) out.push(`landed on water: the helicopter is landed ${where}, over water at ${surface.toFixed(2)}`);
       if (h.z < surface + HOVER_OVER_WATER - TOLERANCE)
@@ -135,11 +135,21 @@ export function checkInvariants(game: Game): string[] {
 export const SLIP = { speed: 14, most: 10, after: 2 };
 
 /**
+ * What being set down by a hill is: flown on for `after` seconds with nothing that would explain it, and caught by land that
+ * it would have been over had it climbed for them at `most` a second, half of what it can. A cliff may still have it, met at
+ * speed, or land that steepens faster than it can slow; and within `clear` of anything solid it may be kept from climbing by
+ * that, as between a bridge's deck and the bank. Of thirty-six thousand flights over the island five were caught, all by land
+ * that would have taken nine a second or more; with the help taken away, 930 of 931 would have taken under six.
+ */
+export const RISE = { after: 1.5, most: 6, clear: 10 };
+
+/**
  * Watches the helicopter a step at a time for what is wrong only by what has just been done to it. Slipping: at speed
  * it is turned by its bank and goes the way it faces, unless it is asked to slide, has been knocked off something solid
  * or stopped by the edge of the world, or has its skids on the ground. And climbing on the ground: skids down for more
- * than the step they met it in, with no lift asked, it goes neither up nor down. Without it a turn could go back to
- * being a skid, or a hillside carry it on up by itself, and look the same in every other rule.
+ * than the step they met it in, with no lift asked, it goes neither up nor down. And set down by a hill: flown straight on
+ * and not let down, it goes over land that rises into its way. Without it a turn could go back to being a skid, a hillside
+ * carry it on up by itself or stop it dead, and look the same in every other rule.
  */
 export class FlightWatch {
   /** How long it is since anything that would explain a slip. */
@@ -147,6 +157,14 @@ export class FlightWatch {
   /** Whether it had its skids down a step ago, and whether it is on the ground still and climbs unasked. */
   private down = false;
   private climbs = false;
+  /**
+   * How long it has been flown on with nothing to explain being set down, the floor it had a step ago, how high it was at
+   * each step of the last of it, and whether it has just been.
+   */
+  private on = 0;
+  private floor = Infinity;
+  private readonly heights: { at: number; z: number }[] = [];
+  private caught = false;
 
   constructor(private readonly game: Game) {}
 
@@ -156,6 +174,27 @@ export class FlightWatch {
     const b = h.bounds;
     const atEdge = h.x <= b.minX || h.x >= b.maxX || h.y <= b.minY || h.y >= b.maxY;
     this.clear = controls.strafe || solids.touched || atEdge || h.landed ? 0 : this.clear + dt;
+    // straight on and not let down
+    const easy =
+      controls.lift >= 0 &&
+      !controls.turn &&
+      !controls.strafe &&
+      !solids.touched &&
+      !atEdge &&
+      h.speed > HELICOPTER.overFrom &&
+      fromSolids(solids, h) > RISE.clear;
+    // the last height it had that is `after` seconds old or older
+    while (this.heights.length > 1 && this.on - this.heights[1].at >= RISE.after) this.heights.shift();
+    const had = this.heights.length && this.on - this.heights[0].at >= RISE.after ? this.heights[0].z : -Infinity;
+    this.caught = easy && h.landed && !this.down && h.floor > this.floor && h.floor <= had + RISE.most * RISE.after;
+    this.floor = h.floor;
+    if (easy && !h.landed) {
+      this.on += dt;
+      this.heights.push({ at: this.on, z: h.z });
+    } else {
+      this.on = 0;
+      this.heights.length = 0;
+    }
     this.climbs = this.down && h.landed && controls.lift <= 0 && h.vz !== 0;
     this.down = h.landed;
   }
@@ -167,6 +206,10 @@ export class FlightWatch {
       return [
         `still climbing on the ground: the helicopter at ${h.x.toFixed(2)},${h.y.toFixed(2)}, landed, goes up at ${h.vz.toFixed(2)} with no lift asked`,
       ];
+    if (this.caught)
+      return [
+        `set down by a hill: the helicopter at ${h.x.toFixed(2)},${h.y.toFixed(2)}, flown on at ${h.speed.toFixed(1)} with its height held, was not taken over it`,
+      ];
     if (this.clear < SLIP.after || h.speed < SLIP.speed) return [];
     const ahead = h.vx * Math.cos(h.yaw) + h.vy * Math.sin(h.yaw);
     const slip = (Math.acos(Math.min(1, Math.max(-1, ahead / h.speed))) * 180) / Math.PI;
@@ -175,6 +218,15 @@ export class FlightWatch {
       `slipping: the helicopter at ${h.x.toFixed(2)},${h.y.toFixed(2)},${h.z.toFixed(2)} goes ${h.speed.toFixed(1)}, ${slip.toFixed(1)} degrees off the way it faces, and the most is ${SLIP.most}`,
     ];
   }
+}
+
+/** How far the helicopter's middle is from the nearest thing solid, a ring as far as the ball about it. */
+function fromSolids(solids: Game['solids'], { x, y, z }: Pick<Game['helicopter'], 'x' | 'y' | 'z'>): number {
+  const middle = z + HELICOPTER.size.middle;
+  let away = solids.distanceAt(x, y, middle);
+  for (const r of solids.rings)
+    away = Math.min(away, Math.hypot(x - r.x, y - r.y, middle - r.z) - r.opening - 2 * RING.tube);
+  return away;
 }
 
 /**

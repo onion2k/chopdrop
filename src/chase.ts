@@ -222,7 +222,7 @@ export class ChaseCamera {
       t = this.target;
     const { vx = 0, vy = 0, vz = 0 } = f;
     // Carried along with it, so that what is eased is the view and not the flying. It is carried by its speed and not by
-    // how far it has moved, since low over a river it is lifted over each step in the water at once, by up to four and a half metres.
+    // how far it has moved, since where it is lifted at once, as it is coming off a shore onto the hover over the water, the view would jump with it.
     p[0] += vx * dt;
     p[1] += vy * dt;
     p[2] += vz * dt * C.carryUp;

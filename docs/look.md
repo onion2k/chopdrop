@@ -266,8 +266,9 @@ of the sheet faces, or they meet down the middle as on a feather; and it is whit
 wherever the sheet lands (`landedOf`), or it ends in a hem. Where a pool stands over
 a drop the sheet ends well inside the hill, or the swell would carry it out through
 the wall, and `cover-things.ts` lays stones along the rim. What
-touches a river is put at the height it is drawn at (`scene.waterAt`): the game
-flies by a level that is metres over it at a fall. `mouths.ts` is
+touches a river is put at the height it is drawn at (`scene.waterAt`), and the
+helicopter hangs over a level that goes down evenly with it (`Waters.flownAt`);
+a square's own level is metres over it at a fall. `mouths.ts` is
 how far a river's brown goes on into the sea. `ripples.ts` is what the rotor and the
 bucket stir.
 
@@ -329,7 +330,8 @@ by a fire. `pour.ts` is a tankful let go: ropes of water that fall, the splash w
 they come down and the steam. `dust.ts` is what the rotor raises off dry ground, of
 whatever lies there, which `underfoot.ts` reads from the ground's own picture: it
 begins out from the middle, where the pad is that the player has come down to see. Off
-wet ground it raises a little mist and nothing else (`wetted`). The
+wet ground it raises a little mist and nothing else (`wetted`), and off a beach less
+the nearer it is to the level of its own water (`Waters.besideAt`). The
 dust is lit as the ground there is, which `underfoot.ts` finds by looking toward the
 sun for a crown or a hill: lit as in the open, it was the brightest thing in a wood.
 `trunks.ts` is what a fire climbs. `column.ts` is the tall smoke over each fire, placed

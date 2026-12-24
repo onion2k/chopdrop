@@ -76,6 +76,7 @@ describe('the fuzzer', () => {
       'slid',
       'landed',
       'met rising land',
+      'went over a hill',
       'reached the ceiling',
       'touched the edge',
       'trees swayed',

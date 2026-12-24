@@ -46,8 +46,9 @@ export interface Sheet {
 }
 
 /**
- * How high the sheet is drawn at (x, y), or `-Infinity` where it is not. Where a river falls this is under the level the game flies by, which is
- * the upper end's for a whole square: what is seen to touch the water is put by this. Makes nothing.
+ * How high the sheet is drawn at (x, y), or `-Infinity` where it is not. Where a river falls this is under the level of its square, which is
+ * the upper end's for the whole of it: what is seen to touch the water is put by this, and the helicopter flies by one like it (`Waters.flownAt`).
+ * Makes nothing.
  */
 export function sheetAt(
   { drawn }: Pick<Sheet, 'drawn'>,

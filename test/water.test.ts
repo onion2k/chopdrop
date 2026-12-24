@@ -13,6 +13,7 @@ import { Fire, PATCH } from '../src/fire';
 import { Game } from '../src/game';
 import { HOVER_LIFT, HOVER_OVER_WATER } from '../src/helicopter';
 import { seeded } from '../src/random';
+import { riverSheet, sheetAt } from '../src/river-sheet';
 import { DROP, NO_WATER, OpenWater, SCOOP, Tank, Waters, inDrop, watersOf } from '../src/water';
 import { DT, waterSpots } from './helpers';
 
@@ -383,6 +384,76 @@ describe('every water, a river too', () => {
     // and the sea beside it is water
     expect(waters.surfaceAt(spots.sea.x, spots.sea.y)).toBe(island.seaLevel);
     expect(water.surfaceAt(spots.sea.x, spots.sea.y)).toBe(island.seaLevel);
+  });
+
+  it("is flown over by a level that goes down a river evenly: the river's own along it, and water in the same places", () => {
+    const off: number[] = [];
+    for (const { points } of island.rivers)
+      for (let k = 0; k < points.length; k += 4)
+        off.push(Math.abs(waters.flownAt(points[k], points[k + 1]) - points[k + 2]));
+    off.sort((a, b) => a - b);
+    expect(off.length).toBeGreaterThan(4000);
+    // but for where a river comes down beside itself, and at the lip of a lake; by the square, one in ten was 1.4 m off
+    expect(off[Math.floor(off.length * 0.9)]).toBeLessThan(0.2);
+    expect(off[Math.floor(off.length * 0.97)]).toBeLessThan(0.8);
+    const { minX, maxX, minY, maxY } = island.bounds;
+    const random = seeded(3);
+    let wet = 0;
+    for (let n = 0; n < 20000; n++) {
+      const [x, y] = [minX + random() * (maxX - minX), minY + random() * (maxY - minY)];
+      const flown = waters.flownAt(x, y);
+      expect(flown === NO_WATER, `${x.toFixed(1)}, ${y.toFixed(1)}`).toBe(waters.surfaceAt(x, y) === NO_WATER);
+      expect(Number.isNaN(flown)).toBe(false);
+      // still water is flown over by its own level, to the bit
+      if (water.surfaceAt(x, y) !== NO_WATER) expect(flown).toBe(water.surfaceAt(x, y));
+      if (flown !== NO_WATER) wet++;
+    }
+    expect(wet).toBeGreaterThan(1000);
+    expect(waters.flownAt(1e6, 0)).toBe(NO_WATER);
+  });
+
+  it("is known on its beach too, by what is wet there: a lake's own level, and a river's evenly, where it is flown over", () => {
+    const { cell, originX, originY, cols } = island.terrain;
+    let [beaches, falls] = [0, 0];
+    for (let j = 0; j < cols - 1; j++)
+      for (let i = 0; i < cols - 1; i++)
+        for (const [u, v] of [
+          [0.5, 0.5],
+          [0.1, 0.9],
+          [0.9, 0.1],
+        ]) {
+          const [x, y] = [originX + (i + u) * cell, originY + (j + v) * cell];
+          const [beside, flown, square] = [waters.besideAt(x, y), waters.flownAt(x, y), waters.levelAt(x, y)];
+          expect(beside, `${x}, ${y}`).toBe(flown === NO_WATER ? square : flown);
+          if (flown === NO_WATER && square !== NO_WATER) beaches++;
+          if (flown !== NO_WATER && Math.abs(flown - square) > 0.5) falls++;
+        }
+    expect(beaches, 'places on a beach').toBeGreaterThan(200);
+    expect(falls, 'places where a river falls').toBeGreaterThan(100);
+    expect(waters.besideAt(1e6, 0)).toBe(NO_WATER);
+  });
+
+  it('is flown over by the river as it is drawn: never with its skids in it, and at a fall not metres over it', () => {
+    const sheet = riverSheet(island, 0.3);
+    const { cell, originX, originY, cols } = island.terrain;
+    const over: number[] = [];
+    for (let j = 0; j < cols - 1; j++)
+      for (let i = 0; i < cols - 1; i++)
+        for (const [u, v] of [
+          [0.5, 0.5],
+          [0.1, 0.9],
+          [0.9, 0.1],
+        ]) {
+          const [x, y] = [originX + (i + u) * cell, originY + (j + v) * cell];
+          const level = waters.surfaceAt(x, y);
+          if (level === NO_WATER || water.surfaceAt(x, y) !== NO_WATER) continue;
+          const drawn = Math.min(level, sheetAt(sheet, island.terrain, x, y));
+          if (drawn > island.ground.heightAt(x, y)) over.push(waters.flownAt(x, y) - drawn);
+        }
+    over.sort((a, b) => a - b);
+    expect(over.length).toBeGreaterThan(2000);
+    expect(over[0]).toBeGreaterThan(0.8 - HOVER_OVER_WATER);
+    expect(over[Math.floor(over.length * 0.95)]).toBeLessThan(0.1);
   });
 
   it('has a lake as the open water has it', () => {

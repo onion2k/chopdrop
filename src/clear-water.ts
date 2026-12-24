@@ -4,8 +4,8 @@
  * shallows seen to the bottom with the light playing on the sand, over a blue deep.
  *
  * It is only looked at. What is water, how high it lies and what may be done over it is `water.ts`'s, which knows nothing
- * of this: the surface drawn heaves by a hand or so about the level the game flies by, and where a river falls it is drawn lower than that, down
- * with the ground (`river-sheet.ts`).
+ * of this: the surface drawn heaves by a hand or so about the level the game flies by, and a river is drawn, and flown over, down
+ * with the ground (`river-sheet.ts`, `runs.ts`).
  */
 import type { ClearWater } from 'artshape-render/game/clear';
 import type { ShoreField } from 'artshape-render/game/shore';

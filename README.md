@@ -109,8 +109,9 @@ everything and it hangs where it is. Coming down, it is cushioned over the
 last few metres and touches gently, sliding on a little if it was still
 moving, and it lifts off once its rotor has wound up. It starts landed on
 the home pad, climbs to a ceiling of 220, above every peak, and sets down on
-whatever land is under it: a pad, a field, or a hillside that rises to meet
-it, which it has to lift over. Over water it hangs a metre and a half over
+whatever land is under it: a pad, a field, or a hillside. Flown low at a
+hill it goes up over it by itself, slowing for a steep one, unless **Shift**
+is held, which sets it down on the slope. Over water it hangs a metre and a half over
 the surface and will not land.
 
 On a phone it is flown by touch: a stick under the left thumb, which comes
@@ -160,7 +161,7 @@ is fixed, and no baseline is moved to make it green.
     src/finds.ts       the hidden packages found, and the radar that hears the nearest
     src/water.ts       where the water is, which nothing lands on, and the bucket's fill and drop
     src/clear-water.ts how the water looks, and how far each place on it is from a shore, for the surf
-    src/runs.ts        the river nearest each corner of the land's grid, which it is drawn by
+    src/runs.ts        the river nearest each corner of the land's grid, which it is drawn and flown over by
     src/river-sheet.ts the rivers as they are drawn, one sheet over the land's own grid, down with the ground where they fall
     src/far-foam.ts    the renderer's surf put right far off, where it flickered
     src/ripples.ts     the rings on the water, from under the rotor and from the bucket

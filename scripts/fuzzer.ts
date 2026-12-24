@@ -575,7 +575,8 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         places: true,
         weight: 3,
         go() {
-          // flown low at land that rises ahead: a hill, a ridge, a mountain side, which sets it on the slope or has it climb
+          // flown low at land that rises ahead: a hill, a ridge, a mountain side, which it goes over, or is set down on with
+          // the lift down
           let x = 0,
             y = 0,
             yaw = 0;
@@ -594,11 +595,13 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
             if (rise > 12) break;
           }
           heli.placeAbove(x, y, between(0.5, 6), yaw);
-          // a third of them climb as they go, and the rest only fly at it, nudging their height by tapping the lift
-          // about one frame in two or three, as a player does
-          controls = { forward: 1, turn: 0, lift: random() < 0.33 ? 1 : 0 };
+          // a third of them climb as they go, a third are let down a little, as a lever is, and are met by the slope, and the
+          // rest only fly at it, half of those nudging their height by tapping the lift about one frame in two or three, as a
+          // player does
+          const how = random();
+          controls = { forward: 1, turn: 0, lift: how < 0.33 ? 1 : how < 0.66 ? -0.02 : 0 };
           hold.busy = Math.floor(between(150, 300));
-          if (controls.lift === 0) {
+          if (how > 0.83) {
             hold.tap.on = 1;
             hold.tap.every = 2 + Math.floor(random() * 2);
           }
@@ -1108,6 +1111,9 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         const ownFall = Math.max(0, -wasClimb + HELICOPTER.climbAccel * DT) * DT;
         if (heli.floor > wasFloor && wasZ - wasFloor > ownFall) count(happened, 'met rising land');
       }
+      // carried up by the land rising into its way, faster than a tap of the lift just let go of takes it
+      if (controls.lift === 0 && wasClimb < 4 && heli.vz >= 4 && !game.solids.touched)
+        count(happened, 'went over a hill');
       if (!wasAtCeiling && heli.z === HELICOPTER.ceiling) count(happened, 'reached the ceiling');
       if (!wasAtEdge && touchingEdge()) count(happened, 'touched the edge');
       if (hold.landing && landed()) hold.busy = 0;
@@ -1125,13 +1131,11 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
           }
         }
       }
+      // what is wrong for a step alone, as being set down is, is asked at every one
+      const flown = watch.problems();
+      if (flown.length) return fail(flown);
       if (frame % CHECK_EVERY === 0) {
-        const problems = [
-          ...checkInvariants(game),
-          ...watch.problems(),
-          ...checkCamera(rig, game, sizes),
-          ...startProblems,
-        ];
+        const problems = [...checkInvariants(game), ...checkCamera(rig, game, sizes), ...startProblems];
         // what is collected only grows within a game, which needs the count from the last check
         if (game.collection.count < collectedAt)
           problems.push(
