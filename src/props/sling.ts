@@ -8,6 +8,7 @@ import { HOOK } from '../heli-lines';
 import { placeFrame } from '../matrix';
 import { HUES } from './coats';
 import { Maker, SECTION, clamp, mix3, mottleAt, noiseAt, seen, smooth, times, type Coating, type V3 } from './maker';
+import { Swing } from './swing';
 
 export const SLING = {
   /** How far under the hook the parcel's lid is at the most, and the least of that for which any legs are drawn. */
@@ -17,24 +18,14 @@ export const SLING = {
   rests: 0.02,
   /** Up between the skids: how far forward of the middle, and how much of its size it is drawn. */
   tucked: { forward: 0.25, size: 0.88 },
-  /** How much of the helicopter's own tilt is what hangs from it pulled aside by, and how soon its swing is spent, of what would stop it dead. */
-  follows: 0.75,
-  damped: 0.24,
   /** How fast the legs run out again when the ground has dropped away under them, in metres a second. */
   runs: 5,
-  /** A step in time, in seconds of the game, past which it is not swung through but put where it would hang. */
-  jump: 0.25,
 } as const;
-/** What anything falls by, in metres a second a second. */
-const GRAVITY = 9.81;
 
 export class Sling {
-  /** How far to the east and to the north its hook is of what hangs from it, for each metre it is long, and how fast that is changing. */
-  private readonly off = new Float64Array(4);
+  private readonly swing = new Swing();
   /** How far under the hook the lid was last. */
   private lid = 0;
-  /** When it was last written, or never. */
-  private was = NaN;
 
   constructor(
     private readonly tall: number,
@@ -43,12 +34,12 @@ export class Sling {
 
   /** Nothing is hanging, so that what is picked up next begins from rest. */
   rest(): void {
-    this.was = NaN;
+    this.swing.rest();
   }
 
   /** How far under the skids the parcel's foot is, in metres: nought with it up between them, and with none. */
   get reach(): number {
-    return Number.isNaN(this.was) ? 0 : Math.max(0, this.lid + this.tall - HOOK[2]);
+    return this.swing.hangs ? Math.max(0, this.lid + this.tall - HOOK[2]) : 0;
   }
 
   /**
@@ -56,31 +47,16 @@ export class Sling {
    * its skids `room` over what is under them.
    */
   write(crates: Float32Array, legs: Float32Array, body: Float32Array, yaw: number, room: number, t: number): boolean {
-    const { long, least, rests, tucked, follows, damped, runs, jump } = SLING;
-    const { off, tall, wide } = this;
-    const step = t - this.was;
-    this.was = t;
-    const steady = !(step >= 0 && step <= jump);
+    const { long, least, rests, tucked, runs } = SLING;
+    const { swing, tall, wide } = this;
+    const step = swing.since(t);
     // how far the lid can be under the hook with the parcel's foot no lower than the ground, and how much of it is up between the skids
     const reach = Math.min(long, room - rests + HOOK[2] - tall);
-    this.lid = steady ? reach : Math.min(reach, this.lid + runs * step);
+    this.lid = step < 0 ? reach : Math.min(reach, this.lid + runs * step);
     const { lid } = this;
     const out = smooth(HOOK[2] - tall, 0.1, lid);
-    // it swings about its hook, and hangs along what the rotor pulls by and not straight down
-    if (steady) {
-      off[0] = body[8] * follows;
-      off[1] = body[9] * follows;
-      off[2] = off[3] = 0;
-    } else {
-      const quick = GRAVITY / (Math.max(0.3, lid) + tall / 2);
-      const n = Math.ceil(step * 120);
-      for (let k = 0; k < n; k++)
-        for (let c = 0; c < 2; c++) {
-          off[c + 2] +=
-            (((body[8 + c] * follows - off[c]) * quick - 2 * damped * Math.sqrt(quick) * off[c + 2]) * step) / n;
-          off[c] += (off[c + 2] * step) / n;
-        }
-    }
+    swing.follow(body, Math.max(0.3, lid) + tall / 2, step);
+    const { off } = swing;
     // on the ground it stands level, and near it no further over than its corners have room for
     const over = Math.max(0, room - rests - (lid - HOOK[2] + tall));
     const leans = Math.hypot(off[0], off[1]);
