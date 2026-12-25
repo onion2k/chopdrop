@@ -166,7 +166,9 @@ says why. Look at every picture.
   putting out every burning patch within `DROP.splash` of the helicopter as
   it flies on; `game.pour` is what is left of it. `src/fire.ts` is a fire's
   patches, unburnt, burning or out: spread on a fixed beat while its level
-  is going (`SPREAD`), put out by a pour, and lit again at its start
+  is going (`SPREAD`) until a pour puts any of it out (`hit`), after which it
+  never grows and its last `EMBERS.left` go out by themselves, one each
+  `EMBERS.each` seconds; and lit again at its start
   `FIRE.relight` after its level stops or its last change; the trees
   standing on each patch (`treesOnPatches`, by `PATCH.half`), drawn burnt
   while it burns or is out; the places are `FIRES` in `arena.ts`, each lit
@@ -472,7 +474,8 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   of the 10 lit); flown by the autopilot, the bucket put out near the water
   and the fire and stowed between, dipped at the hover inside the fire's
   run and poured through the middle of what burns at 30 m; ruled by
-  `checkTank` and `checkFires`; dipped, let down and flown over by the
+  `checkTank`, `checkFires` and `FireWatch` (once hit it never gains a patch), and by
+  `test/levels.test.ts`, which has a pilot with an unsteady aim put each out in two buckets 99 times in a hundred; dipped, let down and flown over by the
   fuzzer's "dip", "the bucket", "let down onto water" and "over a fire";
   the ground and the bucket drawn by `scene.ts`, the flames and smoke by
   `effects.ts` and `column.ts`, blown by `src/wind.ts`, the words, the

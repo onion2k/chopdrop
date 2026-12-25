@@ -11,7 +11,7 @@
  * fingers, and the particles move as frames are drawn: stepped with `stepDrawn`, never waited on.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { FIRE } from '../src/fire';
+import { EMBERS, FIRE } from '../src/fire';
 import { HOVER_LIFT } from '../src/helicopter';
 import { DROP, SCOOP } from '../src/water';
 import { events, fingers, leverTravel, start, watch } from './game';
@@ -250,6 +250,60 @@ test('the bucket out, filled and taken to the west fire begins its level on arri
   expect(problems).toEqual([]);
 });
 
+/** A place to hold the helicopter where the pour of one bucket begins and leaves the west fire its last few, on its ten lit patches. */
+const LEAVES_A_FEW = (() => {
+  const lit = WEST.patches.slice(0, WEST.lit);
+  const over = (x: number, y: number, r: number) => lit.filter((p) => Math.hypot(p.x - x, p.y - y) <= r).length;
+  for (const p of lit)
+    for (let a = 0; a < 2 * Math.PI; a += 0.2) {
+      const [x, y] = [p.x + 3 * Math.cos(a), p.y + 3 * Math.sin(a)];
+      const left = WEST.lit - over(x, y, DROP.splash);
+      if (left > 0 && left <= EMBERS.left && over(x, y, DROP.over - 1) > 0) return { x, y };
+    }
+  throw new Error('no place leaves the last few');
+})();
+
+/** One bucket that leaves the last few: "Nearly out" with the bucket out and empty, and the fire out by itself with the helicopter gone home. */
+async function goesOut(page: Page, putOut: () => Promise<void>) {
+  const problems = watch(page);
+  await start(page, { seed: 11, paused: true, save: { best: {} } });
+  await putOut();
+  expect(await refill(page), 'filled').toBeGreaterThan(0);
+  await page.evaluate(({ x, y }) => {
+    const g = window.game!;
+    g.teleport(x, y - 45, 30, 0);
+    g.stepDrawn(2);
+    g.teleport(x, y, 30, 0);
+    g.stepDrawn(60);
+  }, LEAVES_A_FEW);
+  const left = await state(page);
+  expect(left.mission.level).toBe(WEST.id);
+  expect(left.fires[0].burning).toBeGreaterThan(0);
+  expect(left.fires[0].burning).toBeLessThanOrEqual(EMBERS.left);
+  expect([left.bucket.out, left.tank.full]).toEqual([true, false]);
+  await expect(goal(page)).toHaveText('Nearly out');
+  // the arrow is to the fire still, a few metres off, and not to the water
+  expect(parseInt((await page.locator('#hud .far').textContent())!)).toBeLessThan(40);
+  await page.evaluate(
+    (frames) => {
+      const g = window.game!;
+      g.teleport(-111, -399, 30, 0);
+      g.step(frames);
+    },
+    EMBERS.left * EMBERS.each * 60,
+  );
+  const done = await state(page);
+  expect(done.mission.level).toBeNull();
+  expect(done.last).toMatchObject({ id: WEST.id });
+  await expect(page.locator('#hud .toast h2')).toHaveText('Fire out!');
+  expect(await page.evaluate(() => window.game!.invariants())).toEqual([]);
+  expect(problems).toEqual([]);
+}
+
+test('a fire down to its last few says it is nearly out and goes out by itself', async ({ page }) => {
+  await goesOut(page, () => page.keyboard.press('b'));
+});
+
 test('then the autopilot puts it out: the toast "Fire out!", the time on the panel, and the fire lit again after', async ({
   page,
 }) => {
@@ -305,6 +359,10 @@ test('then the autopilot puts it out: the toast "Fire out!", the time on the pan
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('says a fire is nearly out the same', async ({ page }) => {
+    await goesOut(page, () => page.locator('#hud .bucket').tap());
+  });
 
   test('the bucket put out by a tap and filled over the lake: the loader and the badge are clear of the bar', async ({
     page,

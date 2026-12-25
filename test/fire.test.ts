@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { FIRES, type FirePlace } from '../src/arena';
-import { FIRE, Fire, PATCH, SPREAD, treesOnPatches } from '../src/fire';
+import { EMBERS, FIRE, Fire, PATCH, SPREAD, treesOnPatches } from '../src/fire';
 import { TREE_STRIDE } from '../src/island';
 import { theIsland } from '../src/arena';
 import { DROP } from '../src/water';
@@ -35,6 +35,7 @@ describe('a fire', () => {
   it('says its numbers once: a patch catches every 15 s from one 9 m off, a fire left is lit again after 3 s, and a bucket out begins its level within 60 m', () => {
     expect(SPREAD).toEqual({ every: 15, reach: 9 });
     expect(FIRE).toEqual({ relight: 3, near: 60 });
+    expect(EMBERS).toEqual({ left: 3, each: 3 });
   });
 
   it('starts with the first `lit` patches burning and the rest unburnt', () => {
@@ -108,7 +109,7 @@ describe('a fire', () => {
       // A is out and B is burning, a patch beside it
       expect(fire.douse(-11, 0)).toBe(1);
       expect(states(fire)).toEqual([PATCH.out, PATCH.burning, PATCH.unburnt]);
-      run(fire, 31, true);
+      run(fire, 2.9, true);
       expect(states(fire)).toEqual([PATCH.out, PATCH.burning, PATCH.unburnt]);
     });
 
@@ -211,6 +212,85 @@ describe('a fire', () => {
       expect([out.x, out.y]).toEqual([8, 0]);
       fire.douse(0, 0);
       expect(fire.nearestBurning(26, 3, out)).toBe(false);
+    });
+  });
+
+  describe('hit', () => {
+    /** Ten in a row 8 m apart, and ten more that could catch. */
+    const row = () =>
+      laid(
+        Array.from({ length: 20 }, (_, k) => k * 8),
+        10,
+      );
+
+    it('never gains a patch again while its level is going, though it is still burning well', () => {
+      const fire = row();
+      expect(fire.hit).toBe(false);
+      expect(fire.douse(-8, 0)).toBe(2);
+      expect(fire.hit).toBe(true);
+      run(fire, 100, true);
+      expect(fire.burning).toBe(8);
+      expect(fire.dying).toBe(false);
+    });
+
+    it('is not hit by water that puts nothing out, and spreads on', () => {
+      const fire = row();
+      expect(fire.douse(-100, 0)).toBe(0);
+      expect(fire.hit).toBe(false);
+      run(fire, 15.1, true);
+      expect(fire.burning).toBe(11);
+    });
+
+    it('goes out by itself from three left, one each 3 s, and so within 9 s; four do not', () => {
+      const four = laid([0, 8, 100, 108, 116, 124], 6);
+      four.douse(4, 0);
+      run(four, 60, true);
+      expect(four.burning).toBe(4);
+      expect(four.dying).toBe(false);
+      const three = laid([0, 8, 100, 108, 116], 5);
+      three.douse(4, 0);
+      expect(three.dying).toBe(true);
+      run(three, 2.9, true);
+      expect(three.burning).toBe(3);
+      run(three, 0.2, true);
+      expect(three.burning).toBe(2);
+      run(three, 2.8, true);
+      expect(three.burning).toBe(2);
+      run(three, 3.2, true);
+      expect(three.burning).toBe(0);
+      expect(three.dying).toBe(false);
+      expect(states(three)).toEqual([2, 2, 2, 2, 2]);
+    });
+
+    it('counts the first 3 s from the drop, whatever the beat of the spread had come to', () => {
+      const fire = laid([0, 100, 108], 3);
+      run(fire, 14.8, true);
+      fire.douse(0, 0);
+      run(fire, 2.9, true);
+      expect(fire.burning).toBe(2);
+    });
+
+    it('does not go out by itself before it is hit, however few burn, nor while its level is not going', () => {
+      const few = laid([0, 100], 2);
+      run(few, 60, true);
+      expect(few.burning).toBe(2);
+      const left = laid([0, 100, 108], 3);
+      left.douse(0, 0);
+      expect(left.dying, 'for the words').toBe(true);
+      run(left, 2.9, false);
+      expect(left.burning).toBe(2);
+    });
+
+    it('forgets it was hit as it is lit again, by itself or at once', () => {
+      const fire = row();
+      fire.douse(-8, 0);
+      run(fire, 3.1, false);
+      expect(fire.hit).toBe(false);
+      run(fire, 15.1, true);
+      expect(fire.burning).toBe(11);
+      fire.douse(0, 0);
+      fire.relight();
+      expect(fire.hit).toBe(false);
     });
   });
 

@@ -1,7 +1,8 @@
 /**
  * A fire's patches: each is unburnt, burning or out, held in a typed array made once. A fire starts with its first
  * `lit` patches burning. While its level is going it spreads, a patch at a time on a fixed beat and a fixed order, so
- * the same flight gives the same fire; a pour puts out what it reaches; and a fire that is not going and has been
+ * the same flight gives the same fire; a pour puts out what it reaches, and from the first that puts any out it spreads
+ * no more; its last few patches go out by themselves, so that a trip for water is never flown for an ember; and a fire that is not going and has been
  * changed is lit again at its start a few seconds after its last change, so a fire put out, left, or put out while
  * another level was going is ready to be flown again. Without it there is no fire to fight, and one that is never lit
  * again can be fought once.
@@ -25,6 +26,13 @@ export const PATCH = { unburnt: 0, burning: 1, out: 2, half: 4 } as const;
  * one of the fire's own.
  */
 export const SPREAD = { every: 15, reach: 9 };
+
+/**
+ * How a fire that has been hit ends: with `left` patches burning or fewer, one more goes out by itself every `each` seconds while its level is
+ * going. The first good drop puts out all but one or two, and those cost another trip to the water, by which time the
+ * fire had grown back: it was the last of a fire that took the time, and not the fighting of it.
+ */
+export const EMBERS = { left: 3, each: 3 };
 
 /**
  * How long a fire that is not going waits, after its last change, before it is lit again at its start, and how near a burning patch the helicopter's middle comes, with the bucket out and nothing going, to
@@ -81,7 +89,9 @@ export class Fire {
   burning: number;
   /** The seconds since the fire last changed, by a drop or by catching, or since its level was left if that was later: what the wait to be lit again is counted from. 0 while its level is going. */
   quiet = 0;
-  /** The seconds since a patch last caught while the level was going, which the spread's beat is counted in. */
+  /** Whether water has put any of it out since it was lit: it spreads no more, and its last few go out by themselves. */
+  hit = false;
+  /** The seconds since a patch last caught while the level was going, or went out once it is hit, which the beat of the spread and of the embers is counted in. */
   private beat = 0;
   /** Whether it has changed since it was lit at its start, so a fire that has not is never lit again for nothing. */
   private changed = false;
@@ -104,6 +114,16 @@ export class Fire {
     return true;
   }
 
+  /** Whether it needs no more water: hit, and so few left burning that they go out by themselves. */
+  get dying(): boolean {
+    return this.hit && this.burning > 0 && this.burning <= EMBERS.left;
+  }
+
+  /** How long since the last beat, of the spread or of the embers, in seconds: for the game's rules to read. */
+  get waited(): number {
+    return this.beat;
+  }
+
   /** One step of `dt` seconds; `going` is whether this fire's level is the one going. Makes nothing. */
   step(dt: number, going: boolean): void {
     // the wait to be lit again is counted from the later of its last change and its level being left, so while the level
@@ -112,7 +132,9 @@ export class Fire {
     else this.quiet += dt;
     if (going) {
       this.beat += dt;
-      if (this.beat >= SPREAD.every) {
+      if (this.hit) {
+        if (this.dying && this.beat >= EMBERS.each) this.fade();
+      } else if (this.beat >= SPREAD.every) {
         this.beat -= SPREAD.every;
         this.spread();
       }
@@ -141,7 +163,11 @@ export class Fire {
       this.states[k] = PATCH.out;
       out++;
     }
-    if (out > 0) this.change(-out);
+    if (out > 0) {
+      this.hit = true;
+      this.beat = 0;
+      this.change(-out);
+    }
     return out;
   }
 
@@ -212,6 +238,13 @@ export class Fire {
     }
   }
 
+  /** The last burning patch in the list gone out by itself, which is the furthest from the fire's middle, so it dies inward. */
+  private fade(): void {
+    this.states[this.states.lastIndexOf(PATCH.burning)] = PATCH.out;
+    this.beat = 0;
+    this.change(-1);
+  }
+
   /** The count moved by `by`, and the wait to be lit again started over. */
   private change(by: number): void {
     this.burning += by;
@@ -231,5 +264,6 @@ export class Fire {
     this.quiet = 0;
     this.beat = 0;
     this.changed = false;
+    this.hit = false;
   }
 }

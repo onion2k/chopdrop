@@ -1113,7 +1113,10 @@ test.describe('what it looks like', () => {
     await sceneNear(page);
     await hideStats(page);
     const now = await page.evaluate(() => window.game!.state());
-    expect(now.ground, 'three burn and seven are burnt in the west fire, twenty burn in the others').toEqual({
+    expect(
+      now.ground,
+      'in the west fire two burn, one is just out by itself and glowing still, and seven are burnt; twenty burn in the others',
+    ).toEqual({
       burning: 23,
       burnt: 7,
     });

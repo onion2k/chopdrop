@@ -30,7 +30,7 @@ import { Game } from '../src/game';
 import { BOARD, WINCH, type Step } from '../src/mission';
 import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, Helicopter, IDLE, type Controls } from '../src/helicopter';
 import { ChaseCamera } from '../src/chase';
-import { FlightWatch, checkCamera, checkInvariants } from '../src/invariants';
+import { FireWatch, FlightWatch, checkCamera, checkInvariants } from '../src/invariants';
 import { TREE_STRIDE } from '../src/island';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS, TREE_KINDS, TREE_SHAPE } from '../src/arena';
 import { HANDLING, Progress, memoryStore } from '../src/progress';
@@ -223,6 +223,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
     // the camera as the page has it, over the ground and the treetops, put behind the helicopter wherever it is put
     const rig = new ChaseCamera(game.island.ground, game.crown, game.solids);
     const watch = new FlightWatch(game);
+    const fires = new FireWatch(game);
     rig.snap(heli);
     const sizes = TREE_KINDS.map((kind) => TREE_SHAPE[kind]);
     const { bounds } = heli;
@@ -1098,6 +1099,9 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       const wasSwaying = game.sway.count;
       game.step(DT, controls);
       watch.step(DT, controls);
+      const wentOut = fires.faded;
+      fires.step();
+      if (fires.faded > wentOut) count(happened, 'embers went out');
       rig.step(DT, heli);
       if (game.solids.touched) {
         // the solid touched: a structure, if the nearest is within its reach of its middle, and a ring if not
@@ -1148,7 +1152,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         }
       }
       // what is wrong for a step alone, as being set down is, is asked at every one
-      const flown = watch.problems();
+      const flown = [...watch.problems(), ...fires.problems()];
       if (flown.length) return fail(flown);
       if (frame % CHECK_EVERY === 0) {
         const problems = [...checkInvariants(game), ...checkCamera(rig, game, sizes), ...startProblems];

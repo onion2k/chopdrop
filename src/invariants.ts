@@ -22,7 +22,7 @@ import { CHASE, type ChaseCamera } from './chase';
 import { washAt, type Wash } from './downwash';
 import type { Game } from './game';
 import { RADAR } from './finds';
-import { FIRE, PATCH } from './fire';
+import { EMBERS, FIRE, PATCH } from './fire';
 import { bucketAt, bucketInWater } from './bucket';
 import { HELICOPTER, HOVER_OVER_WATER, type Controls } from './helicopter';
 import { TREE_STRIDE } from './island';
@@ -283,6 +283,9 @@ export function checkFires(game: Game): string[] {
     if (fire.burning > states.length || fire.burning < 0)
       out.push(`${id} burns ${fire.burning} of ${states.length} patches`);
     if (id === going) {
+      // hit, and down to its last few, it is going out by itself
+      if (fire.hit && burning <= EMBERS.left && fire.waited > EMBERS.each + TOLERANCE)
+        out.push(`${id} has ${burning} left, and none has gone out for ${fire.waited.toFixed(2)} s`);
       if (burning === 0) out.push(`${id} is going, and none of it burns`);
       if (game.mission.current?.kind === 'arrive') out.push(`${id} is going, and is at its arrival`);
     } else if (!fire.atStart && !(fire.quiet < FIRE.relight + TOLERANCE))
@@ -291,6 +294,35 @@ export function checkFires(game: Game): string[] {
       );
   }
   return out;
+}
+
+/**
+ * What must hold of the fires from one step to the next: one that has been hit never has more burning than it had, until it is lit again,
+ * which has it not hit. Kept beside the game and stepped after it, as the flight's is.
+ */
+export class FireWatch {
+  private readonly had: number[];
+  private grown = '';
+  /** How many patches have gone out by themselves, for the fuzzer to count. */
+  faded = 0;
+
+  constructor(private readonly game: Game) {
+    this.had = game.fires.map(() => Infinity);
+  }
+
+  step(): void {
+    this.grown = '';
+    this.game.fires.forEach((fire, k) => {
+      if (fire.hit && fire.burning > this.had[k])
+        this.grown = `${fire.id} was hit and grew from ${this.had[k]} burning to ${fire.burning}`;
+      if (fire.hit && fire.burning === this.had[k] - 1 && this.game.pour === 0) this.faded++;
+      this.had[k] = fire.hit ? fire.burning : Infinity;
+    });
+  }
+
+  problems(): string[] {
+    return this.grown ? [this.grown] : [];
+  }
 }
 
 /**

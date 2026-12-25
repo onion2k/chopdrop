@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS, theIsland, type Collectible } from '../src/arena';
-import { FIRE, PATCH, SPREAD, treesOnPatches } from '../src/fire';
+import { EMBERS, FIRE, PATCH, SPREAD, treesOnPatches } from '../src/fire';
 import { Game, KNOCK } from '../src/game';
 import { BUCKET } from '../src/bucket';
 import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER } from '../src/helicopter';
@@ -1361,17 +1361,49 @@ describe('water bombing, in the game', () => {
   it('spreads while its level is going, one patch each 15 s, and not before it is begun', () => {
     const { game } = played();
     wait(game, 20);
-    expect(game.fire(west.id).burning).toBe(west.lit);
+    const fire = game.fire(west.id);
+    expect(fire.burning).toBe(west.lit);
+    game.begin(west.id);
+    wait(game, SPREAD.every - 0.5);
+    expect(fire.burning).toBe(west.lit);
+    wait(game, 1);
+    expect(fire.burning).toBe(west.lit + 1);
+    expect(game.mission.level?.id).toBe(west.id);
+    // and hit, it spreads no more
     scoop(game);
     over(game);
-    const before = game.fire(west.id).burning;
-    // put the helicopter somewhere that is no part of it, and let the level go on: the beat has run for the pour, which
-    // the level began at the start of
-    wait(game, SPREAD.every - DROP.pour - 0.5);
-    expect(game.fire(west.id).burning).toBe(before);
-    wait(game, 1);
-    expect(game.fire(west.id).burning).toBe(before + 1);
-    expect(game.mission.level?.id).toBe(west.id);
+    const after = fire.burning;
+    expect(after).toBeGreaterThan(EMBERS.left);
+    wait(game, 2 * SPREAD.every);
+    expect(fire.burning).toBe(after);
+    expect(checkInvariants(game)).toEqual([]);
+  });
+
+  it('finishes by itself with three left or fewer, wherever the helicopter has gone, and keeps the time', () => {
+    const { game, told } = played();
+    game.begin(west.id);
+    const fire = game.fire(west.id);
+    // water where it reaches all of what is lit but the last few, as a good drop does
+    const lit = west.patches.slice(0, west.lit);
+    const leaves = (x: number, y: number) => lit.filter((q) => Math.hypot(q.x - x, q.y - y) > DROP.splash).length;
+    let at: { x: number; y: number } | null = null;
+    for (let d = 0; d < DROP.splash && !at; d += 0.5)
+      for (let a = 0; a < 2 * Math.PI && !at; a += 0.1) {
+        const [x, y] = [west.x + d * Math.cos(a), west.y + d * Math.sin(a)];
+        if (leaves(x, y) === EMBERS.left) at = { x, y };
+      }
+    fire.douse(at!.x, at!.y);
+    expect(fire.dying).toBe(true);
+    game.helicopter.placeAbove(game.island.pads[0].x, game.island.pads[0].y, 20, 0);
+    told.length = 0;
+    for (let f = 0; f < 9.1 / DT; f++) {
+      game.step(DT, { forward: 0, turn: 0, lift: HOVER_LIFT });
+      expect(checkInvariants(game)).toEqual([]);
+    }
+    expect(game.mission.level).toBeNull();
+    expect(game.last?.id).toBe(west.id);
+    expect(told[0]).toBe(`fire out ${west.id}`);
+    expect(told[1]).toMatch(new RegExp(`^finished ${west.id} `));
   });
 
   it('flies a fire level through with scoops and drops: told in order, its time kept, and the fire lit again after', () => {

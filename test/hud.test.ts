@@ -582,6 +582,16 @@ describe('the words of a fire', () => {
     expect(wantsWater(undefined, bucket(true, false))).toBe(false);
   });
 
+  it('says a fire that is going out by itself is nearly out, whatever the bucket, and sends nobody for water', () => {
+    const west = fire('west-lake-fire');
+    const words = (out: boolean, full: boolean, dying: boolean) =>
+      stepWords(west, west.steps[1], [], { n: 0, of: 0 }, { burning: 2, out, full, touch: false, dying });
+    for (const out of [true, false])
+      for (const full of [true, false]) expect(words(out, full, true)).toBe('Nearly out');
+    expect(words(true, false, false)).toBe('Hover low over the water to fill the bucket');
+    expect(wantsWater(west.steps[1], { out: true, full: false }, true)).toBe(false);
+  });
+
   it('names the loader "Filling the bucket" for the tank filling, and a winch or a parcel as before', () => {
     expect(loaderWords(null, undefined, true)).toBe('Filling the bucket');
     expect(loaderWords(null, going, true)).toBe('Filling the bucket');

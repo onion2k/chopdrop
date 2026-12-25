@@ -21,6 +21,8 @@ import { DROP, inDrop } from '../src/water';
 import { SEA, TREE_STRIDE } from '../src/island';
 import { RING, RINGS, crossed, type Gate, type Level, type Ring } from '../src/mission';
 import { Solids, type Block } from '../src/solids';
+import { Fire } from '../src/fire';
+import { seeded } from '../src/random';
 import { DT } from './helpers';
 
 const { pads, ground, lakes, trees, treeCount, bounds } = theIsland();
@@ -1294,7 +1296,60 @@ const FIRE = {
   crownMargin: 2,
 };
 
+/**
+ * A fire put out by a pilot who is not the autopilot: each pass comes in from about the water's side at 8 to 20 m/s, aimed at the nearest of
+ * what burns or its middle and `err` metres off it, as often one side as the other; then `trip` seconds to the water and back. The buckets and the
+ * seconds it took, by the fire's own rules. The autopilot begins with the bucket full and flies through the very middle, so its one drop said a
+ * fire was quick when a player was at it for minutes.
+ */
+function foughtBy(place: (typeof FIRES)[number], trip: number, err: number, random: () => number) {
+  const fire = new Fire(place);
+  const aim = { x: 0, y: 0, z: 0 };
+  const flat = () => 0;
+  let [t, buckets] = [0, 0];
+  const step = () => {
+    t += DT;
+    fire.step(DT, true);
+  };
+  const water = Math.atan2(place.run.from.y - place.y, place.run.from.x - place.x);
+  while (fire.burning > 0 && buckets < 20 && t < 3600) {
+    const way = water + random() - 0.5;
+    const [ux, uy] = [Math.cos(way), Math.sin(way)];
+    if (random() < 0.5) fire.burningMiddle(aim);
+    else fire.nearestBurning(place.x + ux * 80, place.y + uy * 80, aim);
+    const speed = 8 + 12 * random();
+    const off = Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random()) * err;
+    let [full, pour] = [true, 0];
+    for (let d = 50; d > -50 && fire.burning > 0; d -= speed * DT) {
+      const h = { x: aim.x + ux * d - uy * off, y: aim.y + uy * d + ux * off, z: 30 };
+      step();
+      if (full && fire.dropReaches(h, flat)) {
+        [full, pour] = [false, DROP.pour];
+        buckets++;
+      }
+      if (pour > 0) fire.douse(h.x, h.y);
+      pour -= DT;
+    }
+    // a pass that missed comes round again; one that did not goes for more water
+    for (let f = 0; f < (full ? 8 : trip) / DT && fire.burning > 0; f++) step();
+  }
+  return { t, buckets };
+}
+
 describe('the fires', () => {
+  it('are out in two buckets nearly always, and mostly in one, by a pilot with 75 s to the water and back who comes over 8 m off', () => {
+    for (const place of FIRES) {
+      const random = seeded(7);
+      const goes = Array.from({ length: 200 }, () => foughtBy(place, 75, 8, random));
+      const share = (n: number) => goes.filter((g) => g.buckets <= n).length / goes.length;
+      const times = goes.map((g) => g.t).sort((a, b) => a - b);
+      expect(share(1), `${place.id} by one`).toBeGreaterThan(0.6);
+      expect(share(2), `${place.id} by two`).toBeGreaterThanOrEqual(0.99);
+      expect(times[100], `${place.id}, the middle of them`).toBeLessThan(30);
+      expect(times[180], `${place.id}, one in ten is slower`).toBeLessThan(110);
+    }
+  });
+
   const apartBy = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
   const { terrain, sea } = theIsland();
   const across = terrain.cols - 1;

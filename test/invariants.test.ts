@@ -7,6 +7,7 @@ import { DROP, SCOOP } from '../src/water';
 import { BOARD, DELIVERY, RING, WINCH, type Level, type Ring } from '../src/mission';
 import {
   SLIP,
+  FireWatch,
   FlightWatch,
   RISE,
   checkCamera,
@@ -980,6 +981,32 @@ describe('what must hold of the fires', () => {
       expect(checkFires(game), `frame ${f}`).toEqual([]);
     }
     expect(game.fire(west.id).burning).toBeGreaterThan(west.lit);
+  });
+
+  it('reports a fire hit that grows, and one down to its last few of which none goes out', () => {
+    const { game } = newGame();
+    game.begin(west.id);
+    const fire = game.fire(west.id);
+    const watch = new FireWatch(game);
+    // not yet hit, it may grow
+    fire.states[west.lit] = 1;
+    fire.burning++;
+    watch.step();
+    expect(watch.problems()).toEqual([]);
+    fire.douse(west.patches[west.lit - 1].x + 12, west.patches[west.lit - 1].y);
+    watch.step();
+    expect(watch.problems()).toEqual([]);
+    const k = fire.states.indexOf(2);
+    fire.states[k] = 1;
+    fire.burning++;
+    watch.step();
+    expect(watch.problems().join()).toMatch(/was hit and grew/);
+    fire.states.fill(2);
+    fire.states[0] = 1;
+    fire.burning = 1;
+    expect(checkFires(game)).toEqual([]);
+    (fire as unknown as { beat: number }).beat = 3.5;
+    expect(checkFires(game).join()).toMatch(/has 1 left, and none has gone out for 3.50 s/);
   });
 
   it('reports a patch in no known state', () => {

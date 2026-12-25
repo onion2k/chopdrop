@@ -90,6 +90,8 @@ export interface FireWords {
   out: boolean;
   full: boolean;
   touch: boolean;
+  /** Whether it is going out by itself, and needs no more water. */
+  dying?: boolean;
 }
 const NO_FIRE: FireWords = { burning: 0, out: false, full: false, touch: false };
 
@@ -98,9 +100,13 @@ export function needsWater(bucket: Readonly<{ out: boolean; full: boolean }>): b
   return bucket.out && !bucket.full;
 }
 
-/** Whether the arrow points at the nearest water and not at the goal: a fire's step with the bucket out and empty. */
-export function wantsWater(step: Step | undefined, bucket: Readonly<{ out: boolean; full: boolean }>): boolean {
-  return fireOf(step) !== null && needsWater(bucket);
+/** Whether the arrow points at the nearest water and not at the goal: a fire's step with the bucket out and empty, unless the fire is `dying` and wants none. */
+export function wantsWater(
+  step: Step | undefined,
+  bucket: Readonly<{ out: boolean; full: boolean }>,
+  dying = false,
+): boolean {
+  return fireOf(step) !== null && !dying && needsWater(bucket);
 }
 
 /**
@@ -139,7 +145,8 @@ export function stepWords(
   if (step.kind === 'gate') return `Fly ${step.label}`;
   if (step.kind === 'winch') return `Hover over ${step.who}`;
   if (step.kind === 'board') return `Land beside ${step.who}`;
-  if (step.kind === 'arrive' || step.kind === 'fire') return fireWords(fire, fire.burning, fire.touch);
+  if (step.kind === 'arrive' || step.kind === 'fire')
+    return fire.dying ? 'Nearly out' : fireWords(fire, fire.burning, fire.touch);
   const site = pads[step.pad].site;
   if (step.kind === 'land') {
     const person =
@@ -554,7 +561,7 @@ export class Hud {
   private wordsKey = -1;
   private words = '';
   /** What a fire's words are made from, written in place each frame the bar shows them so that nothing is made. */
-  private readonly fireNow: FireWords = { burning: 0, out: false, full: false, touch: false };
+  private readonly fireNow = { burning: 0, out: false, full: false, touch: false, dying: false };
   /** The burning patch the arrow points at, for a fire guided to or flown to free, written in place. */
   private readonly burningAt = { x: 0, y: 0, z: 0 };
   /** The toast shown, and those waiting behind it. */
@@ -728,12 +735,16 @@ export class Hud {
     fire.full = bucket.full;
     fire.touch = this.touch;
     fire.burning = 0;
+    fire.dying = false;
     if (step) {
       subject = step;
       const fireId = fireOf(step);
-      if (fireId !== null) fire.burning = game.fire(fireId).burning;
+      if (fireId !== null) {
+        fire.burning = game.fire(fireId).burning;
+        fire.dying = game.fire(fireId).dying;
+      }
       // a fire's arrow is to the nearest water with the bucket out and empty, and to the nearest patch burning otherwise
-      to = wantsWater(step, bucket) ? game.nearestWater() : d.goal!;
+      to = wantsWater(step, bucket, fire.dying) ? game.nearestWater() : d.goal!;
     } else if (game.guided) {
       subject = game.guided;
       // shown the way: the point is worked out once for the level, since the game does not change it
@@ -770,7 +781,8 @@ export class Hud {
           : h;
     }
     // the words are made when the subject changes, or a fire's count or the bucket does, and not on every frame
-    const key = ((fire.burning * 2 + (fire.out ? 1 : 0)) * 2 + (fire.full ? 1 : 0)) * 2 + (fire.touch ? 1 : 0);
+    const flags = (fire.out ? 1 : 0) + (fire.full ? 2 : 0) + (fire.touch ? 4 : 0) + (fire.dying ? 8 : 0);
+    const key = fire.burning * 16 + flags;
     if (subject !== this.wordsFor || key !== this.wordsKey) {
       this.wordsFor = subject;
       this.wordsKey = key;

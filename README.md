@@ -52,10 +52,10 @@ northern wood far from water, each under a column of dark smoke that leans
 in the wind: B, or the badge by the radar, puts the bucket out, letting it
 down into a lake or the sea fills it, and flying over the flames, up to 40 m
 over the ground, pours it out along the way, one or two buckets putting out
-a fire that has not grown. Arriving at a fire with the bucket out begins the
+a fire. Arriving at a fire with the bucket out begins the
 level and its clock, and the trees it burns stand black and bare, so the
-flames show through them. A fire spreads while it
-is fought, and is out when no patch burns. A level's end is told
+flames show through them. A fire spreads until
+the first water lands on it, and its last three patches go out by themselves. A level's end is told
 in a toast with its time and a button to fly it again, and flight carries on.
 **R** puts the level going, or the last one flown, back at its start at any
 time. A player who has done nothing yet is shown the way to the first
