@@ -46,6 +46,7 @@ describe('progress', () => {
       earlier: {},
       collected: [],
       found: [],
+      picture: 'auto',
     });
     expect([...new Progress(memoryStore(store.json)).best]).toEqual([...p.best]);
   });
@@ -63,6 +64,7 @@ describe('progress', () => {
       earlier: {},
       collected: [],
       found: [],
+      picture: 'auto',
     });
   });
 
@@ -105,6 +107,18 @@ describe('progress', () => {
     );
     expect(Object.fromEntries(p.best)).toEqual({ 'first-delivery': 40 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('keeps how the player would have the picture, and takes one it does not know for none', () => {
+    const store = memoryStore();
+    const p = new Progress(store);
+    expect(p.picture).toBe('auto');
+    p.picture = 'smooth';
+    expect(p.fresh, 'a choice of picture is nothing flown').toBe(true);
+    p.persist();
+    expect(new Progress(memoryStore(store.json)).picture).toBe('smooth');
+    for (const odd of ['"finest"', '3', 'null', '["sharp"]'])
+      expect(new Progress(memoryStore(`{"best": {}, "picture": ${odd}}`)).picture, odd).toBe('auto');
   });
 
   it('keeps a level it does not list, as a save written by a later game has, and writes it back', () => {

@@ -1,7 +1,7 @@
 /** Stepping the picture down on a slow machine: a rung at a time, for frames that are slow and stay slow, and never back up by itself. */
 import { describe, expect, it } from 'vitest';
 import { FULL_ECONOMY } from 'artshape-render/game/renderer';
-import { FRAME_BUDGET_MS, Governor, RUNGS, pixelsFor, shareFor } from '../src/quality';
+import { FRAME_BUDGET_MS, Governor, PHONE_RUNGS, RUNGS, ladderFor, pixelsFor, shareFor } from '../src/quality';
 
 /**
  * Frames `gap` apart, `n` of them, into the governor, each of which cost `work` to draw and have the GPU finish (as
@@ -171,5 +171,89 @@ describe('the quality ladder', () => {
     expect(lost.at, 'one that is no number is none asked for').toBe(0);
     feed(lost, 90, 10_000);
     expect(lost.at).toBe(RUNGS.length - 1);
+  });
+});
+
+describe('a phone’s ladder', () => {
+  it('is for a small screen, either way up, and not for a tablet’s or a desk’s', () => {
+    for (const [w, h] of [
+      [390, 844],
+      [844, 390],
+      [430, 932],
+      [360, 640],
+    ])
+      expect(ladderFor(w, h), `${w} by ${h}`).toBe(PHONE_RUNGS);
+    for (const [w, h] of [
+      [1280, 800],
+      [820, 1180],
+      [744, 1133],
+      [1728, 1000],
+    ])
+      expect(ladderFor(w, h), `${w} by ${h}`).toBe(RUNGS);
+  });
+
+  it('begins with a picture over three times as fine as a desk’s to a point, and draws fewer pixels in all than a desk’s big window', () => {
+    const drawn = (rung: (typeof RUNGS)[number], w: number, h: number, screen: number) =>
+      w * h * (pixelsFor(rung, screen) * shareFor(rung, screen)) ** 2;
+    expect(drawn(PHONE_RUNGS[0], 390, 844, 3) / drawn(RUNGS[0], 390, 844, 3)).toBeGreaterThan(3);
+    // the biggest there are
+    expect(drawn(PHONE_RUNGS[0], 440, 956, 3)).toBeLessThan(drawn(RUNGS[0], 1728, 1000, 1.5));
+  });
+
+  it('only ever takes things away, pixels first and shadows last, and is no blurrier at its worst than a desk’s', () => {
+    const has = PHONE_RUNGS.map(({ economy: e, pixels, drawn, ripples, cover, rain }) => [
+      drawn,
+      pixels,
+      cover,
+      rain,
+      +ripples,
+      e.points ? 1 : 0,
+      e.shadows ? 1 : 0,
+    ]);
+    for (let r = 1; r < has.length; r++) {
+      has[r].forEach((much, k) => expect(much, `rung ${r}`).toBeLessThanOrEqual(has[r - 1][k]));
+      expect(has[r][0]).toBeLessThan(has[r - 1][0]);
+    }
+    expect(has[1].slice(1)).toEqual(has[0].slice(1));
+    expect(PHONE_RUNGS.slice(0, -1).every((r) => r.economy.shadows)).toBe(true);
+    const worst = PHONE_RUNGS[PHONE_RUNGS.length - 1];
+    expect(worst.drawn).toBeGreaterThan(RUNGS[RUNGS.length - 1].drawn);
+    // drawn with nothing the desk's is not, or there would be shaders to compile that nothing waits for
+    const looks = (rungs: readonly (typeof RUNGS)[number][]) =>
+      new Set(rungs.map((r) => JSON.stringify({ ...r.economy, grass: 0 })));
+    expect(looks(PHONE_RUNGS)).toEqual(looks(RUNGS));
+    for (const rung of PHONE_RUNGS)
+      for (const screen of [1, 2, 2.6, 3, 4]) expect(shareFor(rung, screen)).toBeGreaterThanOrEqual(0.5);
+  });
+});
+
+describe('a picture the player chose', () => {
+  it('is held however slow it is, at the top, the middle or the bottom of whichever ladder', () => {
+    for (const ladder of [RUNGS, PHONE_RUNGS])
+      for (const [picture, at] of [
+        ['sharp', 0],
+        ['balanced', 2],
+        ['smooth', ladder.length - 1],
+      ] as const) {
+        const g = new Governor(undefined, ladder);
+        g.choose(picture);
+        expect(g.at, picture).toBe(at);
+        feed(g, 90, 10_000);
+        expect(g.at, picture).toBe(at);
+        expect(g.rung).toBe(ladder[at]);
+      }
+  });
+
+  it('is given back to be chosen for them, from the top again, and judged afresh', () => {
+    const g = new Governor(undefined, PHONE_RUNGS);
+    feed(g, 90, 10_000);
+    expect(g.at).toBe(PHONE_RUNGS.length - 1);
+    g.choose('auto');
+    expect(g.at).toBe(0);
+    // most of the way to a step, which is forgotten as it is chosen again
+    expect(feed(g, FRAME_BUDGET_MS * 1.5, g.window - 1)).toBe(0);
+    g.choose('auto');
+    expect(feed(g, FRAME_BUDGET_MS * 1.5, g.window - 1)).toBe(0);
+    expect(feed(g, FRAME_BUDGET_MS * 1.5, 1)).toBe(1);
   });
 });

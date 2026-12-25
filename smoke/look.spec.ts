@@ -1953,3 +1953,50 @@ test.describe('a storm on a phone, upright', () => {
     expect(problems).toEqual([]);
   });
 });
+
+for (const [name, viewport] of [
+  ['upright', { width: 390, height: 844 }],
+  ['sideways', { width: 844, height: 390 }],
+] as const) {
+  test.describe(`an iPhone, ${name}`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true });
+
+    test('how to fill the screen, told where a page may not', async ({ page }) => {
+      const problems = watch(page);
+      await page.addInitScript(() => {
+        Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false });
+        Object.defineProperty(Navigator.prototype, 'standalone', { get: () => false });
+      });
+      await start(page, { seed: 11, paused: true });
+      await page.locator('#hud .fill-screen').tap();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.evaluate(() => window.game!.step(1));
+      await hideStats(page);
+      await plainCanvas(page);
+      await expect(page).toHaveScreenshot(`fill-steps-${name}.png`, TOLERANCE);
+      expect(problems).toEqual([]);
+    });
+  });
+}
+
+test.describe('on a phone with three pixels to a point, as they have', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+
+  test('the island is drawn finely enough for its screen', async ({ page }) => {
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { home } = g.content();
+      g.teleport(home.x, home.y, 25, home.yaw);
+      g.chase();
+      g.step(60);
+    });
+    await rested(page);
+    await expect(page).toHaveScreenshot('phone-sharp.png', {
+      ...TOLERANCE,
+      scale: 'device',
+      // the helicopter with the wood and the towers behind it, which is enough to tell by and a tenth of the file
+      clip: { x: 115, y: 300, width: 160, height: 210 },
+    });
+  });
+});

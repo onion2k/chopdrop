@@ -281,7 +281,8 @@ says why. Look at every picture.
   never back up: first the pixels the scene is drawn with, then what the lamps
   light, the water's finest ripples and half of what grows, then the shadows; and fewer of the drops of rain at each.
   Never the particles, which a fire and a flare are found by. The game does not
-  know of it. `?rung=N` holds one.
+  know of it. `?rung=N` holds one. A phone has a ladder of its own, five rungs and finer (`PHONE_RUNGS`, `ladderFor`), and the
+  player may hold the picture from the panel, sharpest, balanced or smoothest (`choose`), kept in the save as `picture`.
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
   at a point, from where the helicopter is, how fast its rotor turns and how
   hard it is pulling (`thrust`).
@@ -484,6 +485,16 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   parcel in `props/sling.ts`, the skids and the hover in `stance.ts`; ruled by `test/swing.test.ts` (never in the ground
   or the skids, in the water when the game has it there, no jump at any frame rate), `test/sling.test.ts` and
   `test/stance.test.ts`; flown by key in `smoke/swing.spec.ts`; pictured (`bucket-swung.png`, `skids-down.png`).
+- **The filled screen**, for anything asked of the phone and not of the game: `wayToFill` in `fill-screen.ts` says whether
+  the browser is asked (`ask`), the player is told how to use the home screen (`add`, an iPhone) or nothing is offered;
+  the game held while the steps are read (`held` in `main.ts`); the manifest and the icons in `public/`, everything in it
+  by where it is from the page; ruled by `test/fill-screen.test.ts`; tapped, with an iPhone stood in for, in
+  `smoke/fill.spec.ts`; pictured (`fill-steps-upright.png`, `fill-steps-sideways.png`). That the bars go is seen only on a real phone.
+- **The choice of picture**, for a setting: a row over the levels in `panel.ts`, its words `pictureWords`, applied and
+  kept by the page (`picture` in `main.ts`), read from the save with a default (`progress.ts`); its keys kept from the
+  flying's; ruled by `test/quality.test.ts` and the saves; worked by key and by tap, and every phone rung drawn, in
+  `smoke/picture.spec.ts`; a big phone's frame held to the budget by the perf gate; pictured in the `panel` pictures and
+  `phone-sharp.png`.
 - **The course**, for a level of more than one kind of step: `gate` and
   `land` steps in `mission.ts`, a gate passed by the ring's rule with a
   rectangle for its opening; put into words by `hud.ts`; flown by the

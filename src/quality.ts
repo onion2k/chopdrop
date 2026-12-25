@@ -20,6 +20,12 @@
  * two things of each frame, how long it was since the last and how long this one took to draw and have the GPU finish, and
  * steps down only when the player sees too few a second and the drawing is most of what each takes.
  *
+ * A phone has a ladder of its own. The rungs are so many pixels to a point of the screen, and a phone's screen has few points and
+ * many pixels to each, held close: by a desk's rungs it was drawn one pixel for eight of its own. By its own it is drawn four to a
+ * point at the top, which is still fewer in all than a desk's big window, and steps down through more of them, since phones are further apart.
+ *
+ * A player may choose instead, and then it is not the governor's to change (`Governor.choose`).
+ *
  * It is handed the frames' lengths and says which rung; the page applies it, and the game knows nothing of it. The ladder and
  * its governor are Ooergolf's, whose rungs thin its grass.
  */
@@ -90,6 +96,27 @@ export const RUNGS: readonly Rung[] = [
   rung(1, 0.6, 0.25, 0.3, { points: false, shadows: false }, false),
 ];
 
+/** The same for a phone. None is drawn with less than a half each way of what is shown, under which the leaves come and go. */
+export const PHONE_RUNGS: readonly Rung[] = [
+  rung(3, 2, 1, 1),
+  rung(3, 1.5, 1, 1),
+  rung(2, 1.08, 1, 0.75),
+  rung(1.5, 0.85, 0.5, 0.5, { points: false }, false),
+  rung(1.5, 0.75, 0.25, 0.3, { points: false, shadows: false }, false),
+];
+
+/** How many points a phone's screen is the short way, at the most: either way up, since the way it is held is not what it is. */
+const PHONE = 500;
+
+/** The ladder for a screen of so many points. */
+export function ladderFor(width: number, height: number): readonly Rung[] {
+  return Math.min(width, height) <= PHONE ? PHONE_RUNGS : RUNGS;
+}
+
+/** What a player may have the picture be: chosen for them as they fly, or held at the best there is, between, or the quickest to draw. */
+export const PICTURES = ['auto', 'sharp', 'balanced', 'smooth'] as const;
+export type Picture = (typeof PICTURES)[number];
+
 /** How many pixels are shown to a point on `rung`, on a screen that has `screen` of them. */
 export function pixelsFor(rung: Readonly<Rung>, screen: number): number {
   return Math.min(screen || 1, rung.pixels);
@@ -104,21 +131,32 @@ export class Governor {
   /** Which rung it is on. */
   at: number;
   /** Whether the rung was chosen, and is not the governor's to change. */
-  private readonly held: boolean;
+  private held: boolean;
   /** How many frames it judges on, and waits after a step before judging again: two seconds at 60, and `JUDGE_MS` if that is sooner. */
   readonly window = 120;
   private gaps = 0;
   private works = 0;
   private seen = 0;
 
-  /** On the first rung, and free to step down; or held on the rung `asked` for, if there is one. */
-  constructor(asked = NaN) {
+  /** On the first rung of `ladder`, and free to step down; or held on the rung `asked` for, if there is one. */
+  constructor(
+    asked = NaN,
+    readonly ladder: readonly Rung[] = RUNGS,
+  ) {
     this.held = !Number.isNaN(asked);
-    this.at = this.held ? Math.trunc(Math.max(0, Math.min(RUNGS.length - 1, asked))) : 0;
+    this.at = this.held ? Math.trunc(Math.max(0, Math.min(ladder.length - 1, asked))) : 0;
+  }
+
+  /** The picture as a player would have it: held on a rung, or from the top again and free to step down. */
+  choose(picture: Picture): void {
+    const last = this.ladder.length - 1;
+    this.held = picture !== 'auto';
+    this.at = picture === 'smooth' ? last : picture === 'balanced' ? Math.ceil(last / 2) : 0;
+    this.gaps = this.works = this.seen = 0;
   }
 
   get rung(): Rung {
-    return RUNGS[this.at];
+    return this.ladder[this.at];
   }
 
   /**
@@ -126,7 +164,7 @@ export class Governor {
    * rung has just changed. `work` is the last that was measured, which the page samples every few frames.
    */
   frame(gap: number, work: number): boolean {
-    if (this.held || this.at === RUNGS.length - 1) return false;
+    if (this.held || this.at === this.ladder.length - 1) return false;
     const counted = Math.min(gap, STALL_MS);
     this.gaps += counted;
     // no longer than the gap: what was being drawn when the page was hidden seems to have taken until it was back

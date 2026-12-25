@@ -359,6 +359,13 @@ time and never back up: first the pixels the scene is drawn with, then the water
 finest ripples, half of what grows, and last the shadows, and fewer of the drops at each. The particles are never
 taken, since a fire and a flare are found by them.
 
+A phone (a screen no more than 500 points the short way) has a ladder of its own,
+`PHONE_RUNGS`: its points are few and each has two or three pixels, held close, so
+by a desk's rungs it was drawn one pixel for eight of its own and looked it. It is
+drawn two each way to a point at the top, and steps down through five rungs. The
+player may hold either ladder at its top, middle or bottom from the panel
+(`Governor.choose`), and it is not stepped down then.
+
 Judge a change at a window of 1728×1000 at 1.5 pixels a point, over a wood and by
 a fire at night, which cost the most, on a clear day and in a storm (`?weather=storm`). And look at it from the chase camera, by day,
 with the sun low and by night, close to and from afar, still and moving.

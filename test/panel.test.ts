@@ -1,6 +1,6 @@
 /** The panel's one sum, headless: how its subtitle counts the levels done. The rest of it is DOM, worked in smoke/panel.spec.ts. */
 import { describe, expect, it } from 'vitest';
-import { kindIcon, kindLabel, packageRows, panelSubtitle, structureRows } from '../src/panel';
+import { kindIcon, kindLabel, packageRows, panelSubtitle, pictureWords, structureRows } from '../src/panel';
 
 describe('the subtitle', () => {
   it('counts the levels with a best time, and says how a level is found', () => {
@@ -102,5 +102,14 @@ describe("a level's kind icon", () => {
     expect(kindIcon('fire')).toContain('<svg');
     expect(kindIcon('fire')).not.toBe(kindIcon('rescue'));
     expect(kindIcon('delivery')).toBe('');
+  });
+});
+
+describe('the words under the choice of picture', () => {
+  it('say what the automatic one has come to, and that the others are always so', () => {
+    expect(pictureWords({ chosen: 'auto', down: 0, of: 4 })).toBe('As sharp as it goes, unless flying gets slow');
+    expect(pictureWords({ chosen: 'auto', down: 1, of: 4 })).toBe('Turned down 1 of 4 steps, to keep flying smooth');
+    for (const chosen of ['sharp', 'balanced', 'smooth'] as const)
+      expect(pictureWords({ chosen, down: 2, of: 4 })).toMatch(/^Always\./);
   });
 });

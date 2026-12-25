@@ -33,6 +33,7 @@ const EARLIER: Record<string, Record<string, number>> = {
   // the beach rescue was retired for the boat rescue: its time is kept, as any level the game does not list is
   '05-retired-level.json': { 'first-delivery': 38.4, 'beach-rescue': 37.5 },
   '06-handling.json': { 'first-delivery': 17.4, 'ring-trial': 25.8 },
+  '07-picture.json': { 'first-delivery': 17.4 },
 };
 
 /** The best time on each level as the helicopter flies now, which is what is shown: none in a save from before it did. */
@@ -43,6 +44,7 @@ const KEPT: Record<string, Record<string, number>> = {
   '04-found.json': {},
   '05-retired-level.json': {},
   '06-handling.json': { 'first-delivery': 31.2 },
+  '07-picture.json': { 'first-delivery': 31.2 },
 };
 
 /** What each save held of the structures collected, in order: none for a shape from before there were any. */
@@ -53,6 +55,7 @@ const COLLECTED: Record<string, string[]> = {
   '04-found.json': ['gorge-bridge'],
   '05-retired-level.json': ['gorge-bridge'],
   '06-handling.json': ['gorge-bridge'],
+  '07-picture.json': ['gorge-bridge'],
 };
 
 /** What each save held of the packages found, in order: none for a shape from before there were any. */
@@ -63,6 +66,7 @@ const FOUND: Record<string, string[]> = {
   '04-found.json': ['east-wood', 'west-shore-wood', 'from-a-later-game'],
   '05-retired-level.json': ['east-wood'],
   '06-handling.json': ['east-wood'],
+  '07-picture.json': ['east-wood'],
 };
 
 describe('saves from every shape the game has written', () => {
@@ -79,6 +83,8 @@ describe('saves from every shape the game has written', () => {
         expect(Object.fromEntries(p.earlier)).toEqual(EARLIER[file]);
         expect(p.collected).toEqual(COLLECTED[file]);
         expect(p.found).toEqual(FOUND[file]);
+        // chosen for them in a save from before there was a choice
+        expect(p.picture).toBe(file === '07-picture.json' ? 'sharp' : 'auto');
       });
 
       it('plays on from where it left off, every level it opens, and breaks no rule', () => {
@@ -109,6 +115,7 @@ describe('saves from every shape the game has written', () => {
         expect(Object.fromEntries(after.earlier)).toEqual(EARLIER[file]);
         expect(after.collected).toEqual(COLLECTED[file]);
         expect(after.found).toEqual(FOUND[file]);
+        expect(after.picture).toBe(before.picture);
       });
     });
   }

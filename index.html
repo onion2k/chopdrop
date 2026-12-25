@@ -5,6 +5,13 @@
   content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
 />
 <title>Chopdrop</title>
+<!-- put on a phone's home screen, it opens with none of the browser's bars; an iPhone takes its picture and how it is to look from these, and not from the manifest -->
+<meta name="theme-color" content="#0b0a10" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="apple-touch-icon" href="./icon-180.png" />
 <!-- inline, so the browser does not go asking for a /favicon.ico there is none of -->
 <link
   rel="icon"
@@ -262,12 +269,15 @@
   }
   /* the button a key would press, ringed in the gold of the words and not the browser's blue */
   #hud button:focus-visible,
-  #panel button:focus-visible {
+  #panel button:focus-visible,
+  #panel select:focus-visible,
+  #steps button:focus-visible {
     outline: 2px solid #ffc23a;
     outline-offset: 2px;
   }
   /* back to the levels, from the corner while a level is flown */
-  #hud .to-levels {
+  #hud .to-levels,
+  #hud .fill-screen {
     position: fixed;
     top: calc(14px + env(safe-area-inset-top));
     left: calc(14px + env(safe-area-inset-left));
@@ -286,6 +296,63 @@
     width: 20px;
     height: 20px;
     fill: #ffc23a;
+  }
+  /* under it, the button that fills the screen, for a finger alone: a desk's browser has a key for that */
+  #hud .fill-screen {
+    display: none;
+    top: calc(14px + 44px + 8px + env(safe-area-inset-top));
+  }
+  body.touching #hud .fill-screen {
+    display: grid;
+  }
+  #hud .fill-screen svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* and where no page may fill it, how to put the game on the home screen */
+  #steps {
+    width: min(360px, calc(100vw - 28px));
+    max-height: calc(100% - 28px);
+    overflow: auto;
+    padding: 18px 20px;
+    border-radius: 18px;
+    color: var(--ink);
+    background: rgba(14, 12, 20, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 15px;
+  }
+  #steps::backdrop {
+    background: rgba(11, 10, 16, 0.55);
+  }
+  #steps h2 {
+    margin: 0 0 6px;
+    font-size: 20px;
+    line-height: 1.25;
+  }
+  #steps p,
+  #steps ol {
+    margin: 0 0 10px;
+  }
+  #steps ol {
+    padding-left: 22px;
+  }
+  #steps b {
+    color: #ffc23a;
+  }
+  #steps button {
+    width: 100%;
+    min-height: 44px;
+    border: 0;
+    border-radius: 10px;
+    color: #14110c;
+    background: #ffb545;
+    font: inherit;
+    font-weight: 700;
   }
   /* the package radar, in the corner opposite the levels button: a dot that is grey when quiet and gold when a package is heard, with a ring sent out from it at each ping; it says nothing of direction, and a finger on it flies on */
   #hud .radar {
@@ -447,6 +514,32 @@
     margin-bottom: 14px;
     /* clear of the cross, which sits in the corner of the sheet */
     padding-right: 48px;
+  }
+  /* how the picture is drawn: a line over the levels, its words under it where there is no room beside */
+  #panel .picture {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 14px;
+  }
+  #panel .picture label {
+    font-weight: 700;
+  }
+  #panel .picture select {
+    min-height: 44px;
+    padding: 0 10px;
+    border-radius: 10px;
+    color: var(--ink);
+    background: #2a2832;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    font: inherit;
+    /* a phone zooms the page in on anything smaller */
+    font-size: 16px;
+  }
+  #panel .picture span {
+    color: var(--dim);
+    font-size: 13px;
   }
   #panel .close {
     position: absolute;

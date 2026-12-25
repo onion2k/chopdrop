@@ -15,6 +15,8 @@
  * every visit.
  */
 
+import { PICTURES, type Picture } from './quality';
+
 /** The key the save is kept under in the browser: given out with the first save, so kept. */
 export const KEY = 'chopdrop-save-v1';
 
@@ -52,6 +54,8 @@ export interface SaveShape {
   collected: string[];
   /** The packages found, by name, in the order they were. */
   found: string[];
+  /** How the player would have the picture drawn. */
+  picture: Picture;
 }
 
 /** Where the save is kept. */
@@ -115,6 +119,8 @@ export class Progress {
   readonly collected: string[] = [];
   /** The packages found, by name, in the order they were: public to be read, and added to only through `find`. */
   readonly found: string[] = [];
+  /** How the player would have the picture drawn: chosen for them until they say. It is no part of what they have done. */
+  picture: Picture = 'auto';
   /** Why the save in the store could not be read, if it could not; null if it was read, or there was none. */
   readonly refused: string | null = null;
 
@@ -163,6 +169,7 @@ export class Progress {
       earlier: Object.fromEntries(this.earlier),
       collected: [...this.collected],
       found: [...this.found],
+      picture: this.picture,
     };
   }
 
@@ -180,7 +187,8 @@ export class Progress {
       return 'it is not JSON';
     }
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'it is not a table';
-    const { handling, best, earlier, collected, found } = raw as Record<string, unknown>;
+    const { handling, best, earlier, collected, found, picture } = raw as Record<string, unknown>;
+    this.picture = PICTURES.find((p) => p === picture) ?? 'auto';
     this.readNames(collected, this.collected);
     this.readNames(found, this.found);
     this.readTimes(earlier, this.earlier);

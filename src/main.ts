@@ -30,6 +30,7 @@ import { keptBare } from './cover-kept';
 import { CoverLand, asDrawn } from './cover-land';
 import { Settled, footAt, sumOf } from './settled';
 import { Stance } from './stance';
+import { FillScreen } from './fill-screen';
 import { RotorDisc } from './rotor-disc';
 import { createContext } from 'artshape-render/gpu/context';
 import { noFog, type Fog } from 'artshape-render/game/fog';
@@ -80,7 +81,7 @@ import { onlyLooksOf } from './one-look';
 import { Panel } from './panel';
 import { Progress, browserStore } from './progress';
 import type { Wind } from './wind';
-import { Governor, pixelsFor, RUNGS, shareFor } from './quality';
+import { Governor, ladderFor, pixelsFor, shareFor } from './quality';
 import { seeded } from './random';
 import { Ripples, type Stirred } from './ripples';
 import { startFlags } from './props/course';
@@ -207,9 +208,11 @@ async function main() {
   const foul = new WeatherBuilds(ctx.device, GPURenderPassEncoder.prototype, (code, label) =>
     inRain.through(code, label),
   );
+  // a phone's or a desk's, whichever it is opened on, and that from then on
+  const ladder = ladderFor(innerWidth, innerHeight);
   const lowerLooks = onlyLooksOf(
     ctx.device,
-    RUNGS.map((rung) => rung.economy),
+    ladder.map((rung) => rung.economy),
   );
   const ours = new Ours(ctx.device);
   const clouds = new CloudBank(ctx.device, innerHeight > innerWidth);
@@ -394,6 +397,13 @@ async function main() {
       carryOn();
     },
     close: carryOn,
+    picture: (picture) => {
+      progress.picture = picture;
+      progress.persist();
+      governor.choose(picture);
+      takeRung();
+      return pictureNow();
+    },
   });
 
   // ---- the scene ----
@@ -480,12 +490,15 @@ async function main() {
   if (matchMedia('(pointer: coarse)').matches) input.by = 'touch';
   input.onBucket = toggleBucket;
   input.onAgain = () => {
-    if (!panel.shown) flyAgain();
+    if (!held()) flyAgain();
   };
   const touchView = new TouchView(input, document.getElementById('stage')!);
-  /** The bucket put out or taken in, by its key or its button: the player's to do, and never while the panel is up and the game held behind it. */
+  const fillScreen = new FillScreen(document.getElementById('hud')!, () => input.touch.release());
+  /** Whether the game is held: behind the panel, or while a player reads how to fill the screen. */
+  const held = () => panel.shown || fillScreen.told;
+  /** The bucket put out or taken in, by its key or its button: the player's to do, and never while the game is held. */
   function toggleBucket() {
-    if (!panel.shown) game.toggleBucket();
+    if (!held()) game.toggleBucket();
   }
   /** The helicopter put at the start of the level named `id`, nothing begun. */
   function play(id: string) {
@@ -517,6 +530,7 @@ async function main() {
     panel.show(
       levelRows(game),
       game.mission.level?.id ?? null,
+      pictureNow(),
       game.collection.ids,
       game.finds.ids,
       progress.earlier.size,
@@ -548,9 +562,12 @@ async function main() {
   less.addEventListener('change', calm);
   calm();
 
-  // ?rung=N puts the picture on a rung of the quality ladder and holds it there; without it, the governor chooses
+  // ?rung=N puts the picture on a rung of the quality ladder and holds it there; without it, it is as the player chose, or the governor does
   const asked = query.get('rung');
-  const governor = new Governor(asked === null ? undefined : +asked);
+  const governor = new Governor(asked === null ? undefined : +asked, ladder);
+  if (asked === null) governor.choose(progress.picture);
+  /** How the picture is drawn, for the panel. */
+  const pictureNow = () => ({ chosen: progress.picture, down: governor.at, of: ladder.length - 1 });
   let width = 1,
     height = 1;
   /** How many pixels are drawn each way for one of the screen's. */
@@ -893,8 +910,8 @@ async function main() {
   let helped: Input['by'] | null = null;
   function simulate(dt: number) {
     input.poll();
-    // held while the panel is up: nothing moves, the camera neither, until it goes
-    if (panel.shown) return;
+    // held, nothing moves, the camera neither
+    if (held()) return;
     frames++;
     const controls = pilot ? pilot.drive() : input.read(dt);
     flown.forward = controls.forward;
@@ -908,20 +925,20 @@ async function main() {
     ripple();
   }
   function draw(dt: number, emit = true) {
-    touchView.draw(panel.shown);
+    touchView.draw(held());
     hud.touch = input.by === 'touch';
     if (helped !== input.by) help.dataset.by = helped = input.by;
     hud.draw(game, rig);
     dawn();
     setLens();
     upload();
-    // held behind the panel, as when paused, the particles neither are born nor move; a frame drawn with no `emit`, which
+    // held, as when paused, the particles neither are born nor move; a frame drawn with no `emit`, which
     // is the test API's `step`, moves them and bears none
-    const held = panel.shown ? 0 : dt;
-    emitEffects(emit ? held : 0);
+    const passes = held() ? 0 : dt;
+    emitEffects(emit ? passes : 0);
     shine();
     const t = performance.now();
-    show(ctx.context.getCurrentTexture().createView(), held);
+    show(ctx.context.getCurrentTexture().createView(), passes);
     smoothed += (performance.now() - t - smoothed) * 0.05;
     if (++drawnFrames % 30 === 0) stats.textContent = `${smoothed.toFixed(1)} ms`;
   }

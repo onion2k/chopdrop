@@ -122,6 +122,14 @@ up wherever the thumb lands, flies forward and back and turns; a lever under
 the right, slid anywhere on that side, climbs above the middle, holds the
 height at its stop in the middle, and comes down below it, faster the further
 it is slid, and stays where it is left. A key pressed goes back to the keys.
+The button under the levels' one fills the screen, without the browser's
+bars, and gives it back. An iPhone lets no web page do that, so there the
+button tells how to put the game on the home screen, where it opens with no
+bars and keeps a save of its own.
+
+The picture is as sharp as the machine can draw, and turns itself down if flying
+gets slow. The panel (Esc, or the corner button) has a choice of picture to hold
+it instead: sharpest, balanced or smoothest flying.
 
 With a gamepad, the left stick flies and turns, the right slides, the
 triggers climb and come down, and A or B (cross or circle) puts the bucket
@@ -206,6 +214,8 @@ is fixed, and no baseline is moved to make it green.
     src/quality.ts     what the picture gives up on a machine that cannot keep up
     src/effects.ts     the particles the page emits: flames, smoke, the rescue's flare, the water's spray
     src/bucket.ts      where the bucket hangs on its line, and when
+    src/fill-screen.ts the screen filled on a phone, or how to put the game on its home screen
+    public/            what a phone's home screen wants of it: its name, its colours and its icons
     src/stance.ts      the bob of a hover and the give of the skids, which are only drawn
     src/column.ts      the tall column of smoke over a burning fire, seen across the island
     src/wind.ts        the island's wind, gusting and turning once round in six minutes

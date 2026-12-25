@@ -215,6 +215,42 @@ test.describe('in a window as big as a desk has, at the most pixels to a point t
   });
 });
 
+test.describe('on a phone, at the sharpest there is', () => {
+  test.use({ viewport: { width: 440, height: 956 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
+
+  test('draws within budget on this machine, by day and over a fire by night', async ({ page }, info) => {
+    test.setTimeout(60_000);
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await standardView(page);
+    const at = (hour: number) =>
+      page.evaluate(async (h) => {
+        const g = window.game!;
+        g.hour(h);
+        g.step(1);
+        return { ms: await g.measureFrame(50), picture: g.state().picture };
+      }, hour);
+    const noon = await at(13);
+    expect(noon.picture).toMatchObject({ rung: 0, width: 1320, height: 2868, unmet: [] });
+    await page.evaluate(
+      ([x, y]) => {
+        const g = window.game!;
+        g.teleport(x - 75, y - 20, 30, 0.26);
+        g.chase();
+        g.step(20);
+      },
+      [WEST.x, WEST.y] as const,
+    );
+    await settle(page, 200);
+    const fire = await at(0.5);
+    const words = `${noon.ms.toFixed(2)} ms at noon and ${fire.ms.toFixed(2)} ms over a fire at night`;
+    info.annotations.push({ type: 'perf-phone', description: words });
+    console.log(`perf: a big phone's screen at its sharpest, ${words} (held to the budget; a phone itself is slower)`);
+    for (const { ms } of [noon, fire]) expect(ms, 'frame within budget').toBeLessThanOrEqual(BUDGET.frameMs);
+    expect(problems).toEqual([]);
+  });
+});
+
 /** How many browsers are launched warm, and how many cold, to tell the cold boot by: the middle of each is told. */
 const BOOTS = 3;
 
