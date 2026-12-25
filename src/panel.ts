@@ -4,7 +4,7 @@
  * level going, and beside it "Fly from its start", which puts the helicopter there. Esc or the HUD's corner button brings it up mid-flight and Esc or its cross puts it away; the game is
  * held behind it. Under the levels is a list of the structures, each ticked once it is collected, with how many of them,
  * and under that the hidden packages: how many are found, and a dot for each, filled gold as it is.
- * Over the levels is how the picture is to be drawn, for a player who would not have it chosen for them.
+ * Over the levels is how the picture is to be drawn, for a player who would not have it chosen for them, and how loud the game is.
  * It is built once, from the levels, the pads, the structures and the packages, and written only when it is shown. It asks the page
  * to show the way, to abandon or to close. Without it a player would have nowhere to find what there is to fly, nor a
  * way to give a level up.
@@ -13,6 +13,7 @@ import type { LevelRow } from './debug';
 import { clock, startWords, type PadWords } from './hud';
 import type { LevelKind, Step } from './mission';
 import { PICTURES, type Picture } from './quality';
+import { SOUND_LEVELS, type SoundLevel } from './sound-level';
 
 /** What the panel's buttons do, which is the page's to say: show the way to a level, by its name; fly one from its start; abandon; or close the panel and carry on. */
 export interface PanelActions {
@@ -22,6 +23,8 @@ export interface PanelActions {
   close: () => void;
   /** The picture to be drawn so from now on; and how it is then, to be told. */
   picture: (picture: Picture) => PictureNow;
+  /** The game as loud as this from now on. */
+  sound: (level: SoundLevel) => void;
 }
 
 /** How the picture is drawn: as the player chose, and how many steps down from the best there is, of how many. */
@@ -37,6 +40,8 @@ const PICTURE_NAMES: Record<Picture, string> = {
   balanced: 'Balanced',
   smooth: 'Smoothest flying',
 };
+
+const SOUND_NAMES: Record<SoundLevel, string> = { off: 'Off', quiet: 'Quiet', medium: 'Medium', loud: 'Loud' };
 
 /** What is said under the choice of picture: what it does, and for the one that chooses by itself, what it has come to. */
 export function pictureWords({ chosen, down, of }: Readonly<PictureNow>): string {
@@ -136,6 +141,7 @@ export class Panel {
   private readonly close: HTMLButtonElement;
   private readonly picture: HTMLSelectElement;
   private readonly pictureNow: HTMLElement;
+  private readonly sound: HTMLSelectElement;
   /** The levels by their names, in the order of the rows, so a button says which it is for. */
   private readonly ids: string[];
   private open = false;
@@ -158,7 +164,8 @@ export class Panel {
         <button type="button" class="close" aria-label="Back to the flight" title="Back to the flight (Esc)">✕</button>
         <h1>Chop<b>drop</b></h1>
         <div class="sub"></div>
-        <div class="picture"><label for="picture">Picture</label><select id="picture" aria-describedby="pictureNow">${PICTURES.map((p) => `<option value="${p}">${PICTURE_NAMES[p]}</option>`).join('')}</select><span id="pictureNow"></span></div>
+        <div class="setting"><label for="picture">Picture</label><select id="picture" aria-describedby="pictureNow">${PICTURES.map((p) => `<option value="${p}">${PICTURE_NAMES[p]}</option>`).join('')}</select><span id="pictureNow"></span></div>
+        <div class="setting"><label for="sound">Sound</label><select id="sound" aria-describedby="soundKey">${SOUND_LEVELS.map((l) => `<option value="${l}">${SOUND_NAMES[l]}</option>`).join('')}</select><span id="soundKey">M turns it off and on</span></div>
         <div class="rows"></div>
         <div class="structures"><h3>Structures<span class="n"></span></h3><div class="list"></div></div>
         <div class="packs"><h3>Packages<span class="n"></span></h3><div class="dots"></div></div>
@@ -198,13 +205,16 @@ export class Panel {
     this.packCount = this.root.querySelector('.packs .n')!;
     this.structureCount = this.root.querySelector('.structures .n')!;
     this.sub = this.root.querySelector('.sub')!;
-    this.picture = this.root.querySelector('select')!;
+    this.picture = this.root.querySelector('#picture')!;
+    this.sound = this.root.querySelector('#sound')!;
     this.pictureNow = this.root.querySelector('#pictureNow')!;
     this.picture.addEventListener('change', () => this.tellPicture(actions.picture(this.picture.value as Picture)));
-    // its keys are its own, or Space and the arrows, which fly, would not work it; but Esc is the panel's still
-    this.picture.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') e.stopPropagation();
-    });
+    this.sound.addEventListener('change', () => actions.sound(this.sound.value as SoundLevel));
+    // their keys are their own, or Space and the arrows, which fly, would not work them; but Esc is the panel's still
+    for (const choice of [this.picture, this.sound])
+      choice.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') e.stopPropagation();
+      });
     this.close = this.root.querySelector('.close')!;
     this.close.addEventListener('click', () => actions.close());
     addEventListener('keydown', (e) => {
@@ -224,13 +234,14 @@ export class Panel {
   /**
    * Up over the island, with each level as `rows` say, and the one named `going` marked, with a button to abandon it
    * in place of the one that shows the way and one to start it again; the structures ticked that `collected` names; and the packages' dots filled
-   * for those `found` names, written afresh each time, with how the `picture` is drawn and how many times an `earlier` flight left. The first row's button has
+   * for those `found` names, written afresh each time, with how the `picture` is drawn, how loud the `sound` is and how many times an `earlier` flight left. The first row's button has
    * the focus, so Tab and Enter work.
    */
   show(
     rows: readonly LevelRow[],
     going: string | null,
     picture: Readonly<PictureNow>,
+    sound: SoundLevel,
     collected: readonly string[] = [],
     found: readonly string[] = [],
     earlier = 0,
@@ -259,8 +270,11 @@ export class Panel {
     this.packs.setAttribute('aria-label', packs.line);
     packs.dots.forEach((got, k) => this.packDots[k].classList.toggle('got', got));
     this.tellPicture(picture);
+    this.tellSound(sound);
     this.going = going;
     this.root.hidden = false;
+    // from its top, where the cross is, which a phone has no key in place of: left scrolled down, it came up with no way out to be seen
+    this.root.querySelector('.sheet')!.scrollTop = 0;
     this.open = true;
     this.rows[0].querySelector('button')!.focus({ preventScroll: true });
   }
@@ -268,6 +282,11 @@ export class Panel {
   private tellPicture(now: Readonly<PictureNow>): void {
     this.picture.value = now.chosen;
     this.pictureNow.textContent = pictureWords(now);
+  }
+
+  /** How loud it is now, which a key may have changed while the panel is up. */
+  tellSound(level: SoundLevel): void {
+    this.sound.value = level;
   }
 
   /** Put away. */

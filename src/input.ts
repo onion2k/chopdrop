@@ -5,7 +5,7 @@
  * used last. It turns them into the helicopter's `Controls` and nothing more, so
  * the game never sees a key, a finger or a pad. The bucket is not a control but a
  * press, of B or a pad's button, which it tells the page once, and the page puts
- * the bucket out or takes it in; and so is R, which flies the level again. Something other than a person, a test say, can
+ * the bucket out or takes it in; and so are R, which flies the level again, and M, which turns the sound off and on. Something other than a person, a test say, can
  * hold the controls instead; without that the browser tests could only fly by
  * pressing keys on a clock they do not keep.
  */
@@ -14,7 +14,7 @@ import { KeyAxis } from './keys';
 import { PadControls } from './pad';
 import { TouchControls } from './touch';
 
-/** The keys that fly. No other takes the controls from a finger or a pad: not Esc or R, which a player with a pad has only a key for, nor B. */
+/** The keys that fly. No other takes the controls from a finger or a pad: not Esc or R, which a player with a pad has only a key for, nor B or M. */
 const FLY = 'w a s d q e arrowup arrowleft arrowdown arrowright shift'.split(' ').concat(' ');
 
 export class Input {
@@ -34,6 +34,8 @@ export class Input {
   onBucket: (() => void) | null = null;
   /** Told once for each press of R, which the page answers by putting the level back at its start (and not while the panel is up). */
   onAgain: (() => void) | null = null;
+  /** Told once for each press of M, which the page answers by turning the sound off or on, whatever is up. */
+  onSound: (() => void) | null = null;
   /** The stick and the lever, which the page feeds fingers to and draws. */
   readonly touch = new TouchControls();
   private readonly pad = new PadControls();
@@ -67,6 +69,7 @@ export class Input {
       // B alone: Alt with it is the browser's too, and not a bucket
       if (k === 'b' && !e.altKey) this.onBucket?.();
       if (k === 'r' && !e.altKey) this.onAgain?.();
+      if (k === 'm' && !e.altKey) this.onSound?.();
     });
     addEventListener('keyup', (e) => {
       // a key let go of while Cmd is down says nothing on a Mac, so with Cmd let go every key is

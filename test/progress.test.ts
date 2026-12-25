@@ -47,6 +47,7 @@ describe('progress', () => {
       collected: [],
       found: [],
       picture: 'auto',
+      sound: 'medium',
     });
     expect([...new Progress(memoryStore(store.json)).best]).toEqual([...p.best]);
   });
@@ -65,6 +66,7 @@ describe('progress', () => {
       collected: [],
       found: [],
       picture: 'auto',
+      sound: 'medium',
     });
   });
 
@@ -107,6 +109,18 @@ describe('progress', () => {
     );
     expect(Object.fromEntries(p.best)).toEqual({ 'first-delivery': 40 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('keeps how loud the player would have the game, on from the start, and takes a loudness it does not know for none', () => {
+    const store = memoryStore();
+    const p = new Progress(store);
+    expect(p.sound).toBe('medium');
+    p.sound = 'off';
+    expect(p.fresh, 'a choice of sound is nothing flown').toBe(true);
+    p.persist();
+    expect(new Progress(memoryStore(store.json)).sound).toBe('off');
+    for (const odd of ['null', '"deafening"', '0', '{}', '["off"]'])
+      expect(new Progress(memoryStore(`{"best": {}, "sound": ${odd}}`)).sound, odd).toBe('medium');
   });
 
   it('keeps how the player would have the picture, and takes one it does not know for none', () => {

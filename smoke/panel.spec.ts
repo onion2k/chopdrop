@@ -345,6 +345,8 @@ test.describe('on a phone', () => {
     // taps: the corner button opens it, a row's button shows the way, and it goes
     await tap('#hud .to-levels');
     await expect(page.locator('#panel')).toBeVisible();
+    // the fifth is under the bottom of the sheet, and is brought up to be tapped as a thumb brings it
+    await page.locator('#panel .row .way').nth(4).scrollIntoViewIfNeeded();
     await tap('#panel .row .way', 4);
     await expect(page.locator('#panel')).toBeHidden();
     expect((await state(page)).guided).toBe('up-the-valley');

@@ -151,10 +151,10 @@ describe('the determinism check', () => {
     expect(hashGame(out), 'in again').toBe(was);
   });
 
-  it('hashes how the skids last met the ground', () => {
+  it('hashes how the skids last met the ground, and a knock', () => {
     const game = () => new Game({ random: seeded(1) });
     const was = hashGame(game());
-    for (const change of ['touched', 'touchDown', 'touchAcross'] as const) {
+    for (const change of ['touched', 'touchDown', 'touchAcross', 'knocked'] as const) {
       const one = game();
       if (change === 'touched') one.helicopter.touched = true;
       else one.helicopter[change] += 0.01;

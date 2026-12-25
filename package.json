@@ -30,7 +30,8 @@
   },
   "dependencies": {
     "artshape-physics": "github:onion2k/artshape-physics#v0.8.0",
-    "artshape-render": "github:onion2k/artshape-render#v0.55.0"
+    "artshape-render": "github:onion2k/artshape-render#v0.55.0",
+    "artshape-sound": "github:onion2k/artshape-sound#v0.4.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

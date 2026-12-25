@@ -33,6 +33,7 @@ function api(over: Partial<DebugHost> = {}) {
     bucket: () => ({ hung: false, full: false, line: 0, lean: 0, foot: { x: 0, y: 0, z: 0 } }),
     stance: () => ({ up: 0, pitch: 0, roll: 0, lift: 0 }),
     badge: () => 'none',
+    sound: () => ({ awake: false, played: [] }),
     screen: () => 'flying',
     light: () => ({ hour: 10.5, dark: 0, lights: 0 }),
     picture: () => ({ rung: 0, width: 1280, height: 800, share: 1, still: true }),

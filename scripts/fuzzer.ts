@@ -207,6 +207,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         passed: () => count(happened, 'passed a ring'),
         through: () => count(happened, 'through a gate'),
         landed: () => count(happened, 'landed where wanted'),
+        knocked: () => count(happened, 'knocked hard enough to hear'),
         collected: () => count(happened, 'collected'),
         found: () => count(happened, 'found'),
         finished: (_id, _seconds, best) => count(happened, best ? 'finished, a best time' : 'finished'),

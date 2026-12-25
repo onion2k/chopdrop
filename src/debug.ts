@@ -43,6 +43,7 @@ import type { LevelKind, Step } from './mission';
 import type { SaveShape } from './progress';
 import { seeded } from './random';
 import type { Block } from './solids';
+import type { SoundState } from './sound';
 import { isWeather, type WeatherName } from './weather';
 
 declare global {
@@ -183,6 +184,8 @@ export interface GameState {
   stance: { up: number; pitch: number; roll: number; lift: number };
   /** The bucket's button as the HUD last drew it: grey in, an orange ring out, and with water in it blue when it is full. */
   badge: 'in' | 'out' | 'full';
+  /** What is heard: whether the browser gives any yet, how loud each loop is asked to be, and the last few short sounds. */
+  sound: SoundState;
   /**
    * The light as it was last drawn: the hour, 0 to 24, how dark it is (0 by day, 1 at night), and how many lights were
    * handed to the renderer, the helicopter's beam, the lamps, the fires' and the flares', none by day; and how much the
@@ -450,6 +453,8 @@ export interface DebugHost {
   stance(): GameState['stance'];
   /** The bucket's button as the HUD last drew it. */
   badge(): GameState['badge'];
+  /** What is heard. */
+  sound(): SoundState;
   /** Whether the scene has written the rope. */
   rope(): boolean;
   /** The radar's badge as the page last drew it. */
@@ -562,6 +567,7 @@ export function createApi(host: DebugHost): GameApi {
         bucket: { out: game.bucket.out, ...host.bucket() },
         stance: host.stance(),
         badge: host.badge(),
+        sound: host.sound(),
         light: host.light(),
         weather: host.weather(),
         picture: host.picture(),

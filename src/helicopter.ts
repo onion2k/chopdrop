@@ -282,6 +282,8 @@ export class Helicopter {
   thrust = 0;
   /** Whether it touched down on the last step, and how fast it was going down and across as it did, as of the last time it has. */
   touched = false;
+  /** How hard it was knocked off anything solid on the last step, by how much its speed was changed; nothing if it was not. */
+  knocked = 0;
   touchDown = 0;
   touchAcross = 0;
   /** Where its middle may go: the ground's edge, drawn in by its reach. */
@@ -379,6 +381,7 @@ export class Helicopter {
     this.thrust += ((pulling ? 1 : 0) - this.thrust) * (1 - Math.exp(-(pulling ? H.thrustEase : H.thrustFade) * dt));
 
     this.touched = false;
+    this.knocked = 0;
     const rising = this.most < Infinity;
     this.most = Infinity;
     const began = this.began;
@@ -703,6 +706,7 @@ export class Helicopter {
     this.yaw = wrapYaw(yaw);
     this.yawRate = this.pitchRate = this.rollRate = this.climbing = this.standing = 0;
     this.touched = false;
+    this.knocked = 0;
     this.most = Infinity;
     this.pitch = this.landed ? this.slopePitch() : 0;
     this.roll = this.landed ? this.slopeRoll() : 0;
@@ -735,8 +739,9 @@ export class Helicopter {
    */
   private pushOut(): void {
     const { climbSpeed } = HELICOPTER;
-    const { vx, vy } = this;
+    const { vx, vy, vz } = this;
     if (this.solid?.collide(this)) {
+      this.knocked = Math.max(this.knocked, Math.hypot(this.vx - vx, this.vy - vy, this.vz - vz));
       this.vz = clamp(this.vz, -climbSpeed, climbSpeed);
       this.holdToTopSpeed();
       if (!this.landed) this.rock(this.vx - vx, this.vy - vy);
@@ -791,6 +796,7 @@ export class Helicopter {
     this.vx = -this.solid!.bounce * vx;
     this.vy = -this.solid!.bounce * vy;
     this.vz = this.climbing = 0;
+    this.knocked = Math.max(this.knocked, Math.hypot(this.vx - vx, this.vy - vy));
     if (!this.landed) this.rock(this.vx - vx, this.vy - vy);
     this.riseClear();
   }

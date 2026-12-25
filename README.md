@@ -127,6 +127,12 @@ bars, and gives it back. An iPhone lets no web page do that, so there the
 button tells how to put the game on the home screen, where it opens with no
 bars and keeps a save of its own.
 
+The game is heard from your first key or tap, which is the soonest a browser
+allows. The rotor beats heavier as it is worked, climbing or in a hard turn, and
+a fire crackles from the side it is on. M turns the sound off and on, and the
+panel has how loud it is; both are remembered. All of it is made by code, with
+[artshape-sound](https://github.com/onion2k/artshape-sound).
+
 The picture is as sharp as the machine can draw, and turns itself down if flying
 gets slow. The panel (Esc, or the corner button) has a choice of picture to hold
 it instead: sharpest, balanced or smoothest flying.
@@ -212,6 +218,9 @@ is fixed, and no baseline is moved to make it green.
     src/lamps.ts       what is lit by night, and which of it lights anything on the screen
     src/ground-map.ts  the land's colour, painted from above as the page loads
     src/quality.ts     what the picture gives up on a machine that cannot keep up
+    src/voice.ts       what is heard all the while: the rotor by how it is flown, a fire by how near it is
+    src/sounds.ts      every sound, as numbers
+    src/sound.ts       the sound: what each thing the game tells of is heard as
     src/effects.ts     the particles the page emits: flames, smoke, the rescue's flare, the water's spray
     src/bucket.ts      where the bucket hangs on its line, and when
     src/fill-screen.ts the screen filled on a phone, or how to put the game on its home screen

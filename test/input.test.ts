@@ -377,6 +377,21 @@ describe('the bucket key', () => {
 });
 
 describe('the key that flies a level again', () => {
+  it('tells the page once for each press of M, and not for a held key or a chord with it, and the controls stay with the finger', () => {
+    const input = new Input();
+    input.by = 'touch';
+    const told = vi.fn();
+    input.onSound = told;
+    press('m');
+    press('M');
+    press('m', { repeat: true });
+    press('m', { metaKey: true });
+    press('m', { altKey: true });
+    press('r');
+    expect(told).toHaveBeenCalledTimes(2);
+    expect(input.by).toBe('touch');
+  });
+
   it('tells the page once for each press of R, and not for a held key, a chord with it, which reloads the page, or another key', () => {
     const input = new Input();
     const told = vi.fn();

@@ -3,7 +3,8 @@
 An arcade helicopter game: fly about, pick deliveries up and set them down
 where they are wanted. TypeScript, Vite, and WebGPU through
 [artshape-render](https://github.com/onion2k/artshape-render), with the
-physics from [artshape-physics](https://github.com/onion2k/artshape-physics).
+physics from [artshape-physics](https://github.com/onion2k/artshape-physics) and the sound
+from [artshape-sound](https://github.com/onion2k/artshape-sound).
 The README says what the game is; this file says how it is made, and
 [docs/look.md](docs/look.md) how the picture is, which is read before anything
 drawn is changed. The house rules in `~/.claude/CLAUDE.md` apply too.
@@ -283,6 +284,13 @@ says why. Look at every picture.
   Never the particles, which a fire and a flare are found by. The game does not
   know of it. `?rung=N` holds one. A phone has a ladder of its own, five rungs and finer (`PHONE_RUNGS`, `ladderFor`), and the
   player may hold the picture from the panel, sharpest, balanced or smoothest (`choose`), kept in the save as `picture`.
+- `src/sound.ts` is what the game is heard by, and the one door to `artshape-sound`: a short sound for each of the `GameEvents`, or a reason beside it
+  for having none (`toldBoth` hands every event to the page and then to it, and the compiler holds it to all of them), and the seven loops, set once a
+  frame drawn from what `src/voice.ts` works out: the rotor's five by how it is flown (`voiceOf`), the fires by how near and to which side (`fireHeard`), and
+  the rain. The game reads none of it, and its chance is its own. Nothing of it is made before the player's first key or tap (`wake`): then the context, and
+  the samples, from the numbers in `src/sounds.ts`, all at once on a thread beside the page (`ASIDE.sounds`), taken in one a frame. It is silent while the game
+  is held or the page hidden (`hushed`), and what happens then is not kept for after. How loud it is, `src/sound-level.ts`, is the player's: a row on
+  the panel, M, and `sound` in the save. A browser with no sound plays on in silence.
 - `src/downwash.ts` is the air under the rotor: `washAt` says how it blows
   at a point, from where the helicopter is, how fast its rotor turns and how
   hard it is pulling (`thrust`).
@@ -485,6 +493,12 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   parcel in `props/sling.ts`, the skids and the hover in `stance.ts`; ruled by `test/swing.test.ts` (never in the ground
   or the skids, in the water when the game has it there, no jump at any frame rate), `test/sling.test.ts` and
   `test/stance.test.ts`; flown by key in `smoke/swing.spec.ts`; pictured (`bucket-swung.png`, `skids-down.png`).
+- **The sound**, for anything heard: a new thing that happens is a `GameEvents`, a method of `GameSound` and a sound in `SHORT` (`sounds.ts`); one that goes on
+  is a loop in `LOOPS` and `BEDS` with its numbers in `VOICE`, and must not jump; the knock off a tower told by `game.ts` as `knocked`, no less than `KNOCK`, and
+  counted by the fuzzer; read by `debug.ts` (`state().sound`: awake, how loud, each loop, the last sixteen played); ruled by `test/voice.test.ts`
+  (no jump in loudness or pitch over random flying, at 30, 60 and 144 frames a second), `test/sound.test.ts` (every event heard or with a reason not to be, one
+  clang at a time, seven loops and twenty-four short sounds at the most, none clipped, no click as a loop comes round) and the saves; listened to at the
+  speakers by key and by tap in `smoke/sound.spec.ts`. How it sounds is a person's to say: the rotor's voice was chosen by ear out of three.
 - **The filled screen**, for anything asked of the phone and not of the game: `wayToFill` in `fill-screen.ts` says whether
   the browser is asked (`ask`), the player is told how to use the home screen (`add`, an iPhone) or nothing is offered;
   the game held while the steps are read (`held` in `main.ts`); the manifest and the icons in `public/`, everything in it

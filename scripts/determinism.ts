@@ -62,7 +62,7 @@ export function hashGame(game: Game): string {
   };
   for (const n of [h.x, h.y, h.z, h.floor, h.vx, h.vy, h.vz, h.climbing, h.yaw, h.yawRate]) eat(n);
   for (const n of [h.pitch, h.roll, h.pitchRate, h.rollRate, h.standing, h.rotor, h.rotorSpeed, h.thrust]) eat(n);
-  for (const n of [h.touched ? 1 : 0, h.touchDown, h.touchAcross]) eat(n);
+  for (const n of [h.touched ? 1 : 0, h.touchDown, h.touchAcross, h.knocked]) eat(n);
   eat(d.level ? game.levels.indexOf(d.level) : -1);
   eat(d.next);
   eat(d.loading);

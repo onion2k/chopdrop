@@ -89,6 +89,10 @@ import { Scene, firstOfEach, type Drawn } from './scene';
 import { SkyBake } from './sky-bake';
 import { SkyLight } from './sky-light';
 import { SoftEdge } from './soft-edge';
+import { GameSound, toldBoth } from './sound';
+import { toggled, type SoundLevel } from './sound-level';
+import { makeSounds } from './sounds';
+import { fireHeard, VOICE, voiceOf } from './voice';
 import { trunksOf } from './trunks';
 import { crownsOver, hasBurnt, underfoot, wetted } from './underfoot';
 import { TouchView } from './touch-view';
@@ -140,10 +144,10 @@ const POST: Partial<Post> = { tone: 'soft', vignette: 0.1, grain: 0, dither: 1 }
 const HAZE: Partial<Fog> = { base: 0, reach: CHASE.far, cones: 0 };
 
 /**
- * What is painted beside the page while it boots (`aside.ts`), each a third of a second and more of work that wants nothing but the island, which is
- * built from its recipe again there: that is sooner done than sent.
+ * What is done beside the page (`aside.ts`): what is painted while it boots, each a third of a second and more of work that wants nothing but the island, which is
+ * built from its recipe again there, since that is sooner done than sent; and the sounds, made once the player acts.
  */
-const PAINTED = {
+const ASIDE = {
   /** The land's pictures and what they were painted from. */
   ground: async () => {
     const island = theIsland();
@@ -159,6 +163,8 @@ const PAINTED = {
   },
   /** The leaves' cards, and what is raised on the surface of things made. */
   things: async () => ({ cards: await cardImages(), reliefs: [...makeReliefs(), ...hullLayers()] }),
+  /** Every sound there is. */
+  sounds: makeSounds,
 };
 
 /** A frame to the browser, so what the page has just said is on the screen before the thread is busy; a hidden page gets no frames, so it waits no longer than a moment for one. */
@@ -169,8 +175,8 @@ function nextFrame(): Promise<void> {
   });
 }
 
-// this script is the page's, and that of the threads it paints on
-if (typeof document === 'undefined') standAside(PAINTED);
+// this script is the page's, and that of the threads beside it
+if (typeof document === 'undefined') standAside(ASIDE);
 else
   main().catch((err: unknown) => {
     document.getElementById('bootMsg')!.textContent = err instanceof Error ? err.message : String(err);
@@ -185,8 +191,8 @@ async function main() {
   const stats = document.getElementById('stats')!;
   const help = document.getElementById('help')!;
   // the longest of what is to be waited for, begun before anything
-  const painting = workedAside(import.meta.url, PAINTED, 'ground');
-  const coating = workedAside(import.meta.url, PAINTED, 'things');
+  const painting = workedAside(import.meta.url, ASIDE, 'ground');
+  const coating = workedAside(import.meta.url, ASIDE, 'things');
 
   // ---- the renderer ----
 
@@ -196,6 +202,7 @@ async function main() {
   // the game is held where it is, or it would fly on behind a picture that has stopped; to build it all again in place is what a reload does
   void ctx.device.lost.then(() => {
     card.lost = true;
+    sound.hushed = true;
     bootMsg.textContent = 'The graphics stopped, and the game with them. Your best times are saved.';
     boot.className = 'lost';
     // not given the keys: one held to climb would press it before it was read
@@ -331,45 +338,63 @@ async function main() {
   );
   // how the helicopter is drawn from how it is flown, told by the game when its skids meet the ground
   const stance = new Stance();
-  const game = new Game({
+  // what it is heard by, which makes nothing until the player acts, and whose chance is its own
+  const sound = new GameSound({
+    context: () => new AudioContext(),
+    make: () => workedAside(import.meta.url, ASIDE, 'sounds').made,
+    random: seeded(5),
+    clock: () => game.t,
+    level: progress.sound,
+  });
+  /** As loud as it was last on, for the key that puts it on again. */
+  let heardAt = progress.sound;
+  function chooseSound(level: SoundLevel) {
+    if (level !== 'off') heardAt = level;
+    progress.sound = sound.level = level;
+    progress.persist();
+  }
+  const game: Game = new Game({
     ...(seed !== null ? { random: seeded(+seed) } : {}),
     progress,
-    events: {
-      started: (id) => {
-        tell(`started ${id}`);
-        hud.begun(game.t);
+    events: toldBoth(
+      {
+        started: (id) => {
+          tell(`started ${id}`);
+          hud.begun(game.t);
+        },
+        abandoned: (id) => tell(`abandoned ${id}`),
+        loaded: (pad) => tell(`loaded ${pad}`),
+        delivered: (pad) => tell(`delivered ${pad}`),
+        winched: (id) => tell(`winched ${id}`),
+        boarded: (id) => tell(`boarded ${id}`),
+        passed: (ring, of) => tell(`passed ${ring} ${of}`),
+        through: (label) => tell(`through ${label}`),
+        landed: (pad) => tell(`landed ${pad}`),
+        touched: (down, across) => {
+          stance.touch(down);
+          tell(`touched ${down.toFixed(2)} ${across.toFixed(2)}`);
+        },
+        scooped: () => tell('scooped'),
+        // the spray is not told here: it follows the bucket while the game's pour goes, which `emitEffects` reads each frame
+        dropped: (fire) => tell(`dropped ${fire}`),
+        doused: (fire, out) => tell(`doused ${fire} ${out}`),
+        fireOut: (id) => tell(`fire out ${id}`),
+        collected: (id, n, of) => {
+          tell(`collected ${id} ${n} ${of}`);
+          hud.collected(COLLECTIBLES.find((c) => c.id === id)!.name, n, of, game.t);
+        },
+        found: (id, n, of) => {
+          tell(`found ${id} ${n} ${of}`);
+          hud.found(n, of, game.t);
+        },
+        finished: (id, seconds, best) => {
+          tell(`finished ${id} ${seconds.toFixed(2)}${best ? ' best' : ''}`);
+          const level = game.levels.find((l) => l.id === id)!;
+          hud.finished(level.kind, seconds, best, game.t);
+        },
       },
-      abandoned: (id) => tell(`abandoned ${id}`),
-      loaded: (pad) => tell(`loaded ${pad}`),
-      delivered: (pad) => tell(`delivered ${pad}`),
-      winched: (id) => tell(`winched ${id}`),
-      boarded: (id) => tell(`boarded ${id}`),
-      passed: (ring, of) => tell(`passed ${ring} ${of}`),
-      through: (label) => tell(`through ${label}`),
-      landed: (pad) => tell(`landed ${pad}`),
-      touched: (down, across) => {
-        stance.touch(down);
-        tell(`touched ${down.toFixed(2)} ${across.toFixed(2)}`);
-      },
-      scooped: () => tell('scooped'),
-      // the spray is not told here: it follows the bucket while the game's pour goes, which `emitEffects` reads each frame
-      dropped: (fire) => tell(`dropped ${fire}`),
-      doused: (fire, out) => tell(`doused ${fire} ${out}`),
-      fireOut: (id) => tell(`fire out ${id}`),
-      collected: (id, n, of) => {
-        tell(`collected ${id} ${n} ${of}`);
-        hud.collected(COLLECTIBLES.find((c) => c.id === id)!.name, n, of, game.t);
-      },
-      found: (id, n, of) => {
-        tell(`found ${id} ${n} ${of}`);
-        hud.found(n, of, game.t);
-      },
-      finished: (id, seconds, best) => {
-        tell(`finished ${id} ${seconds.toFixed(2)}${best ? ' best' : ''}`);
-        const level = game.levels.find((l) => l.id === id)!;
-        hud.finished(level.kind, seconds, best, game.t);
-      },
-    },
+      sound,
+    ),
   });
   // a player who has done nothing is shown the way to the first level, or the island is all there is to go by; ?free=1 opens
   // with nothing shown all the same, for a test that wants nothing going from its first frame
@@ -404,6 +429,7 @@ async function main() {
       takeRung();
       return pictureNow();
     },
+    sound: chooseSound,
   });
 
   // ---- the scene ----
@@ -492,13 +518,32 @@ async function main() {
   input.onAgain = () => {
     if (!held()) flyAgain();
   };
+  input.onSound = () => {
+    chooseSound(toggled(sound.level, heardAt));
+    panel.tellSound(sound.level);
+  };
+  // a browser lets nothing be heard before one of these, and some of them count for it only as they end; before anything that would keep them to itself
+  for (const act of ['keydown', 'pointerdown', 'pointerup', 'touchend', 'click'])
+    addEventListener(
+      act,
+      () => (!('userActivation' in navigator) || navigator.userActivation.hasBeenActive) && sound.wake(),
+      true,
+    );
+  document.addEventListener('visibilitychange', () => hushed());
   const touchView = new TouchView(input, document.getElementById('stage')!);
   const fillScreen = new FillScreen(document.getElementById('hud')!, () => input.touch.release());
   /** Whether the game is held: behind the panel, or while a player reads how to fill the screen. */
   const held = () => panel.shown || fillScreen.told;
+  /** Nothing is heard of a game that is held, nor of one that is not on the screen. */
+  function hushed() {
+    sound.hushed = held() || document.hidden || card.lost;
+  }
   /** The bucket put out or taken in, by its key or its button: the player's to do, and never while the game is held. */
   function toggleBucket() {
-    if (!held()) game.toggleBucket();
+    if (held()) return;
+    const was = game.bucket.out;
+    game.toggleBucket();
+    if (game.bucket.out !== was) sound.bucket(!was);
   }
   /** The helicopter put at the start of the level named `id`, nothing begun. */
   function play(id: string) {
@@ -531,6 +576,7 @@ async function main() {
       levelRows(game),
       game.mission.level?.id ?? null,
       pictureNow(),
+      sound.level,
       game.collection.ids,
       game.finds.ids,
       progress.earlier.size,
@@ -921,8 +967,21 @@ async function main() {
     game.step(dt, controls);
     // a ping is told on the step it falls due, and the badge reads its ring's age from the game's clock
     if (game.finds.pinged) hud.ping(game.t);
+    sound.step(game);
     rig.step(dt, game.helicopter);
     ripple();
+  }
+  /** What is to be heard all the while, as the helicopter and what is round it are now, from where it is and the way the camera looks. */
+  function listen() {
+    hushed();
+    const { voice } = sound;
+    const h = game.helicopter;
+    voiceOf(h, voice);
+    const [eye, to] = [rig.position, rig.target];
+    fireHeard(game.fires, PATCH.burning, h, to[0] - eye[0], to[1] - eye[1], voice.fire);
+    voice.rain.gain = VOICE.mix.rain * weather.rain;
+    sound.flash(stroke.n, stroke.sky);
+    sound.frame();
   }
   function draw(dt: number, emit = true) {
     touchView.draw(held());
@@ -930,6 +989,7 @@ async function main() {
     if (helped !== input.by) help.dataset.by = helped = input.by;
     hud.draw(game, rig);
     dawn();
+    listen();
     setLens();
     upload();
     // held, as when paused, the particles neither are born nor move; a frame drawn with no `emit`, which
@@ -1025,6 +1085,7 @@ async function main() {
       return { up: pose.z - h.z, pitch: pose.pitch - h.pitch, roll: pose.roll - h.roll, lift: pose.lift };
     },
     badge: () => hud.badge,
+    sound: () => sound.state(),
     rope: () => scene.ropeDrawn,
     radar: () => hud.radarShown,
     setAutopilot: (on, id) => {
@@ -1068,6 +1129,7 @@ async function main() {
   await lowerLooks(within(renderer).scenePipelines);
   settled.forget();
   ready = true;
+  sound.expect();
   // and last of all what the weather is drawn with, of which there is none for the first minutes
   await weathered();
   foul.finish();

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { COLLECTIBLES, FIRES, LEVELS, PACKAGES, RESCUE_SPOTS, theIsland, type Collectible } from '../src/arena';
 import { FIRE, PATCH, SPREAD, treesOnPatches } from '../src/fire';
-import { Game } from '../src/game';
+import { Game, KNOCK } from '../src/game';
 import { BUCKET } from '../src/bucket';
 import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER } from '../src/helicopter';
 import { checkInvariants } from '../src/invariants';
@@ -508,6 +508,53 @@ describe('the helicopter and the rings', () => {
     expect(into, 'it got up to speed').toBeGreaterThan(10);
     expect(back, 'and was knocked back').toBe(true);
     expect(game.mission.level, 'and did not pass the ring').toBeNull();
+  });
+
+  it('tells of a knock once and how hard it was, the harder the faster it was flown in, and of nothing for being held against a tube', () => {
+    const struck = (speed: number) => {
+      const told: number[] = [];
+      const game = new Game({ random: seeded(1), events: { knocked: (hard) => told.push(hard) } });
+      const ring = startRing(RING_TRIAL);
+      const h = game.helicopter;
+      const [ax, ay] = [Math.cos(ring.yaw), Math.sin(ring.yaw)];
+      const side = ring.opening + RING.tube;
+      h.placeAbove(ring.x - ax * 6 - ay * side, ring.y - ay * 6 + ax * side, 0, ring.yaw);
+      h.z = ring.z - HELICOPTER.size.middle;
+      h.vx = ax * speed;
+      h.vy = ay * speed;
+      for (let f = 0; f < 60 && told.length === 0; f++) game.step(DT, { forward: 0, turn: 0, lift: HOVER_LIFT });
+      expect(told, `at ${speed}`).toHaveLength(1);
+      for (let f = 0; f < 30; f++) game.step(DT, { forward: 0, turn: 0, lift: HOVER_LIFT });
+      expect(told, `at ${speed}, and thrown clear`).toHaveLength(1);
+      return told[0];
+    };
+    const [soft, hard] = [struck(12), struck(24)];
+    expect(soft).toBeGreaterThan(KNOCK);
+    expect(hard).toBeGreaterThan(1.5 * soft);
+    // held against the tube with the stick forward it rolls slowly round it, touching all the while, and that is no knock
+    const held: number[] = [];
+    let f = 0;
+    const pressed = new Game({ random: seeded(1), events: { knocked: () => held.push(f) } });
+    const ring = startRing(RING_TRIAL);
+    const [ax, ay] = [Math.cos(ring.yaw), Math.sin(ring.yaw)];
+    const side = ring.opening + RING.tube;
+    pressed.helicopter.placeAbove(ring.x - ax * 6 - ay * side, ring.y - ay * 6 + ax * side, 0, ring.yaw);
+    pressed.helicopter.z = ring.z - HELICOPTER.size.middle;
+    let touches = 0;
+    for (; f < 200; f++) {
+      pressed.step(DT, { forward: 1, turn: 0, lift: HOVER_LIFT });
+      if (pressed.solids.touched) touches++;
+    }
+    expect(touches, 'against it for a second and more').toBeGreaterThan(60);
+    expect(held.length, 'it was knocked').toBeGreaterThan(0);
+    expect(held.length, 'and is not at every touch').toBeLessThan(5);
+    // and the land, which is not solid as a tower is, tells of a touch and not of a knock
+    const told: number[] = [];
+    const game = new Game({ random: seeded(1), events: { knocked: (n) => told.push(n) } });
+    game.step(DT, { forward: 0, turn: 0, lift: 1 });
+    for (let f = 0; f < 300; f++) game.step(DT, { forward: 0, turn: 0, lift: f < 60 ? 1 : -1 });
+    expect(game.helicopter.landed).toBe(true);
+    expect(told).toEqual([]);
   });
 
   it('never knocks the helicopter faster than it can fly, struck at full speed on any part of a tube', () => {

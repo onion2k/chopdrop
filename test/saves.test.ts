@@ -34,6 +34,7 @@ const EARLIER: Record<string, Record<string, number>> = {
   '05-retired-level.json': { 'first-delivery': 38.4, 'beach-rescue': 37.5 },
   '06-handling.json': { 'first-delivery': 17.4, 'ring-trial': 25.8 },
   '07-picture.json': { 'first-delivery': 17.4 },
+  '08-sound.json': { 'first-delivery': 17.4 },
 };
 
 /** The best time on each level as the helicopter flies now, which is what is shown: none in a save from before it did. */
@@ -45,6 +46,7 @@ const KEPT: Record<string, Record<string, number>> = {
   '05-retired-level.json': {},
   '06-handling.json': { 'first-delivery': 31.2 },
   '07-picture.json': { 'first-delivery': 31.2 },
+  '08-sound.json': { 'first-delivery': 31.2 },
 };
 
 /** What each save held of the structures collected, in order: none for a shape from before there were any. */
@@ -56,6 +58,7 @@ const COLLECTED: Record<string, string[]> = {
   '05-retired-level.json': ['gorge-bridge'],
   '06-handling.json': ['gorge-bridge'],
   '07-picture.json': ['gorge-bridge'],
+  '08-sound.json': ['gorge-bridge'],
 };
 
 /** What each save held of the packages found, in order: none for a shape from before there were any. */
@@ -67,6 +70,7 @@ const FOUND: Record<string, string[]> = {
   '05-retired-level.json': ['east-wood'],
   '06-handling.json': ['east-wood'],
   '07-picture.json': ['east-wood'],
+  '08-sound.json': ['east-wood'],
 };
 
 describe('saves from every shape the game has written', () => {
@@ -84,7 +88,9 @@ describe('saves from every shape the game has written', () => {
         expect(p.collected).toEqual(COLLECTED[file]);
         expect(p.found).toEqual(FOUND[file]);
         // chosen for them in a save from before there was a choice
-        expect(p.picture).toBe(file === '07-picture.json' ? 'sharp' : 'auto');
+        expect(p.picture).toBe(file === '07-picture.json' || file === '08-sound.json' ? 'sharp' : 'auto');
+        // on, in a save from before there was any
+        expect(p.sound).toBe(file === '08-sound.json' ? 'quiet' : 'medium');
       });
 
       it('plays on from where it left off, every level it opens, and breaks no rule', () => {
@@ -116,6 +122,7 @@ describe('saves from every shape the game has written', () => {
         expect(after.collected).toEqual(COLLECTED[file]);
         expect(after.found).toEqual(FOUND[file]);
         expect(after.picture).toBe(before.picture);
+        expect(after.sound).toBe(before.sound);
       });
     });
   }

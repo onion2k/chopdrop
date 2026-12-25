@@ -515,18 +515,18 @@
     /* clear of the cross, which sits in the corner of the sheet */
     padding-right: 48px;
   }
-  /* how the picture is drawn: a line over the levels, its words under it where there is no room beside */
-  #panel .picture {
+  /* how the picture is drawn and how loud the game is: a line each over the levels, its words under it where there is no room beside */
+  #panel .setting {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 12px;
     margin-bottom: 14px;
   }
-  #panel .picture label {
+  #panel .setting label {
     font-weight: 700;
   }
-  #panel .picture select {
+  #panel .setting select {
     min-height: 44px;
     padding: 0 10px;
     border-radius: 10px;
@@ -537,7 +537,7 @@
     /* a phone zooms the page in on anything smaller */
     font-size: 16px;
   }
-  #panel .picture span {
+  #panel .setting span {
     color: var(--dim);
     font-size: 13px;
   }
@@ -742,7 +742,9 @@
   body.touching #touch {
     display: block;
   }
-  body.touching #help {
+  body.touching #help,
+  /* a key, where there are none */
+  body.touching #soundKey {
     display: none;
   }
   #touch .base,
@@ -867,7 +869,7 @@
 <div class="panel" id="help" hidden>
   <div class="by-keys">
     <span>W S</span> fly · <span>A D</span> turn · <span>Q E</span> slide · <span>Space Shift</span> up, down ·
-    <span>B</span> bucket · <span>R</span> start again
+    <span>B</span> bucket · <span>R</span> start again · <span>M</span> sound
   </div>
   <div class="by-pad">
     <span>Left stick</span> fly, turn · <span>Right stick</span> slide · <span>Right, left trigger</span> up, down ·

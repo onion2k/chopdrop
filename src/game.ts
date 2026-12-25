@@ -63,7 +63,7 @@ import { DROP, NO_WATER, OpenWater, Tank, Waters, openWaterOf, watersOf } from '
 /**
  * What the game tells the page as it happens, so the page can put it into words: a level begun or abandoned, a parcel
  * loaded and delivered, a level done, by its name, with the time it took and whether that is the best time on it yet,
- * a structure collected and a package found; the skids meeting the ground; and the water: a tank scooped full, a drop begun over a fire and the end of
+ * a structure collected and a package found; the skids meeting the ground, and a knock off something solid; and the water: a tank scooped full, a drop begun over a fire and the end of
  * its pour with how many patches it put out, and a fire out.
  */
 export interface GameEvents extends Omit<MissionEvents, 'finished'> {
@@ -74,6 +74,8 @@ export interface GameEvents extends Omit<MissionEvents, 'finished'> {
    * told with nothing down.
    */
   touched?(down: number, across: number): void;
+  /** It was knocked off something solid, a structure or a ring, `hard`: by how much its speed was changed. Told each step it is, and not for a touch that changes it by less than `KNOCK`. */
+  knocked?(hard: number): void;
   /** A structure collected for the first time: its name, how many are collected now, and of how many there are. */
   collected?(id: string, n: number, of: number): void;
   /** A hidden package found for the first time: its name, how many are found now, and of how many there are. */
@@ -102,6 +104,9 @@ export type BoardState = WinchState;
 
 /** How far back from its first opening a helicopter put at a level's start hovers, on the opening's axis. */
 export const START_BACK = 30;
+
+/** The least a knock changes the speed by to be told of: held against a tower it is changed a little every step, and that is no knock. */
+export const KNOCK = 1;
 
 /** How little of a pour is left to be the end of it: a hair, which rounding can leave of one that is a whole number of steps. */
 const POUR_END = 1e-9;
@@ -655,6 +660,7 @@ export class Game {
     const h = this.helicopter;
     h.step(dt, controls);
     if (h.touched) this.events.touched?.(h.touchDown, h.touchAcross);
+    if (h.knocked >= KNOCK) this.events.knocked?.(h.knocked);
     // the trees after the helicopter, so they take the wash from where it is now
     this.sway.step(dt, h, this.t);
     // the tank, whatever is going: filled by the bucket put out and in open water as the helicopter is now, and not while
