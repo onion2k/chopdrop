@@ -387,10 +387,10 @@ async function main() {
           tell(`found ${id} ${n} ${of}`);
           hud.found(n, of, game.t);
         },
-        finished: (id, seconds, best) => {
+        finished: (id, seconds, best, last) => {
           tell(`finished ${id} ${seconds.toFixed(2)}${best ? ' best' : ''}`);
           const level = game.levels.find((l) => l.id === id)!;
-          hud.finished(level.kind, seconds, best, game.t);
+          hud.finished(level.kind, seconds, best, game.t, last);
         },
       },
       sound,

@@ -162,29 +162,29 @@ async function besideTower(page: Page, out: number) {
 }
 
 /** Two levels done, so the panel shows rows with a time and rows without. */
-const TWO_DONE = { best: { 'first-delivery': 41.2, 'ring-trial': 33.5 } };
+const TWO_DONE = { best: { 'first-delivery': 15.2, 'ring-trial': 33.5 }, clean: ['first-delivery'] };
 
 /**
  * The parcel taken from the meadow pad to the hilltop pad and delivered, the toast up: begun by landing on the crate,
  * flown for about half a minute, and set down facing past where the crate stood, so the toast has a time that reads as
  * a delivery and not a blink.
  */
-async function delivered(page: Page) {
+async function delivered(page: Page, frames = 2100) {
   const { pickup, drop } = DELIVERIES['first-delivery'];
   await page.evaluate(
-    ([pickup, drop, hover]) => {
+    ([pickup, drop, hover, frames]) => {
       const g = window.game!;
       const pads = g.content().pads;
       g.teleport(pads[pickup].x, pads[pickup].y, 0, 0);
       g.step(100);
       g.teleport(pads[pickup].x, pads[pickup].y, 10, 0);
       g.fly(0, 0, hover);
-      g.step(2100);
+      g.step(frames);
       g.release();
       g.teleport(pads[drop].x, pads[drop].y, 0, pads[drop].yaw + 0.5);
       g.step(100);
     },
-    [pickup, drop, HOVER_LIFT] as const,
+    [pickup, drop, HOVER_LIFT, frames] as const,
   );
   await expect(page.locator('#hud .toast')).toBeVisible();
 }
@@ -613,7 +613,7 @@ test.describe('what it looks like', () => {
     await start(page, { seed: 11, paused: true, save: { best: {} } });
     await delivered(page);
     await hideStats(page);
-    expect((await page.evaluate(() => window.game!.state().toast))!).toMatch(/^Delivered! 0:\d\d ★ New best$/);
+    expect((await page.evaluate(() => window.game!.state().toast))!).toMatch(/^Delivered! 0:\d\d ★ New best/);
     await plainCanvas(page);
     await expect(page.locator('#view')).toHaveScreenshot('toast.png', TOLERANCE);
     expect(problems).toEqual([]);
@@ -814,6 +814,19 @@ test.describe('what it looks like', () => {
     await hideStats(page);
     await rested(page);
     await expect(page.locator('#view')).toHaveScreenshot('collected-far.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a delivery well flown: its silver, how far off the gold is and the ribbon for no knock', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await delivered(page, 1080);
+    await hideStats(page);
+    expect((await page.evaluate(() => window.game!.state().toast))!).toMatch(
+      /★ New best · Silver · \d s to gold · Clean flight$/,
+    );
+    await plainCanvas(page);
+    await expect(page.locator('#view')).toHaveScreenshot('toast-medal.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
 
@@ -1427,6 +1440,16 @@ test.describe('the first level on a phone, upright', () => {
     await hideStats(page);
     await plainCanvas(page);
     await expect(page).toHaveScreenshot('toast-phone.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a delivery well flown: the medal and the ribbon under it on the phone', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await delivered(page, 1080);
+    await hideStats(page);
+    await plainCanvas(page);
+    await expect(page).toHaveScreenshot('toast-medal-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
 

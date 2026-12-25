@@ -2,6 +2,7 @@
  * The HUD's sums, headless: which way the arrow turns toward the pad as seen from the camera, the time as words, where
  * a level starts and how it is put, what the bar shows and the toast's life against game time.
  */
+import type { Medal } from '../src/medals';
 import { describe, expect, it } from 'vitest';
 import { FIRES, LEVELS, PACKAGES, COLLECTIBLES, theIsland } from '../src/arena';
 import { RADAR } from '../src/finds';
@@ -27,6 +28,7 @@ import {
   radarRing,
   startPoint,
   wantsWater,
+  wellWords,
   startWords,
   stepWords,
   toastShown,
@@ -172,6 +174,28 @@ describe('the toast', () => {
     expect(toastWords('delivery', 38.4, true)).toBe('Delivered! 0:38 ★ New best');
     expect(toastWords('rings', 61, false)).toBe('Trial complete! 1:01');
     expect(toastWords('course', 47.9, false)).toBe('Course complete! 0:47');
+  });
+
+  it("says a level's medal, how far off the next is, and a flight with no knock, each only where there is one", () => {
+    const said = (medal: Medal | null, next: string, clean: boolean) => wellWords({ medal, next, clean });
+    expect(said('silver', '4 s to gold', true)).toBe('Silver · 4 s to gold · Clean flight');
+    expect(said('gold', '', false)).toBe('Gold');
+    expect(said(null, '13 s to bronze', false)).toBe('13 s to bronze');
+    expect(said(null, '', true)).toBe('Clean flight');
+    expect(said(null, '', false)).toBe('');
+    const queue = new ToastQueue(3);
+    queue.level('delivery', 20, true, 10, { medal: 'silver', next: '4 s to gold', clean: true });
+    expect(queue.update(10)).toMatchObject({ medal: 'silver', next: '4 s to gold', clean: true });
+    expect(queue.current!.words).toBe('Delivered! 0:20 ★ New best · Silver · 4 s to gold · Clean flight');
+    // and one waiting behind it has none of it, nor the next level's end what the last one had
+    queue.collected('the gorge bridge', 1, 7, 11);
+    expect(queue.update(18)).toMatchObject({ title: 'Collected', medal: null, next: '', clean: false });
+    queue.level('delivery', 50, false, 30);
+    expect(queue.update(30)).toMatchObject({ medal: null, next: '', clean: false });
+    // nor one shown at once after a medal's has gone
+    queue.level('delivery', 20, true, 40, { medal: 'silver', next: '4 s to gold', clean: true });
+    queue.found(1, 10, 60);
+    expect(queue.update(60)).toMatchObject({ title: 'Package found', medal: null, next: '', clean: false });
   });
 });
 

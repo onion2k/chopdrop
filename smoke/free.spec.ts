@@ -112,7 +112,7 @@ test('a level done tells the toast with its time and "New best", for eight secon
   await expect(toast).toBeVisible();
   await expect(toast.locator('h2')).toHaveText('Delivered!');
   await expect(toast.locator('.t')).toHaveText(/^0:\d\d · ★ New best$/);
-  expect(done.toast).toMatch(/^Delivered! 0:\d\d ★ New best$/);
+  expect(done.toast).toMatch(/^Delivered! 0:\d\d ★ New best( · .+)?$/);
   expect(done.screen).toBe('flying');
   expect(done.last).toMatchObject({ id: 'first-delivery', best: true });
   // the bar is gone while it shows, so nothing is above it

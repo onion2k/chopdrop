@@ -46,6 +46,8 @@ describe('progress', () => {
       earlier: {},
       collected: [],
       found: [],
+      buckets: {},
+      clean: [],
       picture: 'auto',
       sound: 'medium',
     });
@@ -65,6 +67,8 @@ describe('progress', () => {
       earlier: {},
       collected: [],
       found: [],
+      buckets: {},
+      clean: [],
       picture: 'auto',
       sound: 'medium',
     });
@@ -402,6 +406,39 @@ describe('progress', () => {
       expect(({} as Record<string, unknown>).polluted).toBeUndefined();
       expect(p.found).toContain('east-wood');
     });
+  });
+});
+
+describe('the buckets and the clean flights', () => {
+  it('keeps the fewest buckets, and each clean flight once, through a save', () => {
+    const store = memoryStore();
+    const p = new Progress(store);
+    expect([p.poured('west-lake-fire', 3), p.poured('west-lake-fire', 3), p.poured('west-lake-fire', 1)]).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect([p.flownClean('ring-trial'), p.flownClean('ring-trial')]).toEqual([true, false]);
+    p.persist();
+    const again = new Progress(memoryStore(store.json));
+    expect(Object.fromEntries(again.buckets)).toEqual({ 'west-lake-fire': 1 });
+    expect(again.clean).toEqual(['ring-trial']);
+  });
+
+  it('refuses a count that is not one, or a name that is not one', () => {
+    const p = new Progress();
+    for (const n of [0, -1, 1.5, NaN, Infinity]) expect(() => p.poured('west-lake-fire', n)).toThrow();
+    expect(() => p.poured('No', 1)).toThrow();
+    expect(() => p.flownClean('No')).toThrow();
+  });
+
+  it('drops what a save brings that is not a count or a name, and a field that is not a table or a list', () => {
+    const read = (more: object) => new Progress(memoryStore(JSON.stringify({ best: {}, ...more })));
+    const p = read({ buckets: { a: 2, b: 0, c: 1.5, d: '3', 'Not One': 1, e: null }, clean: ['a', 'a', 7, 'Not One'] });
+    expect(Object.fromEntries(p.buckets)).toEqual({ a: 2 });
+    expect(p.clean).toEqual(['a']);
+    const none = read({ buckets: [1], clean: { a: 1 } });
+    expect([none.refused, none.buckets.size, none.clean.length]).toEqual([null, 0, 0]);
   });
 });
 

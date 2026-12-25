@@ -238,6 +238,45 @@
   #hud .toast .b {
     color: #9fe07a;
   }
+  /* how well it was flown: a medal, how far off the next is, and a ribbon for no knock */
+  #hud .toast .well {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 12px;
+    margin-top: 4px;
+    font-size: 14px;
+  }
+  #hud .toast .next {
+    color: var(--dim);
+    font-weight: 500;
+  }
+  #hud .toast .well[hidden],
+  #hud .toast .well [hidden] {
+    display: none;
+  }
+  .medal,
+  .clean {
+    display: inline-block;
+    white-space: nowrap;
+    color: #fff;
+  }
+  .medal svg,
+  .clean svg {
+    width: 14px;
+    height: 14px;
+    margin-right: 4px;
+    vertical-align: -2px;
+  }
+  .medal[data-medal='gold'] {
+    color: #ffc23a;
+  }
+  .medal[data-medal='silver'] {
+    color: #d4dbe4;
+  }
+  .medal[data-medal='bronze'] {
+    color: #e39a5c;
+  }
   /* under a level's end, to fly it again: a thumb's height, and the one thing up here that can be pressed */
   #hud .toast .again {
     position: relative;
@@ -603,6 +642,12 @@
     margin-left: 8px;
     color: #9fe07a;
     font-size: 12px;
+  }
+  #panel .row .medal,
+  #panel .row .clean {
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 700;
   }
   #panel .row .now {
     margin-left: 6px;

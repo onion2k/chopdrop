@@ -14,6 +14,7 @@
  */
 import { HELICOPTER } from './helicopter';
 import type { Pad } from './island';
+import type { Par } from './medals';
 
 /** How a parcel is loaded and unloaded. */
 export const DELIVERY = {
@@ -172,6 +173,8 @@ export interface Level {
   kind: LevelKind;
   /** What it asks for, in order. Its first step is where it begins: the helicopter doing that step is what starts it. */
   steps: readonly Step[];
+  /** The times its medals are for; a fire has none, whose medals are by the water it took. */
+  par?: Par;
 }
 
 /** A point in the world. */

@@ -69,7 +69,15 @@ export async function start(
   options: {
     seed?: number;
     paused?: boolean;
-    save?: { best: Record<string, number>; collected?: string[]; found?: string[] } | string;
+    save?:
+      | {
+          best: Record<string, number>;
+          collected?: string[];
+          found?: string[];
+          buckets?: Record<string, number>;
+          clean?: string[];
+        }
+      | string;
     weather?: WeatherName;
     shown?: boolean;
   } = {},

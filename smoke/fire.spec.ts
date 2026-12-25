@@ -230,7 +230,7 @@ test('the bucket out, filled and taken to the west fire begins its level on arri
   await expect(page.locator('#hud .toast .t')).toHaveText(/^\d:\d\d · ★ New best$/);
   expect(done.last!.seconds).toBeGreaterThan(0);
   expect(done.last!.seconds).toBeLessThan(90);
-  expect(done.toast).toMatch(/^Fire out! \d:\d\d ★ New best$/);
+  expect(done.toast).toMatch(/^Fire out! \d:\d\d ★ New best( · .+)?$/);
   // burnt ground where the patches are out, and the trees on every patch that burned or burnt drawn burnt
   expect(done.fires[0].burning).toBe(0);
   const after = burntTrees(done.fires);
@@ -294,13 +294,17 @@ async function goesOut(page: Page, putOut: () => Promise<void>) {
   );
   const done = await state(page);
   expect(done.mission.level).toBeNull();
-  expect(done.last).toMatchObject({ id: WEST.id });
-  await expect(page.locator('#hud .toast h2')).toHaveText('Fire out!');
+  expect(done.last).toMatchObject({ id: WEST.id, buckets: 1, medal: 'gold', clean: true });
+  await expect(page.locator('#hud .toast .medal')).toHaveText('Gold');
+  await expect(page.locator('#hud .toast .clean')).toHaveText('Clean flight');
+  await expect(page.locator('#hud .toast .next')).toBeHidden();
   expect(await page.evaluate(() => window.game!.invariants())).toEqual([]);
   expect(problems).toEqual([]);
 }
 
-test('a fire down to its last few says it is nearly out and goes out by itself', async ({ page }) => {
+test('a fire down to its last few says it is nearly out and goes out by itself, for a gold on one bucket', async ({
+  page,
+}) => {
   await goesOut(page, () => page.keyboard.press('b'));
 });
 
@@ -337,7 +341,7 @@ test('then the autopilot puts it out: the toast "Fire out!", the time on the pan
   // the toast, and the bar and the bucket put away: nothing is going and the tank is empty
   await expect(page.locator('#hud .toast h2')).toHaveText('Fire out!');
   await expect(page.locator('#hud .toast .t')).toHaveText(/^\d:\d\d · ★ New best$/);
-  expect(done.toast).toMatch(/^Fire out! \d:\d\d ★ New best$/);
+  expect(done.toast).toMatch(/^Fire out! \d:\d\d ★ New best( · .+)?$/);
   expect(done.fires[0].burning).toBe(0);
   await settle(page, 150);
   expect((await state(page)).ground.burning).toBe(20);
@@ -360,7 +364,7 @@ test('then the autopilot puts it out: the toast "Fire out!", the time on the pan
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('says a fire is nearly out the same', async ({ page }) => {
+  test('says a fire is nearly out, and its medal, the same', async ({ page }) => {
     await goesOut(page, () => page.locator('#hud .bucket').tap());
   });
 

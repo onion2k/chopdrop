@@ -352,6 +352,14 @@ bridge`, `landed 6` and `touched 0.90 0.00`, the skids down, which
   longer or shorter than it did, and the panel says so until there is a new one.
   A change to the flight that moves the pace by much raises it, and must keep the
   times already in `earlier` apart from those it sets aside.
+  `buckets` in it is the fewest each fire has been put out with, and `clean` the
+  levels flown with no knock.
+  `src/medals.ts` is how well a level was flown, a gold, a silver or a bronze: by
+  the level's `par` in `arena.ts`, seconds set from the autopilot's, which has a
+  silver on each, or for a fire by its buckets, one, two or more (`medalOf`), and
+  how far off the next is (`toNext`). A medal is worked out from the save and
+  never kept in it. `game.ts` counts the buckets and the knocks from a level's
+  beginning, and `last` and the `finished` event carry them.
   `src/collection.ts` is what has been collected: each structure's opening
   watched by `crossed`, either way through, whatever is going.
   `src/finds.ts` is the hidden packages found: landed within `FIND.reach`
@@ -528,7 +536,9 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   and touch in `smoke/rings.spec.ts`; pictured (`rings.png`,
   `rings-valley.png`, `rings-phone.png`).
 - **A level**, for anything a player can finish: its steps in `LEVELS`,
-  its name in players' saves; begun by its first step through `starts.ts`,
+  its name in players' saves; the times of its medals in `PARS`, held to the
+  autopilot's pace by `test/medals.test.ts`, and its medal and ribbon on its
+  toast (`toast-medal.png`, `toast-medal-phone.png`) and its row; begun by its first step through `starts.ts`,
   its start drawn by `scene.ts` (a crate, or a flag); a row on the panel
   (`panel.ts`), its best time kept by `game.ts` through `progress.ts` and
   ruled by `checkProgress`; flown to by the autopilot's `wanted`; begun,

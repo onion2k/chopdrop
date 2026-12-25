@@ -43,6 +43,9 @@ export const WATCH: Partial<Record<string, { ceiling: number; steady?: boolean }
   'structures collected': { ceiling: COLLECTIBLES.length + SAVE.kept },
   // a name for each package the game has, and those a save brought with it, which is cut short at its own limit
   'packages found': { ceiling: PACKAGES.length + SAVE.kept },
+  // a count for each fire and a name for each level flown clean, and those a save brought with it, cut short the same
+  'buckets kept': { ceiling: LEVELS.length + SAVE.kept },
+  'clean flights kept': { ceiling: LEVELS.length + SAVE.kept },
   // the rings that are solid are written over each time a level begins or ends, into room made once for this many
   'rings solid': { ceiling: RINGS.capacity },
   // each fire's patches are held in an array sized once, and can burn no more than it has
@@ -59,6 +62,8 @@ export function sizes(game: Game): Record<string, number> {
     'earlier times kept': game.progress.earlier.size,
     'structures collected': game.progress.collected.length,
     'packages found': game.progress.found.length,
+    'buckets kept': game.progress.buckets.size,
+    'clean flights kept': game.progress.clean.length,
     'rings solid': game.solids.count,
     ...Object.fromEntries(game.fires.map((f) => [burningKey(f.id), f.burning])),
     // the heap and the memory behind typed arrays, which Node keeps apart from it: a pool kept for ever is in the second

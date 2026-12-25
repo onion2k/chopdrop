@@ -1,5 +1,5 @@
 /**
- * The panel, over the island dimmed: a row for each level with its name, the best time on it and where it starts, and
+ * The panel, over the island dimmed: a row for each level with its name, the best time on it, the medal that has, a ribbon if it has been flown clean and where it starts, and
  * on each row a button, "Show the way", which points the HUD's arrow at the start, or "Abandon" on the row of the
  * level going, and beside it "Fly from its start", which puts the helicopter there. Esc or the HUD's corner button brings it up mid-flight and Esc or its cross puts it away; the game is
  * held behind it. Under the levels is a list of the structures, each ticked once it is collected, with how many of them,
@@ -10,7 +10,7 @@
  * way to give a level up.
  */
 import type { LevelRow } from './debug';
-import { clock, startWords, type PadWords } from './hud';
+import { CLEAN, MEDAL_ICON, MEDAL_NAMES, RIBBON_ICON, clock, startWords, type PadWords } from './hud';
 import type { LevelKind, Step } from './mission';
 import { PICTURES, type Picture } from './quality';
 import { SOUND_LEVELS, type SoundLevel } from './sound-level';
@@ -177,7 +177,7 @@ export class Panel {
       row.className = 'row';
       const kind = kindLabel(level.kind);
       if (kind) row.classList.add(level.kind);
-      row.innerHTML = `<div class="name"><span class="label"></span>${kind ? `<span class="kind">${kindIcon(level.kind)}${kind}</span>` : ''}<span class="best" hidden></span><span class="now" hidden>· going</span></div><div class="where"></div><div class="does"><button type="button" class="way"></button><button type="button" class="fly"></button></div>`;
+      row.innerHTML = `<div class="name"><span class="label"></span>${kind ? `<span class="kind">${kindIcon(level.kind)}${kind}</span>` : ''}<span class="best" hidden></span><span class="medal" hidden>${MEDAL_ICON}<span class="what"></span></span><span class="clean" title="${CLEAN}" hidden>${RIBBON_ICON}Clean</span><span class="now" hidden>· going</span></div><div class="where"></div><div class="does"><button type="button" class="way"></button><button type="button" class="fly"></button></div>`;
       row.querySelector('.label')!.textContent = level.name;
       row.querySelector('.where')!.textContent = startWords(level, pads);
       row.querySelector('.way')!.addEventListener('click', () => this.press(k));
@@ -251,6 +251,13 @@ export class Panel {
       const best = el.querySelector<HTMLElement>('.best')!;
       best.hidden = row.best === null;
       best.textContent = row.best === null ? '' : clock(row.best);
+      const medal = el.querySelector<HTMLElement>('.medal')!;
+      medal.hidden = row.medal === null;
+      if (row.medal) {
+        medal.dataset.medal = row.medal;
+        medal.querySelector('.what')!.textContent = MEDAL_NAMES[row.medal];
+      }
+      el.querySelector<HTMLElement>('.clean')!.hidden = !row.clean;
       const now = row.id === going;
       el.classList.toggle('going', now);
       el.querySelector<HTMLElement>('.now')!.hidden = !now;

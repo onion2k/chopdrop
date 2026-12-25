@@ -19,6 +19,7 @@ import type { Point } from './chase';
 import { RADAR } from './finds';
 import type { Game } from './game';
 import { DELIVERY, fireOf, type Level, type LevelKind, type Step } from './mission';
+import type { Medal } from './medals';
 import { SCOOP } from './water';
 
 /** How far round the arrow is turned, in degrees clockwise, to point from `from` toward `to` as seen along the camera. */
@@ -258,6 +259,29 @@ const DONE: Record<LevelKind, string> = {
   fire: 'Fire out!',
 };
 
+/** How well a level was flown, as its end says it: its medal, how far off the next one up is, and whether it was with no knock. */
+export interface FlownWell {
+  medal: Medal | null;
+  next: string;
+  clean: boolean;
+}
+const NOT_SAID: FlownWell = { medal: null, next: '', clean: false };
+
+/** What each medal is called, and what a flight with no knock is, on the toast and the panel: said in a word, and not by a colour alone. */
+export const MEDAL_NAMES: Record<Medal, string> = { gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };
+export const CLEAN = 'Clean flight';
+
+/** The two icons beside those words: a medal hung on its tape, and a bow of ribbon. */
+export const MEDAL_ICON =
+  '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5.5 1.5l4.5 6 4.5-6" fill="none" stroke="currentColor" stroke-width="2.4" /><circle cx="10" cy="12.6" r="5.6" fill="currentColor" /></svg>';
+export const RIBBON_ICON =
+  '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 8L3 4v8zM10 8l7-4v8zM9.6 8.4L6 18l3-1.6M10.4 8.4L14 18l-3-1.6" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" /></svg>';
+
+/** The line that says how well it was flown, its parts between dots, those there are. */
+export function wellWords({ medal, next, clean }: Readonly<FlownWell>): string {
+  return [medal && MEDAL_NAMES[medal], next, clean && CLEAN].filter(Boolean).join(' · ');
+}
+
 /** The toast's words, as the test API reads them: the title by the kind of level, the time, and "New best" when it is one. */
 export function toastWords(kind: LevelKind, seconds: number, best: boolean): string {
   return `${DONE[kind]} ${clock(seconds)}${best ? ' ★ New best' : ''}`;
@@ -337,7 +361,7 @@ export function radarBadge(nearest: number, since: number): RadarBadge {
  * A toast: the four places the card writes (its title, then the two halves of the line under it and what is between
  * them), the words as the test API reads them, whether it is a level's, and the game time it began to be shown at.
  */
-export interface ToastText {
+export interface ToastText extends FlownWell {
   title: string;
   left: string;
   sep: string;
@@ -354,6 +378,9 @@ function copy(to: ToastText, from: ToastText): void {
   to.sep = from.sep;
   to.right = from.right;
   to.words = from.words;
+  to.medal = from.medal;
+  to.next = from.next;
+  to.clean = from.clean;
   to.level = from.level;
   to.from = from.from;
 }
@@ -416,7 +443,7 @@ export class ToastQueue {
   }
 
   /** The end of a level of `kind`, taking `seconds`, told at game time `now`: shown at once. */
-  level(kind: LevelKind, seconds: number, best: boolean, now: number): void {
+  level(kind: LevelKind, seconds: number, best: boolean, now: number, well: Readonly<FlownWell> = NOT_SAID): void {
     this.update(now);
     if (this.showing && !this.now.level) this.push(this.now, true);
     const t = this.now;
@@ -424,7 +451,11 @@ export class ToastQueue {
     t.left = clock(seconds);
     t.sep = best ? ' · ' : '';
     t.right = best ? '★ New best' : '';
-    t.words = toastWords(kind, seconds, best);
+    t.medal = well.medal;
+    t.next = well.next;
+    t.clean = well.clean;
+    const said = wellWords(well);
+    t.words = toastWords(kind, seconds, best) + (said && ` · ${said}`);
     t.level = true;
     t.from = now;
     this.showing = true;
@@ -445,10 +476,13 @@ export class ToastQueue {
   private line(title: string, left: string, sep: string, right: string, words: string, now: number): void {
     this.update(now);
     if (this.showing) {
-      this.push({ title, left, sep, right, words, level: false, from: 0 }, false);
+      this.push({ title, left, sep, right, words, ...NOT_SAID, level: false, from: 0 }, false);
       return;
     }
     const t = this.now;
+    t.medal = null;
+    t.next = '';
+    t.clean = false;
     t.title = title;
     t.left = left;
     t.sep = sep;
@@ -487,7 +521,7 @@ export class ToastQueue {
 }
 
 function blank(): ToastText {
-  return { title: '', left: '', sep: '', right: '', words: '', level: false, from: 0 };
+  return { title: '', left: '', sep: '', right: '', words: '', ...NOT_SAID, level: false, from: 0 };
 }
 
 /** What the words are for when no step and no level is: the nearest fire, flying free with the bucket out. */
@@ -526,6 +560,7 @@ export class Hud {
   private readonly time: HTMLElement;
   private readonly sep: HTMLElement;
   private readonly best: HTMLElement;
+  private readonly well: HTMLElement;
   /** What is on the page now, so nothing is written that has not changed. */
   private shown = {
     mode: 'free' as 'free' | 'guided' | 'going' | 'quiet',
@@ -582,7 +617,7 @@ export class Hud {
       <div class="top">
         <div class="bar" data-mode="free"><span class="hint"></span><svg class="arrow" viewBox="-13 -13 26 26" aria-hidden="true"><path d="M0,-11 L8,7 L0,3 L-8,7 Z" /></svg><span class="goal"></span><span class="far"></span><span class="clock"></span></div>
         <div class="loader" hidden><svg viewBox="-15 -15 30 30" aria-hidden="true"><circle class="track" r="11" /><circle class="fill" r="11" transform="rotate(-90)" /></svg><span class="what"></span></div>
-        <div class="toast" hidden><h2></h2><div class="t"><span class="time"></span><span class="sep"></span><span class="b"></span></div><button type="button" class="again" title="Fly it again (R)">Fly it again<span class="key" aria-hidden="true">R</span></button></div>
+        <div class="toast" hidden><h2></h2><div class="t"><span class="time"></span><span class="sep"></span><span class="b"></span></div><div class="well" hidden><span class="medal">${MEDAL_ICON}<span class="name"></span></span><span class="next"></span><span class="clean">${RIBBON_ICON}${CLEAN}</span></div><button type="button" class="again" title="Fly it again (R)">Fly it again<span class="key" aria-hidden="true">R</span></button></div>
       </div>`;
     document.body.append(this.root);
     const find = <T extends Element>(selector: string) => this.root.querySelector(selector) as T;
@@ -603,6 +638,7 @@ export class Hud {
     this.time = find<HTMLElement>('.toast .time');
     this.sep = find<HTMLElement>('.toast .sep');
     this.best = find<HTMLElement>('.toast .b');
+    this.well = find<HTMLElement>('.toast .well');
     find<HTMLElement>('.hint').textContent = HINT;
     const circle = 2 * Math.PI * 11;
     this.fill.style.strokeDasharray = `0 ${circle}`;
@@ -674,6 +710,7 @@ export class Hud {
         this.time.textContent = toast.left;
         this.sep.textContent = toast.sep;
         this.best.textContent = toast.right;
+        this.drawWell(toast);
         // a structure or a package is had for good, and there is nothing to fly again
         this.again.hidden = !toast.level;
       }
@@ -806,6 +843,21 @@ export class Hud {
     if (turn !== s.turn) this.arrow.style.transform = `rotate(${(s.turn = turn)}deg)`;
   }
 
+  /** The line under the toast's time: its medal by name and colour, the next one, and the ribbon, each hidden with none, and all of it. */
+  private drawWell({ medal, next, clean }: Readonly<FlownWell>): void {
+    this.well.hidden = medal === null && !next && !clean;
+    const worn = this.well.querySelector<HTMLElement>('.medal')!;
+    worn.hidden = medal === null;
+    if (medal) {
+      worn.dataset.medal = medal;
+      worn.querySelector('.name')!.textContent = MEDAL_NAMES[medal];
+    }
+    const far = this.well.querySelector<HTMLElement>('.next')!;
+    far.hidden = !next;
+    far.textContent = next;
+    this.well.querySelector<HTMLElement>('.clean')!.hidden = !clean;
+  }
+
   /**
    * The radar badge: grey and ringless with nothing heard, gold with a ring out from the dot for each ping that is still
    * going. A ring's age is the game's time since its ping, so the same game draws the same badge; an element is written
@@ -858,11 +910,11 @@ export class Hud {
 
   /**
    * The end, as the game tells it, at game time `now`: the toast, with the title by the kind of level, the time it took
-   * and, if this is the best time on it yet, "New best", and a button to fly it again. It is shown for `TOAST.level` of game time from `now`, ahead of
+   * and, if this is the best time on it yet, "New best", under it how `well` it was flown, and a button to fly it again. It is shown for `TOAST.level` of game time from `now`, ahead of
    * any structure's toast waiting.
    */
-  finished(kind: LevelKind, seconds: number, isBest: boolean, now: number): void {
-    this.toasts.level(kind, seconds, isBest, now);
+  finished(kind: LevelKind, seconds: number, isBest: boolean, now: number, well: Readonly<FlownWell>): void {
+    this.toasts.level(kind, seconds, isBest, now, well);
   }
 
   /** A level begun, as the game tells it, at game time `now`: the toast of the one before is put away. */

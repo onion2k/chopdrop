@@ -55,6 +55,10 @@ export interface SaveShape {
   collected: string[];
   /** The packages found, by name, in the order they were. */
   found: string[];
+  /** The fewest buckets of water each fire has been put out with, by its name. */
+  buckets: Record<string, number>;
+  /** The levels flown without a knock, by name, in the order they were. */
+  clean: string[];
   /** How the player would have the picture drawn. */
   picture: Picture;
   /** How loud the player would have the game. */
@@ -105,6 +109,11 @@ function isTime(seconds: unknown): seconds is number {
   return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0;
 }
 
+/** Whether `n` is a number of buckets a fire could be put out with. */
+function isCount(n: unknown): n is number {
+  return Number.isSafeInteger(n) && (n as number) > 0;
+}
+
 export class Progress {
   /** The best time on each level, in seconds, by its name, on the helicopter as it flies now. */
   readonly best = new Map<string, number>();
@@ -122,6 +131,10 @@ export class Progress {
   readonly collected: string[] = [];
   /** The packages found, by name, in the order they were: public to be read, and added to only through `find`. */
   readonly found: string[] = [];
+  /** The fewest buckets each fire has been put out with, by its name; added to only through `poured`. */
+  readonly buckets = new Map<string, number>();
+  /** The levels flown without a knock, by name, in the order they were; added to only through `flownClean`. */
+  readonly clean: string[] = [];
   /** How the player would have the picture drawn: chosen for them until they say. It is no part of what they have done. */
   picture: Picture = 'auto';
   /** And how loud the game is, the same. */
@@ -166,6 +179,23 @@ export class Progress {
     return true;
   }
 
+  /** The fire `id` put out with `n` buckets, kept if it is the fewest yet; whether it was. */
+  poured(id: string, n: number): boolean {
+    if (!NAME.test(id)) throw new Error(`"${id}" is not a level's name`);
+    if (!isCount(n)) throw new Error(`${String(n)} is not a number of buckets`);
+    if ((this.buckets.get(id) ?? Infinity) <= n) return false;
+    this.buckets.set(id, n);
+    return true;
+  }
+
+  /** The level `id` flown without a knock; whether it was the first time. */
+  flownClean(id: string): boolean {
+    if (!NAME.test(id)) throw new Error(`"${id}" is not a level's name`);
+    if (this.clean.includes(id)) return false;
+    this.clean.push(id);
+    return true;
+  }
+
   /** The save as it is written. */
   toJSON(): SaveShape {
     return {
@@ -174,6 +204,8 @@ export class Progress {
       earlier: Object.fromEntries(this.earlier),
       collected: [...this.collected],
       found: [...this.found],
+      buckets: Object.fromEntries(this.buckets),
+      clean: [...this.clean],
       picture: this.picture,
       sound: this.sound,
     };
@@ -193,32 +225,37 @@ export class Progress {
       return 'it is not JSON';
     }
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'it is not a table';
-    const { handling, best, earlier, collected, found, picture, sound } = raw as Record<string, unknown>;
+    const { handling, best, earlier, collected, found, buckets, clean, picture, sound } = raw as Record<
+      string,
+      unknown
+    >;
     this.picture = PICTURES.find((p) => p === picture) ?? 'auto';
     this.sound = SOUND_LEVELS.find((l) => l === sound) ?? FIRST_LEVEL;
     this.readNames(collected, this.collected);
     this.readNames(found, this.found);
-    this.readTimes(earlier, this.earlier);
+    this.readNames(clean, this.clean);
+    this.readTable(buckets, this.buckets, isCount);
+    this.readTable(earlier, this.earlier, isTime);
     // a save from before there were times, the template's own, has none, and is a fresh start and not a broken save
     if (best === undefined) return null;
     if (typeof best !== 'object' || best === null || Array.isArray(best)) return 'its best times are not a table';
     // times flown on an earlier flight, which a save that does not say is, are set aside
     const flown = Number.isSafeInteger(handling) ? (handling as number) : 1;
     this.handling = Math.max(HANDLING, flown);
-    this.readTimes(best, flown < HANDLING ? this.earlier : this.best);
+    this.readTable(best, flown < HANDLING ? this.earlier : this.best, isTime);
     return null;
   }
 
   /**
-   * The times in a table in a save, by the levels' names, what can be read of them: a field that is not a table is
-   * dropped, and in a table each time that is not one, each name that is not one, and each past the limit.
+   * The numbers in a table in a save, the times or the buckets, by the levels' names, what can be read of them: a field that is not a table is
+   * dropped, and in a table each number that is not one of them, each name that is not one, and each past the limit.
    */
-  private readTimes(field: unknown, into: Map<string, number>): void {
+  private readTable(field: unknown, into: Map<string, number>, is: (n: unknown) => n is number): void {
     if (typeof field !== 'object' || field === null || Array.isArray(field)) return;
     // read as its own entries, so a name like `__proto__` is a name like any other, and is not a level's
-    for (const [id, seconds] of Object.entries(field)) {
+    for (const [id, n] of Object.entries(field)) {
       if (into.size >= SAVE.kept) break;
-      if (NAME.test(id) && isTime(seconds)) into.set(id, seconds);
+      if (NAME.test(id) && is(n)) into.set(id, n);
     }
   }
 

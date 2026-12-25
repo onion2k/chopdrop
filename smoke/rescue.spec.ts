@@ -186,7 +186,7 @@ test('the end on the home pad: the toast "Rescued!" with the time, and the best 
   const end = await state(page);
   expect([end.screen, end.mission.level]).toEqual(['flying', null]);
   expect(end.last).toMatchObject({ id: WOOD, best: true });
-  expect(end.toast).toMatch(/^Rescued! \d:\d\d ★ New best$/);
+  expect(end.toast).toMatch(/^Rescued! \d:\d\d ★ New best( · .+)?$/);
   const toast = page.locator('#hud .toast');
   await expect(toast).toBeVisible();
   await expect(toast.locator('h2')).toHaveText('Rescued!');

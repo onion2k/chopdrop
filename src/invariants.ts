@@ -415,7 +415,11 @@ export function checkProgress(game: Game): string[] {
   for (const times of [game.progress.best, game.progress.earlier])
     for (const [id, seconds] of times)
       if (!Number.isFinite(seconds) || seconds <= 0) out.push(`the best time on ${id} is ${seconds}, not a time`);
+  for (const [id, n] of game.progress.buckets)
+    if (!Number.isInteger(n) || n < 1) out.push(`${id} was put out with ${n} buckets, not a number of them`);
+  if (new Set(game.progress.clean).size !== game.progress.clean.length) out.push('a level is flown clean twice');
   const { last } = game;
+  if (last?.clean && !game.progress.clean.includes(last.id)) out.push(`${last.id} was flown clean, and is not kept so`);
   if (!last || !(last.seconds > 0)) return out;
   const best = game.progress.best.get(last.id);
   if (best === undefined) out.push(`${last.id} is done, and no time is kept for it`);

@@ -55,12 +55,15 @@ over the ground, pours it out along the way, one or two buckets putting out
 a fire. Arriving at a fire with the bucket out begins the
 level and its clock, and the trees it burns stand black and bare, so the
 flames show through them. A fire spreads until
-the first water lands on it, and its last three patches go out by themselves. A level's end is told
-in a toast with its time and a button to fly it again, and flight carries on.
+the first water lands on it, and its last three patches go out by themselves.
+A level's end is told in a toast with its time, its medal, how far off the next
+is and a button to fly it again, and flight carries on. The medal is a gold, a
+silver or a bronze by the time, or for a fire by the buckets it took, and a
+ribbon is for a level flown without knocking into anything.
 **R** puts the level going, or the last one flown, back at its start at any
 time. A player who has done nothing yet is shown the way to the first
 delivery. Esc, or the corner button, brings up the panel: every level, its
-best time and where it starts, a way shown to any of them or the helicopter
+best time, its medal and where it starts, a way shown to any of them or the helicopter
 put there, the one going given up, and the structures ticked as collected. Ten packages are hidden in woods across the island, in blue
 crates: a radar in the corner pings when one is within 100 m, faster as it
 is neared, and landing within 15 m of one finds it. The template's stub,
@@ -173,6 +176,7 @@ is fixed, and no baseline is moved to make it green.
     src/solids.ts      what the helicopter cannot fly into: the bridge, the towers and the rings' tubes, which knock it back
     src/hud.ts         the words on the screen: the hint, what is wanted and where, and the toast at a level's end
     src/panel.ts       the panel: every level, its best time and where it starts, the way shown, and abandon
+    src/medals.ts      how well a level was flown: gold, silver or bronze, and how far off the next is
     src/progress.ts    the save: the best time on each level and the structures collected, kept in the browser
     src/collection.ts  the structures collected: an opening flown through, either way
     src/finds.ts       the hidden packages found, and the radar that hears the nearest

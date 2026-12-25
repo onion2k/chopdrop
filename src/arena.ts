@@ -957,6 +957,30 @@ function course(): Level {
 }
 
 /**
+ * The seconds each level is to be flown in for a gold, a silver and a bronze: about 0.85, 1.25 and 2 of what the autopilot takes, which has a
+ * silver on every one, so a gold is flown better than it does. A test holds them to its pace. The fires are not here: theirs are by the water.
+ */
+const PARS: Readonly<Record<string, readonly [gold: number, silver: number, bronze: number]>> = {
+  'first-delivery': [16, 23, 37],
+  'ring-trial': [27, 39, 62],
+  'over-the-water': [34, 50, 80],
+  'over-the-range': [37, 54, 86],
+  'up-the-valley': [38, 56, 89],
+  'mountain-drop': [26, 38, 61],
+  'under-and-between': [47, 70, 112],
+  'wood-rescue': [24, 35, 56],
+  'boat-rescue': [30, 44, 70],
+  'ledge-rescue': [17, 26, 41],
+};
+
+/** `level` with the times of its medals, if it has any. */
+function withPar(level: Level): Level {
+  if (!(level.id in PARS)) return level;
+  const [gold, silver, bronze] = PARS[level.id];
+  return { ...level, par: { gold, silver, bronze } };
+}
+
+/**
  * The levels, in order, each pad held by a test to what it is. None is flown from a place of its own: a level begins
  * where its first step is. The deliveries begin on their pickup pads: the first a short one with a climb at the end,
  * from the meadow pad 187 inland of home to the hilltop pad 187 beyond it; then 646 from the river mouth to the
@@ -981,34 +1005,36 @@ function course(): Level {
  * The three fires come last, in the order west lake, south lake, north wood: each begun by the first drop of water that
  * puts out one of its patches, and ended when none burns. The water is scooped from the lakes and the sea.
  */
-export const LEVELS: readonly Level[] = [
-  delivery('first-delivery', 'First delivery', 4, 1),
-  trial('ring-trial', 'Ring trial', [201, -15], 10, [
-    [140, -10, 42],
-    [95, -40, 43.5],
-    [40, -20, 40],
-    [15, 50, 43.5],
-    [50, 90, 43.5],
-    [120, 100, 43.5],
-  ]),
-  delivery('over-the-water', 'Over the water', 3, 2),
-  delivery('over-the-range', 'Over the range', 7, 5),
-  trial('up-the-valley', 'Up the valley', [69, 69], 8, [
-    [39, 41, 37.5],
-    [-23, 47, 43],
-    [-55, 80, 42.5],
-    [-35, 126, 53.5],
-    [-53, 174, 72],
-    [-59, 219, 84.5],
-    [-65, 264, 95.5],
-    [-47, 315, 87.5],
-    [5, 341, 107],
-  ]),
-  delivery('mountain-drop', 'Mountain drop', 2, 6),
-  course(),
-  ...RESCUE_SPOTS.map(rescue),
-  ...FIRES.map(fireLevel),
-];
+export const LEVELS: readonly Level[] = (
+  [
+    delivery('first-delivery', 'First delivery', 4, 1),
+    trial('ring-trial', 'Ring trial', [201, -15], 10, [
+      [140, -10, 42],
+      [95, -40, 43.5],
+      [40, -20, 40],
+      [15, 50, 43.5],
+      [50, 90, 43.5],
+      [120, 100, 43.5],
+    ]),
+    delivery('over-the-water', 'Over the water', 3, 2),
+    delivery('over-the-range', 'Over the range', 7, 5),
+    trial('up-the-valley', 'Up the valley', [69, 69], 8, [
+      [39, 41, 37.5],
+      [-23, 47, 43],
+      [-55, 80, 42.5],
+      [-35, 126, 53.5],
+      [-53, 174, 72],
+      [-59, 219, 84.5],
+      [-65, 264, 95.5],
+      [-47, 315, 87.5],
+      [5, 341, 107],
+    ]),
+    delivery('mountain-drop', 'Mountain drop', 2, 6),
+    course(),
+    ...RESCUE_SPOTS.map(rescue),
+    ...FIRES.map(fireLevel),
+  ] satisfies Level[]
+).map(withPar);
 
 /**
  * The one island, built from the recipe the first time it is asked for and

@@ -39,6 +39,7 @@ import type { Game, LastLevel } from './game';
 import { HELICOPTER, type Bounds, type Controls } from './helicopter';
 import { checkInvariants } from './invariants';
 import { TREE_STRIDE } from './island';
+import { medalOf, type Medal } from './medals';
 import type { LevelKind, Step } from './mission';
 import type { SaveShape } from './progress';
 import { seeded } from './random';
@@ -263,11 +264,20 @@ export interface LevelRow {
   name: string;
   kind: LevelKind;
   best: number | null;
+  /** The medal its best flight has, and whether it has been flown without a knock. */
+  medal: Medal | null;
+  clean: boolean;
 }
 
 /** Every level, as the panel and the test API show them. */
 export function levelRows(game: Game): LevelRow[] {
-  return game.levels.map(({ id, name, kind }) => ({ id, name, kind, best: game.progress.best.get(id) ?? null }));
+  const { progress } = game;
+  return game.levels.map((level) => {
+    const { id, name, kind } = level;
+    const best = progress.best.get(id) ?? null;
+    const medal = best === null ? null : medalOf(level, best, progress.buckets.get(id) ?? null);
+    return { id, name, kind, best, medal, clean: progress.clean.includes(id) };
+  });
 }
 
 export interface GameApi {

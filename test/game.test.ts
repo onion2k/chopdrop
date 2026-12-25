@@ -272,7 +272,7 @@ describe('the levels in play', () => {
     const { game, told, store } = played();
     deliver(game, 'first-delivery');
     const seconds = game.last!.seconds;
-    expect(game.last).toEqual({ id: 'first-delivery', seconds, best: true });
+    expect(game.last).toMatchObject({ id: 'first-delivery', seconds, best: true });
     expect(told.at(-1)).toBe(`finished first-delivery ${seconds.toFixed(2)} best`);
     expect(game.progress.best.get('first-delivery')).toBe(seconds);
     expect(JSON.parse(store.json!)).toMatchObject({ best: { 'first-delivery': seconds }, collected: [], found: [] });
@@ -286,7 +286,7 @@ describe('the levels in play', () => {
     const first = game.last!.seconds;
     liftOff(game, 0.5);
     deliver(game, 'first-delivery', 4);
-    expect(game.last).toEqual({ id: 'first-delivery', seconds: expect.any(Number) as number, best: false });
+    expect(game.last).toMatchObject({ id: 'first-delivery', seconds: expect.any(Number) as number, best: false });
     expect(game.last!.seconds).toBeGreaterThan(first);
     expect(told.at(-1)).toBe(`finished first-delivery ${game.last!.seconds.toFixed(2)}`);
     expect(game.progress.best.get('first-delivery')).toBe(first);
@@ -304,7 +304,7 @@ describe('the levels in play', () => {
     const game = new Game({ random: seeded(1), levels: [one], progress: new Progress(store) });
     game.begin('one');
     expect(game.mission.level).toBeNull();
-    expect(game.last).toEqual({ id: 'one', seconds: 0, best: false });
+    expect(game.last).toMatchObject({ id: 'one', seconds: 0, best: false });
     expect(game.progress.best.size).toBe(0);
     expect(store.json).toBeNull();
     expect(checkInvariants(game)).toEqual([]);
@@ -482,6 +482,49 @@ describe('the levels in play', () => {
     expect(game.mission.level).toBeNull();
     expect(game.starts.blocked).toBe(-1);
     expect(() => game.moveToStart('lost-in-the-woods')).toThrow(/no such level: lost-in-the-woods/);
+  });
+});
+
+describe('a clean flight', () => {
+  /** The first delivery begun, knocked against a ring's tube or not as it goes, and landed at its end. */
+  function delivered(game: Game, knocked: boolean) {
+    game.begin('first-delivery');
+    if (knocked) game.helicopter.knocked = KNOCK;
+    // the knock is told of on the step after it is had, as the helicopter's own step is what has it
+    const step = game.helicopter.step.bind(game.helicopter);
+    if (knocked)
+      game.helicopter.step = (dt, controls) => {
+        step(dt, controls);
+        game.helicopter.knocked = KNOCK;
+        game.helicopter.step = step;
+      };
+    const pad = game.island.pads[1];
+    game.helicopter.placeAbove(pad.x, pad.y, 0, 0);
+    for (let f = 0; f < 60 * 6 && game.mission.level; f++) game.step(DT, { forward: 0, turn: 0, lift: -1 });
+    expect(game.mission.level).toBeNull();
+  }
+
+  it('is a level with no knock from its beginning to its end, kept once, and not lost by a knock on another go', () => {
+    const store = memoryStore();
+    const game = new Game({ progress: new Progress(store) });
+    delivered(game, true);
+    expect(game.last!.clean).toBe(false);
+    expect(game.progress.clean).toEqual([]);
+    delivered(game, false);
+    expect(game.last!.clean).toBe(true);
+    expect(new Progress(memoryStore(store.json)).clean).toEqual(['first-delivery']);
+    delivered(game, true);
+    expect(game.last!.clean).toBe(false);
+    expect(game.progress.clean).toEqual(['first-delivery']);
+    expect(checkInvariants(game)).toEqual([]);
+  });
+
+  it('has the medal of its time, told with the end', () => {
+    const ends: unknown[] = [];
+    const game = new Game({ events: { finished: (...told) => ends.push(told[3]) } });
+    delivered(game, false);
+    expect(game.last).toMatchObject({ medal: 'gold', next: '', buckets: null });
+    expect(ends).toEqual([game.last]);
   });
 });
 
@@ -1356,6 +1399,61 @@ describe('water bombing, in the game', () => {
     expect(game.tank.full).toBe(true);
     expect(game.mission.level?.id).toBe('first-delivery');
     expect(game.mission.carrying).toBe(true);
+  });
+
+  it('counts the buckets a fire took, by the drops on it since its level was begun, and has its medal by them', () => {
+    const { game, told } = played();
+    // the first on the edge of it, which leaves most, and then through the middle
+    scoop(game);
+    over(game);
+    expect(game.fire(west.id).burning).toBeGreaterThan(EMBERS.left);
+    scoop(game);
+    over(game, west, game.fire(west.id).states.indexOf(PATCH.burning), 20);
+    wait(game, 9.2);
+    expect(game.last).toMatchObject({
+      id: west.id,
+      buckets: 2,
+      medal: 'silver',
+      next: 'One bucket for gold',
+      clean: true,
+    });
+    expect(told.filter((t) => t.startsWith('dropped'))).toHaveLength(2);
+    expect(game.progress.buckets.get(west.id)).toBe(2);
+    // flown again the count begins again, and the fewest is kept
+    game.again(west.id);
+    scoop(game);
+    nearFire(game, 59);
+    wait(game, 0.2);
+    over(game, west, 0, 20);
+    wait(game, 9.2);
+    expect(game.last).toMatchObject({ buckets: 1, medal: 'gold', next: '' });
+    expect(game.progress.buckets.get(west.id)).toBe(1);
+    expect(checkInvariants(game)).toEqual([]);
+  });
+
+  it('does not count a bucket dropped on another fire than the one whose level is going', () => {
+    const { game, told } = played();
+    game.begin(west.id);
+    scoop(game, south);
+    over(game, south, 0, 20);
+    expect(told).toContain(`dropped ${south.id}`);
+    expect(game.mission.level?.id).toBe(west.id);
+    scoop(game);
+    over(game, west, 0, 20);
+    wait(game, 9.2);
+    expect(game.last).toMatchObject({ id: west.id, buckets: 1, medal: 'gold' });
+  });
+
+  it('does not count water dropped on a fire for another level, which has none', () => {
+    const { game } = played();
+    game.begin('first-delivery');
+    scoop(game);
+    over(game);
+    const pad = game.island.pads[1];
+    game.helicopter.placeAbove(pad.x, pad.y, 0, 0);
+    for (let f = 0; f < 60 * 6 && game.mission.level; f++) game.step(DT, { forward: 0, turn: 0, lift: -1 });
+    expect(game.last).toMatchObject({ id: 'first-delivery', buckets: null });
+    expect(game.progress.buckets.size).toBe(0);
   });
 
   it('spreads while its level is going, one patch each 15 s, and not before it is begun', () => {

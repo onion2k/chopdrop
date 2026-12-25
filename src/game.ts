@@ -57,6 +57,7 @@ import { Progress } from './progress';
 import type { Random } from './random';
 import { Solids, type Block } from './solids';
 import { Starts } from './starts';
+import { medalOf, toNext, type Medal } from './medals';
 import { Sway, flightLean } from './sway';
 import { DROP, NO_WATER, OpenWater, Tank, Waters, openWaterOf, watersOf } from './water';
 
@@ -67,7 +68,7 @@ import { DROP, NO_WATER, OpenWater, Tank, Waters, openWaterOf, watersOf } from '
  * its pour with how many patches it put out, and a fire out.
  */
 export interface GameEvents extends Omit<MissionEvents, 'finished'> {
-  finished?(level: string, seconds: number, best: boolean): void;
+  finished?(level: string, seconds: number, best: boolean, last: Readonly<LastLevel>): void;
   /**
    * The skids met the ground, wherever it was, coming down at `down` and going across it at `across`, each in units a
    * second: once for each time they do, and never over water, where nothing lands. Land that has risen to meet it is
@@ -82,11 +83,18 @@ export interface GameEvents extends Omit<MissionEvents, 'finished'> {
   found?(id: string, n: number, of: number): void;
 }
 
-/** The last level done: which, how long it took, and whether that was the best time on it yet. */
+/** The last level done: which, how long it took, whether that was the best time on it yet, and how well it was flown. */
 export interface LastLevel {
   id: string;
   seconds: number;
   best: boolean;
+  /** The buckets of water it took, if it was a fire. */
+  buckets: number | null;
+  /** Whether it was flown with no knock off anything solid, none worth telling of. */
+  clean: boolean;
+  medal: Medal | null;
+  /** How far off the next medal up is, in words, or nothing. */
+  next: string;
 }
 
 /**
@@ -187,6 +195,9 @@ export class Game {
   /** The fire a pour going began over, by its id, and how many patches it has put out so far in all; read when it ends. */
   private pouringOn = '';
   private pouredOut = 0;
+  /** The buckets dropped on the fire of the level going since it was begun, and whether it has been knocked off anything since. */
+  private buckets = 0;
+  private knocked = false;
   /** The nearest open water to the helicopter, written in place by `nearestWater`, so reading it each frame makes nothing. */
   private readonly watered: Point3 = { x: 0, y: 0, z: 0 };
   /** A burning patch's place, written in place by `nearestFire`, so reading it each frame makes nothing. */
@@ -281,12 +292,20 @@ export class Game {
         // the time kept before it is told, so what is told is what is kept; a level that ended as it began, which has no
         // time, is not timed. Then nothing begins from the pad it ended on until the helicopter has lifted off
         finished: (seconds) => {
-          const { id } = this.mission.level!;
+          const level = this.mission.level!;
+          const { id } = level;
           const fire = this.fireGoing() ?? '';
           const best = seconds > 0 && this.progress.record(id, seconds);
-          if (best) this.progress.persist();
-          this.last = { id, seconds, best };
-          events.finished?.(id, seconds, best);
+          // a fire out is never on less than a bucket, though one dropped before its level was begun was not counted
+          const buckets = fire && seconds > 0 ? Math.max(1, this.buckets) : null;
+          const clean = seconds > 0 && !this.knocked;
+          const fewer = buckets !== null && this.progress.poured(id, buckets);
+          const ribbon = clean && this.progress.flownClean(id);
+          if (best || fewer || ribbon) this.progress.persist();
+          const medal = seconds > 0 ? medalOf(level, seconds, buckets) : null;
+          const next = seconds > 0 ? toNext(level, seconds, buckets) : '';
+          this.last = { id, seconds, best, buckets, clean, medal, next };
+          events.finished?.(id, seconds, best, this.last);
           this.starts.reset();
           this.starts.blocked = this.padUnder();
           // and nothing begins from the fire it put out while the helicopter stays there with the bucket out
@@ -502,6 +521,9 @@ export class Game {
     this.guided = null;
     this.flown = level;
     this.starts.reset();
+    this.knocked = false;
+    // a pour that has begun is the first of the fire it is over
+    this.buckets = this.pour > 0 && this.pouringOn === fireOf(level.steps[0]) ? 1 : 0;
     this.mission.begin(level);
     // a level of one step has ended already, and put the rings back
     this.holdRings(this.mission.level);
@@ -645,6 +667,7 @@ export class Game {
       this.pour = DROP.pour;
       this.pouringOn = over.id;
       this.pouredOut = 0;
+      if (over.id === this.fireGoing()) this.buckets++;
       this.events.dropped?.(over.id);
     }
     for (const fire of this.fires) this.pouredOut += fire.douse(h.x, h.y);
@@ -660,7 +683,10 @@ export class Game {
     const h = this.helicopter;
     h.step(dt, controls);
     if (h.touched) this.events.touched?.(h.touchDown, h.touchAcross);
-    if (h.knocked >= KNOCK) this.events.knocked?.(h.knocked);
+    if (h.knocked >= KNOCK) {
+      this.knocked = true;
+      this.events.knocked?.(h.knocked);
+    }
     // the trees after the helicopter, so they take the wash from where it is now
     this.sway.step(dt, h, this.t);
     // the tank, whatever is going: filled by the bucket put out and in open water as the helicopter is now, and not while

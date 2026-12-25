@@ -280,6 +280,36 @@ test('refuses a save it cannot read, saying why, starts afresh, and leaves it be
   expect(problems).toEqual([]);
 });
 
+test('has the medal of each best flight and a ribbon where one was clean, from an old save as well, and nothing where there is neither', async ({
+  page,
+}) => {
+  const problems = watch(page);
+  const best = {
+    'first-delivery': 15,
+    'ring-trial': 33,
+    'over-the-water': 79,
+    'over-the-range': 200,
+    'west-lake-fire': 40,
+  };
+  const [south, buckets] = ['south-lake-fire', { 'south-lake-fire': 2 }];
+  await start(page, {
+    seed: 11,
+    paused: true,
+    save: { best: { ...best, [south]: 30 }, buckets, clean: ['ring-trial'] },
+  });
+  await page.keyboard.press('Escape');
+  const worn = await page.locator('#panel .row').evaluateAll((all) =>
+    all.map((el) =>
+      ['.medal', '.clean']
+        .map((c) => el.querySelector<HTMLElement>(c)!)
+        .map((w) => (w.offsetParent ? w.textContent : ''))
+        .join('|'),
+    ),
+  );
+  expect(worn).toEqual(['Gold|', 'Silver|Clean', 'Bronze|', ...Array.from({ length: 8 }, () => '|'), 'Silver|', '|']);
+  expect(problems).toEqual([]);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

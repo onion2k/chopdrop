@@ -275,7 +275,7 @@ test('every level, shown the way from the panel and flown to the end in turn, wi
     await expect(toast).toBeVisible();
     await expect(toast.locator('h2')).toHaveText(TITLE[level.kind]);
     await expect(toast.locator('.t')).toHaveText(/^\d:\d\d · ★ New best$/);
-    expect(end.toast).toMatch(new RegExp(`^${TITLE[level.kind]} \\d:\\d\\d ★ New best$`));
+    expect(end.toast).toMatch(new RegExp(`^${TITLE[level.kind]} \\d:\\d\\d ★ New best( · .+)?$`));
     expect(end.last).toMatchObject({ id: level.id, best: true });
     if (k === levels.length - 1)
       await info.attach('the last done', { body: await page.screenshot(), contentType: 'image/png' });

@@ -210,7 +210,11 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         knocked: () => count(happened, 'knocked hard enough to hear'),
         collected: () => count(happened, 'collected'),
         found: () => count(happened, 'found'),
-        finished: (_id, _seconds, best) => count(happened, best ? 'finished, a best time' : 'finished'),
+        finished: (_id, _seconds, best, { medal, clean }) => {
+          count(happened, best ? 'finished, a best time' : 'finished');
+          count(happened, medal ? `a ${medal} medal` : 'no medal');
+          if (clean) count(happened, 'flown clean');
+        },
       },
     });
     const heli = game.helicopter;
