@@ -375,3 +375,27 @@ describe('the bucket key', () => {
     expect(input.onBucket).toBeNull();
   });
 });
+
+describe('the key that flies a level again', () => {
+  it('tells the page once for each press of R, and not for a held key, a chord with it, which reloads the page, or another key', () => {
+    const input = new Input();
+    const told = vi.fn();
+    input.onAgain = told;
+    press('r');
+    press('R');
+    expect(told).toHaveBeenCalledTimes(2);
+    press('r', { repeat: true });
+    press('r', { ctrlKey: true });
+    press('r', { metaKey: true });
+    press('r', { altKey: true });
+    press('b');
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not take the controls from a finger', () => {
+    const input = new Input();
+    input.by = 'touch';
+    press('r');
+    expect(input.by).toBe('touch');
+  });
+});

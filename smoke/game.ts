@@ -61,7 +61,8 @@ export const SAVE_KEY = 'chopdrop-save-v1';
  * player has done, as the game writes it, or a string to be kept as it is,
  * written once before the page first loads, so a reload reads what the game
  * wrote since: times handed in as a table are times flown on the flight as it is now. `weather` is one it is held at, and without it the weather
- * comes and goes, the first of it two and a half minutes in. Nothing is begun: the game is flying free.
+ * comes and goes, the first of it two and a half minutes in. Nothing is begun: the game is flying free. A player who has done nothing is shown
+ * the way to the first level, which the address asks to be without here, unless `shown`, so that a test starts from nothing.
  */
 export async function start(
   page: Page,
@@ -70,9 +71,10 @@ export async function start(
     paused?: boolean;
     save?: { best: Record<string, number>; collected?: string[]; found?: string[] } | string;
     weather?: WeatherName;
+    shown?: boolean;
   } = {},
 ) {
-  const { seed, paused, save, weather } = options;
+  const { seed, paused, save, weather, shown } = options;
   if (save !== undefined)
     await page.addInitScript(
       ({ key, json }) => {
@@ -86,6 +88,7 @@ export async function start(
   if (seed !== undefined) query.set('seed', String(seed));
   if (paused) query.set('paused', '1');
   if (weather) query.set('weather', weather);
+  if (!shown) query.set('free', '1');
   await page.goto(query.size ? `/?${query.toString()}` : '/');
   await ready(page);
 }

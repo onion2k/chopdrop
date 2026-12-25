@@ -321,6 +321,7 @@ async function main() {
     {
       panel: showPanel,
       bucket: toggleBucket,
+      again: () => flyAgain(),
     },
     COLLECTIBLES.length + PACKAGES.length,
   );
@@ -328,7 +329,10 @@ async function main() {
     ...(seed !== null ? { random: seeded(+seed) } : {}),
     progress,
     events: {
-      started: (id) => tell(`started ${id}`),
+      started: (id) => {
+        tell(`started ${id}`);
+        hud.begun(game.t);
+      },
       abandoned: (id) => tell(`abandoned ${id}`),
       loaded: (pad) => tell(`loaded ${pad}`),
       delivered: (pad) => tell(`delivered ${pad}`),
@@ -358,6 +362,9 @@ async function main() {
       },
     },
   });
+  // a player who has done nothing is shown the way to the first level, or the island is all there is to go by; ?free=1 opens
+  // with nothing shown all the same, for a test that wants nothing going from its first frame
+  if (progress.fresh && !query.has('free')) game.guide(game.levels[0].id);
   // what is emitted into the renderer's particles, the flames of a fire each on the island's own ground
   const people = rescuePeople(LEVELS);
   const effects = new Effects(
@@ -375,6 +382,7 @@ async function main() {
       game.guide(id);
       carryOn();
     },
+    fly: flyAgain,
     abandon: () => {
       game.abandon();
       carryOn();
@@ -465,23 +473,30 @@ async function main() {
   // a phone shows its touch controls from the start; anything else, once a finger is put on it
   if (matchMedia('(pointer: coarse)').matches) input.by = 'touch';
   input.onBucket = toggleBucket;
+  input.onAgain = () => {
+    if (!panel.shown) flyAgain();
+  };
   const touchView = new TouchView(input, document.getElementById('stage')!);
   /** The bucket put out or taken in, by its key or its button: the player's to do, and never while the panel is up and the game held behind it. */
   function toggleBucket() {
     if (!panel.shown) game.toggleBucket();
   }
-  /** The helicopter put at the start of the level named `id`, nothing begun: the camera behind it, the lever down and the toast and the panel put away. */
+  /** The helicopter put at the start of the level named `id`, nothing begun. */
   function play(id: string) {
     game.moveToStart(id);
-    rig.snap(game.helicopter);
-    settled.forget();
-    input.touch.reset();
-    hud.fly();
-    carryOn();
+    putDown();
   }
-  /** Flying free from home again: the camera behind the helicopter, the lever down and the toast and the panel put away. */
+  /** The level named `id`, or the last flown, flown again from its start, by the key, the toast's button or the panel's; nothing with none to fly. */
+  function flyAgain(id?: string) {
+    if (game.again(id)) putDown();
+  }
+  /** Flying free from home again. */
   function home() {
     game.home();
+    putDown();
+  }
+  /** The page brought after a helicopter put somewhere new: the camera behind it, the lever down and the toast and the panel put away. */
+  function putDown() {
     rig.snap(game.helicopter);
     settled.forget();
     input.touch.reset();

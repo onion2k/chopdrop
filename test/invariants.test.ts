@@ -783,6 +783,7 @@ describe('what must hold of a winch', () => {
     const [wood, boat] = ['wood-rescue', 'boat-rescue'].map((id) => LEVELS.find((l) => l.id === id)!.steps[0]);
     const level: Level = { id: 'two', name: 'Two', kind: 'rescue', steps: [wood, boat, { kind: 'land', pad: 0 }] };
     game.mission.begin(level);
+    game.flown = level;
     expect(game.mission.current?.kind).toBe('winch');
     expect(checkInvariants(game)).toEqual([]);
     const spot2 = RESCUE_SPOTS.find((r) => r.id === 'boat-rescue')!;
@@ -838,6 +839,7 @@ describe('what must hold of a boarding', () => {
     const [ledge, wood] = ['ledge-rescue', 'wood-rescue'].map((id) => LEVELS.find((l) => l.id === id)!.steps[0]);
     const level: Level = { id: 'two', name: 'Two', kind: 'rescue', steps: [ledge, wood, { kind: 'land', pad: 0 }] };
     game.mission.begin(level);
+    game.flown = level;
     expect(game.mission.current?.kind).toBe('board');
     expect(checkInvariants(game)).toEqual([]);
     beside(game, 5);
@@ -1085,5 +1087,15 @@ describe('what must hold of the pour', () => {
     game.pour = 0.4;
     expect(checkPour(game).join('\n')).toMatch(/the tank is full, and a pour is going: 0.400 s left/);
     expect(checkInvariants(game).join('\n')).toMatch(/a pour is going/);
+  });
+});
+
+describe('what must hold of flying a level again', () => {
+  it('reports a level going that is not the one it would fly again', () => {
+    const { game } = newGame();
+    game.begin('first-delivery');
+    expect(checkInvariants(game)).toEqual([]);
+    game.flown = null;
+    expect(checkInvariants(game)).toEqual(['first-delivery is going, and nothing is what would be flown again']);
   });
 });

@@ -110,7 +110,7 @@ test('a ring trial by the keys: begun by its first ring, one missed and gone bac
   await step(page, 120);
   expect((await state(page)).last).toEqual(end.last);
   await expect(page.locator('#hud .hint')).toBeHidden();
-  await step(page, Math.ceil(TOAST.seconds * 60));
+  await step(page, Math.ceil(TOAST.level * 60));
   await expect(page.locator('#hud .hint')).toBeVisible();
   expect(problems).toEqual([]);
 });

@@ -6,7 +6,7 @@
  * else, taking off from a pad, flying out to the edge of the world, up at a
  * hill, down onto a pad and low over a wood, bowing its trees, onto the
  * pad the parcel is wanted at and waiting there, down onto a level's start or
- * through it, being shown the way to one, giving up the level going, flying
+ * through it, being shown the way to one, giving up the level going, flying one again from its start, flying
  * at a ring from any side and through one in its turn, hovering over a person waiting to be winched up, in the
  * window and high, low or aside of it, landing beside the walker within and just past the reach of the boarding, being let down onto a
  * lake, the sea or a river, putting the bucket out and taking it in, dipping it into open water, skimming low over water,
@@ -975,6 +975,21 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
         go() {
           // the panel's "Abandon", whether or not a level is going
           game.abandon();
+        },
+      },
+      {
+        name: 'again',
+        places: true,
+        weight: 2,
+        go() {
+          // R, or the panel's "Fly from its start" for any level, and then flown on, which goes through an opening, or let
+          // be, which loads a crate or a person
+          const at = Math.floor(random() * LEVELS.length);
+          if (random() < 0.5 || !game.again()) game.again(LEVELS[at].id);
+          const first = game.flown!.steps[0].kind;
+          const opening = first === 'ring' || first === 'gate';
+          controls = { forward: opening ? 1 : 0, turn: 0, lift: HOVER_LIFT };
+          hold.busy = opening ? RUN_THROUGH + 30 : 200;
         },
       },
       {

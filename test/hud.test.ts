@@ -142,6 +142,32 @@ describe('the toast', () => {
     for (let frame = 0; frame < 600; frame++) expect(toastShown(10, 11)).toBe(true);
   });
 
+  it("stays longer for a level's end, which there is a button on to press", () => {
+    expect(TOAST.level).toBe(8);
+    const queue = new ToastQueue(7);
+    queue.level('delivery', 38.4, true, 10);
+    expect(queue.update(17.99)!.title).toBe('Delivered!');
+    expect(queue.update(18)).toBeNull();
+  });
+
+  it("goes as a level begins, whose words it would hang under, and one waiting comes up; a structure's stays", () => {
+    const queue = new ToastQueue(7);
+    queue.level('delivery', 38.4, true, 10);
+    queue.collected('the gorge bridge', 1, 7, 11);
+    queue.begun(12);
+    expect(queue.update(12)!.title).toBe('Collected');
+    queue.begun(13);
+    expect(queue.update(14.99)!.title).toBe('Collected');
+    expect(queue.update(15)).toBeNull();
+    queue.level('delivery', 38.4, true, 20);
+    const was = queue.serial;
+    queue.begun(21);
+    expect(queue.update(21)).toBeNull();
+    expect(queue.serial).toBe(was + 1);
+    queue.begun(22);
+    expect(queue.serial).toBe(was + 1);
+  });
+
   it('says its title by kind, the time, and "New best" only for one', () => {
     expect(toastWords('delivery', 38.4, true)).toBe('Delivered! 0:38 ★ New best');
     expect(toastWords('rings', 61, false)).toBe('Trial complete! 1:01');
@@ -177,10 +203,10 @@ describe("a collected structure's toast", () => {
     queue.level('delivery', 38.4, true, 10);
     queue.collected('the gorge bridge', 1, 7, 11);
     expect(queue.update(11)!.title).toBe('Delivered!');
-    expect(queue.update(12.99)!.title).toBe('Delivered!');
-    expect(queue.update(13)!.title).toBe('Collected');
-    expect(queue.update(15.99)!.title).toBe('Collected');
-    expect(queue.update(16)).toBeNull();
+    expect(queue.update(17.99)!.title).toBe('Delivered!');
+    expect(queue.update(18)!.title).toBe('Collected');
+    expect(queue.update(20.99)!.title).toBe('Collected');
+    expect(queue.update(21)).toBeNull();
   });
 
   it('is told in turn, when two or three are collected while one shows', () => {
@@ -226,10 +252,10 @@ describe("a collected structure's toast", () => {
     queue.collected('the gorge bridge', 1, 7, 10);
     queue.level('rings', 61, false, 11);
     expect(queue.update(11)!.title).toBe('Trial complete!');
-    expect(queue.update(13.99)!.title).toBe('Trial complete!');
-    expect(queue.update(14)!.words).toBe('Collected the gorge bridge · 1 of 7');
-    expect(queue.update(16.99)).not.toBeNull();
-    expect(queue.update(17)).toBeNull();
+    expect(queue.update(18.99)!.title).toBe('Trial complete!');
+    expect(queue.update(19)!.words).toBe('Collected the gorge bridge · 1 of 7');
+    expect(queue.update(21.99)).not.toBeNull();
+    expect(queue.update(22)).toBeNull();
   });
 
   it("is the level's toast alone that replaces a level's toast", () => {
@@ -237,7 +263,7 @@ describe("a collected structure's toast", () => {
     queue.level('delivery', 30, false, 10);
     queue.level('rings', 40, true, 11);
     expect(queue.update(11)!.words).toBe('Trial complete! 0:40 ★ New best');
-    expect(queue.update(14)).toBeNull();
+    expect(queue.update(19)).toBeNull();
   });
 
   it('is a ring sized once, never growing past what it was given: the oldest waiting is let go', () => {
@@ -320,16 +346,16 @@ describe("a found package's toast", () => {
     queue.level('delivery', 30, true, 10);
     queue.found(1, 10, 11);
     expect(queue.update(11)!.title).toBe('Delivered!');
-    expect(queue.update(12.99)!.title).toBe('Delivered!');
-    expect(queue.update(13)!.words).toBe('Package found · 1 of 10');
+    expect(queue.update(17.99)!.title).toBe('Delivered!');
+    expect(queue.update(18)!.words).toBe('Package found · 1 of 10');
     // a level done while one is shown takes the card, and the package goes in front of what waits
     const other = new ToastQueue(17);
     other.found(1, 10, 10);
     other.collected('the west bridge', 2, 7, 10);
     other.level('rings', 40, false, 11);
     expect(other.update(11)!.title).toBe('Trial complete!');
-    expect(other.update(14)!.words).toBe('Package found · 1 of 10');
-    expect(other.update(17)!.words).toBe('Collected the west bridge · 2 of 7');
+    expect(other.update(19)!.words).toBe('Package found · 1 of 10');
+    expect(other.update(22)!.words).toBe('Collected the west bridge · 2 of 7');
   });
 
   it('has room for every structure and every package at once, which the page sizes it by', () => {
@@ -340,7 +366,7 @@ describe("a found package's toast", () => {
     for (let n = 1; n <= PACKAGES.length; n++) queue.found(n, PACKAGES.length, 1);
     expect(queue.waiting).toBe(room);
     const shown: string[] = [];
-    for (let t = 4; t < 4 + 3 * room; t += 3) shown.push(queue.update(t)!.words);
+    for (let t = 9; t < 9 + 3 * room; t += 3) shown.push(queue.update(t)!.words);
     expect(shown.at(-1)).toBe(`Package found · ${PACKAGES.length} of ${PACKAGES.length}`);
     expect(shown).toHaveLength(room);
   });
@@ -495,7 +521,9 @@ describe('the words of a fire', () => {
     expect(startPoint(west, pads, FIRES)).toEqual({ x: FIRES[0].x, y: FIRES[0].y });
     expect(startPoint(fire('north-wood-fire'), pads, FIRES)).toEqual({ x: FIRES[2].x, y: FIRES[2].y });
     // the other kinds keep their own words
-    expect(guideWords(fire('first-delivery'))).toBe('To the start · First delivery');
+    expect(guideWords(fire('ring-trial'), pads)).toBe('To the start · Ring trial');
+    // and a delivery says what to do there, since the first thing a new player is shown the way to is one
+    expect(guideWords(fire('first-delivery'), pads)).toBe('Land on the meadow pad');
   });
 
   it('says what the bucket is to do, by the bucket: press B in, hover over water out and empty, fly over the flames full', () => {

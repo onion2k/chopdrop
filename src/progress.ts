@@ -124,6 +124,11 @@ export class Progress {
     if (json !== null) this.refused = this.read(json);
   }
 
+  /** Whether the player has done nothing yet, now or on an earlier flight: one who has to be shown where to begin. */
+  get fresh(): boolean {
+    return this.best.size + this.earlier.size + this.collected.length + this.found.length === 0;
+  }
+
   /** The level `id` done in `seconds`, kept if it is the best time on it yet; whether it was. */
   record(id: string, seconds: number): boolean {
     if (!NAME.test(id)) throw new Error(`"${id}" is not a level's name`);

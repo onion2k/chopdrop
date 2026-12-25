@@ -376,3 +376,17 @@ describe('progress', () => {
     });
   });
 });
+
+describe('a player who has done nothing', () => {
+  it('is one with no save, or one that cannot be read, and not one with a time, a structure or a package', () => {
+    const fresh = (json: string | null) => new Progress(memoryStore(json)).fresh;
+    expect(fresh(null)).toBe(true);
+    expect(fresh('{"best": {"first')).toBe(true);
+    expect(fresh(JSON.stringify({ handling: HANDLING, best: {} }))).toBe(true);
+    expect(fresh(JSON.stringify({ handling: HANDLING, best: { 'ring-trial': 40 } }))).toBe(false);
+    // times from before it flew as it does were flown by somebody who knows the way
+    expect(fresh(JSON.stringify({ best: { 'ring-trial': 40 } }))).toBe(false);
+    expect(fresh(JSON.stringify({ best: {}, collected: ['gorge-bridge'] }))).toBe(false);
+    expect(fresh(JSON.stringify({ best: {}, found: ['east-wood'] }))).toBe(false);
+  });
+});

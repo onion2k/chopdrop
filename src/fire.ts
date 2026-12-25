@@ -27,8 +27,7 @@ export const PATCH = { unburnt: 0, burning: 1, out: 2, half: 4 } as const;
 export const SPREAD = { every: 15, reach: 9 };
 
 /**
- * How long a fire that is not going waits, after its last change, before it is lit again at its start (the page's toast
- * lasts as long), and how near a burning patch the helicopter's middle comes, with the bucket out and nothing going, to
+ * How long a fire that is not going waits, after its last change, before it is lit again at its start, and how near a burning patch the helicopter's middle comes, with the bucket out and nothing going, to
  * begin the fire's level: the clock runs from the arrival, so a fire put out by one bucket has a time.
  */
 export const FIRE = { relight: 3, near: 60 };

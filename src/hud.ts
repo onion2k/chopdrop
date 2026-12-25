@@ -198,9 +198,12 @@ export function startPoint(
   return { x: at.x, y: at.y };
 }
 
-/** What the bar says of the level the way is shown to: the start's level by name; a fire's is said by the bucket (`fireWords`). */
-export function guideWords(level: { name: string; steps: readonly Step[] }): string {
-  return `To the start · ${level.name}`;
+/**
+ * What the bar says of the level the way is shown to: the start's level by name, or for a delivery what to do there
+ * ("Land on the meadow pad"), since that is the first thing a new player is told; a fire's is said by the bucket (`fireWords`).
+ */
+export function guideWords(level: { name: string; steps: readonly Step[] }, pads: readonly PadWords[]): string {
+  return firstOf(level).kind === 'pickup' ? startWords(level, pads) : `To the start · ${level.name}`;
 }
 
 /** What the bucket's button shows: grey in, an orange ring out, and the same with water in it when it is out and full. */
@@ -223,12 +226,20 @@ export function barMode(
   return going ? 'going' : guided ? 'guided' : toast ? 'quiet' : fighting ? 'guided' : 'free';
 }
 
-/** How long the toast is shown, in seconds of game time, so the game held behind the panel holds it too. */
-export const TOAST = { seconds: 3 };
+/**
+ * How long a toast is shown, in seconds of game time, so the game held behind the panel holds it too: a structure's or a
+ * package's, and a level's, which is up for longer since it has a button on it to be read and pressed.
+ */
+export const TOAST = { seconds: 3, level: 8 };
 
-/** Whether a toast told at game time `from` is still shown at `now`. */
-export function toastShown(from: number, now: number): boolean {
-  return now >= from && now - from < TOAST.seconds;
+/** Whether a toast told at game time `from`, and up for `lasts`, is still shown at `now`. */
+export function toastShown(from: number, now: number, lasts = TOAST.seconds): boolean {
+  return now >= from && now - from < lasts;
+}
+
+/** How long `toast` is shown. */
+function lastsFor(toast: { level: boolean }): number {
+  return toast.level ? TOAST.level : TOAST.seconds;
 }
 
 /** What the toast says a level of each kind ends with. */
@@ -342,7 +353,7 @@ function copy(to: ToastText, from: ToastText): void {
 
 /**
  * What the card says and what waits behind it, in game time. A level's toast is shown at once; a structure's or a package's, told while
- * another shows, waits its turn and is then shown for `TOAST.seconds` of its own, counted from the moment the one before
+ * another shows, waits its turn and is then shown for its own time, counted from the moment the one before
  * it ended and not from when it was seen, so the same game shows the same toasts however often it is drawn. The waiting
  * are a ring of slots sized once, as many as there are structures to collect and packages to find, since each can be told once: past that the
  * oldest waiting is let go. A level's toast that comes while another shows takes the card, and the other
@@ -374,20 +385,27 @@ export class ToastQueue {
 
   /** What is shown at game time `now`, with the waiting one that is next brought up as each ends; null for nothing. */
   update(now: number): ToastText | null {
-    while (this.showing && !toastShown(this.now.from, now)) {
-      const ended = this.now.from + TOAST.seconds;
-      if (this.count === 0) {
-        this.showing = false;
-        this.serial++;
-        break;
-      }
-      copy(this.now, this.ring[this.head]);
-      this.head = (this.head + 1) % this.capacity;
-      this.count--;
-      this.now.from = ended;
-      this.serial++;
-    }
+    while (this.showing && !toastShown(this.now.from, now, lastsFor(this.now)))
+      this.next(this.now.from + lastsFor(this.now));
     return this.showing ? this.now : null;
+  }
+
+  /** The one shown ended at game time `ended`: the waiting one that is next brought up from then, or nothing. */
+  private next(ended: number): void {
+    this.serial++;
+    if (this.count === 0) {
+      this.showing = false;
+      return;
+    }
+    copy(this.now, this.ring[this.head]);
+    this.head = (this.head + 1) % this.capacity;
+    this.count--;
+    this.now.from = ended;
+  }
+
+  /** A level begun at game time `now`: the last one's end is put away, or its button would be over a level it is not for. */
+  begun(now: number): void {
+    if (this.update(now)?.level) this.next(now);
   }
 
   /** The end of a level of `kind`, taking `seconds`, told at game time `now`: shown at once. */
@@ -471,10 +489,12 @@ const FIGHTING = {};
 /** The hint in the bar, flying free. */
 const HINT = 'Land on a crate or fly a start';
 
-/** What the HUD's two buttons do, which is the page's to say: open the panel, and put the bucket out or take it in. */
+/** What the HUD's buttons do, which is the page's to say: open the panel, and put the bucket out or take it in. */
 export interface HudActions {
   panel: () => void;
   bucket: () => void;
+  /** The level just done put back at its start, from the button on its toast. */
+  again: () => void;
 }
 
 /** The bucket's icon: a pail with its handle, and the water in it, which shows only while the button says it is full. */
@@ -494,6 +514,7 @@ export class Hud {
   private readonly fill: SVGCircleElement;
   private readonly loaderWords: HTMLElement;
   private readonly toastBox: HTMLElement;
+  private readonly again: HTMLButtonElement;
   private readonly title: HTMLElement;
   private readonly time: HTMLElement;
   private readonly sep: HTMLElement;
@@ -554,7 +575,7 @@ export class Hud {
       <div class="top">
         <div class="bar" data-mode="free"><span class="hint"></span><svg class="arrow" viewBox="-13 -13 26 26" aria-hidden="true"><path d="M0,-11 L8,7 L0,3 L-8,7 Z" /></svg><span class="goal"></span><span class="far"></span><span class="clock"></span></div>
         <div class="loader" hidden><svg viewBox="-15 -15 30 30" aria-hidden="true"><circle class="track" r="11" /><circle class="fill" r="11" transform="rotate(-90)" /></svg><span class="what"></span></div>
-        <div class="toast" hidden><h2></h2><div class="t"><span class="time"></span><span class="sep"></span><span class="b"></span></div></div>
+        <div class="toast" hidden><h2></h2><div class="t"><span class="time"></span><span class="sep"></span><span class="b"></span></div><button type="button" class="again" title="Fly it again (R)">Fly it again<span class="key" aria-hidden="true">R</span></button></div>
       </div>`;
     document.body.append(this.root);
     const find = <T extends Element>(selector: string) => this.root.querySelector(selector) as T;
@@ -570,6 +591,7 @@ export class Hud {
     this.fill = find<SVGCircleElement>('.fill');
     this.loaderWords = find<HTMLElement>('.what');
     this.toastBox = find<HTMLElement>('.toast');
+    this.again = find<HTMLButtonElement>('.toast .again');
     this.title = find<HTMLElement>('.toast h2');
     this.time = find<HTMLElement>('.toast .time');
     this.sep = find<HTMLElement>('.toast .sep');
@@ -582,6 +604,10 @@ export class Hud {
       actions.bucket();
       // a button left focused would be clicked again by the Space that lifts the helicopter
       this.bucket.blur();
+    });
+    this.again.addEventListener('click', () => {
+      this.again.blur();
+      actions.again();
     });
     addEventListener('keydown', (e) => {
       // a key the panel has already acted on, or one pressed while the panel is up, is the panel's
@@ -641,6 +667,8 @@ export class Hud {
         this.time.textContent = toast.left;
         this.sep.textContent = toast.sep;
         this.best.textContent = toast.right;
+        // a structure or a package is had for good, and there is nothing to fly again
+        this.again.hidden = !toast.level;
       }
     }
     this.drawRadar(game);
@@ -716,7 +744,7 @@ export class Hud {
           game.island.pads,
           game.fires.map((f) => f.place),
         );
-        this.guideWords = guideWords(game.guided);
+        this.guideWords = guideWords(game.guided, game.island.pads);
       }
       to = this.guideAt;
       // to a fire it is the bucket's words and the way to its water or its flames, as for a level going
@@ -818,11 +846,16 @@ export class Hud {
 
   /**
    * The end, as the game tells it, at game time `now`: the toast, with the title by the kind of level, the time it took
-   * and, if this is the best time on it yet, "New best". It is shown for `TOAST.seconds` of game time from `now`, ahead of
+   * and, if this is the best time on it yet, "New best", and a button to fly it again. It is shown for `TOAST.level` of game time from `now`, ahead of
    * any structure's toast waiting.
    */
   finished(kind: LevelKind, seconds: number, isBest: boolean, now: number): void {
     this.toasts.level(kind, seconds, isBest, now);
+  }
+
+  /** A level begun, as the game tells it, at game time `now`: the toast of the one before is put away. */
+  begun(now: number): void {
+    this.toasts.begun(now);
   }
 
   /** A structure collected, as the game tells it, at game time `now`: its toast, now or in its turn after the one shown. */

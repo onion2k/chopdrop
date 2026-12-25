@@ -18,7 +18,8 @@ function rows(page: Page) {
       best: el.querySelector<HTMLElement>('.best')!.hidden ? '' : el.querySelector('.best')!.textContent,
       where: el.querySelector('.where')!.textContent,
       going: el.classList.contains('going'),
-      button: el.querySelector('button')!.textContent,
+      button: el.querySelector('.way')!.textContent,
+      fly: el.querySelector('.fly')!.textContent,
     })),
   );
 }
@@ -120,6 +121,7 @@ test('lists all thirteen levels with their best times from a save, where each st
   expect(seen.map((r) => r.where)).toEqual(WHERE);
   expect(seen.map((r) => r.best)).toEqual(['0:40', '0:33', '', '', '', '', '', '', '', '', '', '', '']);
   expect(seen.map((r) => r.button)).toEqual(NAMES.map(() => 'Show the way'));
+  expect(seen.map((r) => r.fly)).toEqual(NAMES.map(() => 'Fly from its start'));
   expect(seen.some((r) => r.going)).toBe(false);
   await expect(page.locator('#panel .sub')).toHaveText('2 of 13 done · land on a crate or fly a start, anywhere');
   expect(await page.evaluate(() => window.game!.levels().map((l) => l.best !== null))).toEqual([
@@ -159,7 +161,7 @@ test('shows the way: the arrow turns to the start, and the HUD says so, until a 
   await step(page, 1);
   await expect(page.locator('#hud .arrow')).toBeHidden();
   await page.keyboard.press('Escape');
-  await page.locator('#panel .row').nth(1).locator('button').click();
+  await page.locator('#panel .row').nth(1).locator('.way').click();
   // the panel goes, and the game with it carries on
   await expect(page.locator('#panel')).toBeHidden();
   expect((await state(page)).guided).toBe('ring-trial');
@@ -202,11 +204,11 @@ test('a level going has its row marked, its button says Abandon, and abandoning 
   expect((await state(page)).mission).toMatchObject({ level: 'first-delivery', carrying: true });
   await page.keyboard.press('Escape');
   const seen = await rows(page);
-  expect(seen[0]).toMatchObject({ going: true, button: 'Abandon' });
+  expect(seen[0]).toMatchObject({ going: true, button: 'Abandon', fly: 'Start again' });
   expect(seen.slice(1).every((r) => !r.going && r.button === 'Show the way')).toBe(true);
   await expect(page.locator('#panel .row.going .now')).toHaveText('· going');
   await events(page);
-  await page.locator('#panel .row.going button').click();
+  await page.locator('#panel .row.going .way').click();
   await expect(page.locator('#panel')).toBeHidden();
   const s = await state(page);
   expect([s.mission.level, s.mission.carrying, s.mission.time]).toEqual([null, false, 0]);
@@ -311,7 +313,7 @@ test.describe('on a phone', () => {
     const boxes = await page.locator('#panel .row').evaluateAll((all) =>
       all.map((el) => {
         const r = el.getBoundingClientRect();
-        const b = el.querySelector('button')!.getBoundingClientRect();
+        const b = el.querySelector('.fly')!.getBoundingClientRect();
         return { x: Math.round(r.x), right: Math.round(r.right), button: b.height, buttonRight: b.right };
       }),
     );
@@ -343,7 +345,7 @@ test.describe('on a phone', () => {
     // taps: the corner button opens it, a row's button shows the way, and it goes
     await tap('#hud .to-levels');
     await expect(page.locator('#panel')).toBeVisible();
-    await tap('#panel .row button', 4);
+    await tap('#panel .row .way', 4);
     await expect(page.locator('#panel')).toBeHidden();
     expect((await state(page)).guided).toBe('up-the-valley');
     await step(page, 1);

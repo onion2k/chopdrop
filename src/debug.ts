@@ -108,7 +108,7 @@ export interface GameState {
   guided: string | null;
   /** The last level done, for the toast, or null until one is. */
   last: LastLevel | null;
-  /** The toast's words while it is shown, "Delivered! 0:38 ★ New best" or "Collected the gorge bridge · 1 of 7", or null: each goes after three seconds of game time. */
+  /** The toast's words while it is shown, "Delivered! 0:38 ★ New best" or "Collected the gorge bridge · 1 of 7", or null: each goes after three seconds of game time, and a level's after eight. */
   toast: string | null;
   /** The pad nothing begins from until the helicopter lifts off, by its place in the pads' list; −1 for none. */
   blocked: number;

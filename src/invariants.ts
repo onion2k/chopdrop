@@ -430,6 +430,8 @@ export function checkMission(game: Game): string[] {
     if (d.loading !== 0) out.push(`nothing is going, and the loading reads ${d.loading}`);
     return out;
   }
+  if (game.flown !== level)
+    out.push(`${level.id} is going, and ${game.flown?.id ?? 'nothing'} is what would be flown again`);
   const steps = level.steps.length;
   if (!Number.isInteger(d.next) || d.next < 1 || d.next >= steps)
     return [...out, `no such step: the level is at step ${d.next} of ${steps}`];

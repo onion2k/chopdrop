@@ -89,7 +89,7 @@ test('lands on a crate by key: the loader fills, then the level begins, the HUD 
   expect(problems).toEqual([]);
 });
 
-test('a level done tells the toast with its time and "New best", for three seconds of game time, and flight carries on', async ({
+test('a level done tells the toast with its time and "New best", for eight seconds of game time, and flight carries on', async ({
   page,
 }) => {
   const problems = watch(page);
@@ -121,13 +121,13 @@ test('a level done tells the toast with its time and "New best", for three secon
   // the bar keeps quiet under the toast: the hint is not shown above it
   await expect(page.locator('#hud .bar')).toBeHidden();
 
-  // shown for three seconds of game time, as the game is stepped, and then gone
+  // shown for eight seconds of game time, as the game is stepped, and then gone
   const at = done.t;
-  await step(page, 120);
-  expect((await state(page)).t).toBeCloseTo(at + 2, 6);
+  await step(page, 360);
+  expect((await state(page)).t).toBeCloseTo(at + 6, 6);
   await expect(toast).toBeVisible();
   expect((await state(page)).toast).not.toBeNull();
-  await step(page, 70);
+  await step(page, 130);
   await expect(toast).toBeHidden();
   expect((await state(page)).toast).toBeNull();
   await expect(page.locator('#hud .bar')).toBeVisible();
@@ -216,7 +216,7 @@ test('abandoned from the panel: the hint comes back, the pad it was given up on 
   await expect(page.locator('#hud .goal')).toHaveText('Deliver it to the hilltop pad');
   await events(page);
   await page.keyboard.press('Escape');
-  await page.locator('#panel .row.going button').click();
+  await page.locator('#panel .row.going .way').click();
   await step(page, 200);
   const s = await state(page);
   expect([s.mission.level, s.mission.carrying, s.mission.loading]).toEqual([null, false, 0]);

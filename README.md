@@ -56,10 +56,12 @@ a fire that has not grown. Arriving at a fire with the bucket out begins the
 level and its clock, and the trees it burns stand black and bare, so the
 flames show through them. A fire spreads while it
 is fought, and is out when no patch burns. A level's end is told
-in a toast with its time, and flight carries on. Esc, or the corner button,
-brings up the panel: every level, its best time and where it starts, a way
-shown to any of them, the one going given up, and the structures ticked as
-collected. Ten packages are hidden in woods across the island, in blue
+in a toast with its time and a button to fly it again, and flight carries on.
+**R** puts the level going, or the last one flown, back at its start at any
+time. A player who has done nothing yet is shown the way to the first
+delivery. Esc, or the corner button, brings up the panel: every level, its
+best time and where it starts, a way shown to any of them or the helicopter
+put there, the one going given up, and the structures ticked as collected. Ten packages are hidden in woods across the island, in blue
 crates: a radar in the corner pings when one is within 100 m, faster as it
 is neared, and landing within 15 m of one finds it. The template's stub,
 a sled shoving balls into a hole, was taken out in the second commit, and
@@ -123,7 +125,7 @@ it is slid, and stays where it is left. A key pressed goes back to the keys.
 With a gamepad, the left stick flies and turns, the right slides, the
 triggers climb and come down, and A or B (cross or circle) puts the bucket
 out and takes it in. It takes over when it is used, and a key or a finger takes back. The
-panel is still worked by a key, a click or a tap.
+panel, and flying a level again, are still worked by a key, a click or a tap.
 
 ## What is here
 

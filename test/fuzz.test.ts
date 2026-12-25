@@ -50,6 +50,7 @@ describe('the fuzzer', () => {
       'to a start',
       'show the way',
       'abandon',
+      'again',
       'ring run',
       'through the ring',
       'structure run',

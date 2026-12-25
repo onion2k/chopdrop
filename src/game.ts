@@ -192,6 +192,8 @@ export class Game {
   private readonly boarding: BoardState = { spot: null, who: '', share: 0 };
   /** The level the HUD shows the way to the start of, until any level begins; null for none. */
   guided: Level | null = null;
+  /** The level that flying it again flies: the last begun, or gone to the start of to be flown; null until one is, and from home. */
+  flown: Level | null = null;
   /** Game time, in seconds. */
   t = 0;
   /** Where chance comes from: replaced by the test API's `seed`. */
@@ -493,6 +495,7 @@ export class Game {
   /** `level` begun now: nothing guided, the starts begun again from nothing, and the rings that are solid changed to its. */
   private beginLevel(level: Level): void {
     this.guided = null;
+    this.flown = level;
     this.starts.reset();
     this.mission.begin(level);
     // a level of one step has ended already, and put the rings back
@@ -534,6 +537,7 @@ export class Game {
     this.helicopter.place(home.x, home.y, 0, home.yaw);
     this.mission.abandon();
     this.guided = null;
+    this.flown = null;
     this.holdRings(null);
     this.starts.reset();
     this.collection.reset();
@@ -570,6 +574,25 @@ export class Game {
     }
     this.starts.reset();
     this.collection.reset();
+  }
+
+  /**
+   * A level flown again from its start: the one named `id`, or without a name the last flown, going, done or given up.
+   * It is as `moveToStart` has it, with the way to the start shown, which from there says what begins it, and with
+   * nothing left over from the last go: a fire is lit again at once and not when it has been quiet a while, and the
+   * bucket is in and empty with nothing pouring, so that every go at it begins alike. False, and nothing done, with none to fly.
+   */
+  again(id?: string): boolean {
+    const level = id === undefined ? this.flown : this.named(id);
+    if (!level) return false;
+    this.moveToStart(level.id);
+    this.guided = this.flown = level;
+    this.bucketOut = false;
+    this.tank.drop();
+    this.pour = 0;
+    const fire = fireOf(level.steps[0]);
+    if (fire !== null) this.fire(fire).relight();
+    return true;
   }
 
   /** The helicopter hovering `START_BACK` before `opening` on its axis, its middle at the opening's height, facing it. */

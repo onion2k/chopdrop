@@ -1480,3 +1480,109 @@ describe('water bombing, in the game', () => {
     expect(game.nearestFire()).toBeNull();
   });
 });
+
+describe('a level flown again', () => {
+  /** A game with what it tells written down. */
+  const played = () => {
+    const told: string[] = [];
+    const game = new Game({
+      random: seeded(1),
+      events: { started: (id) => told.push(`started ${id}`), abandoned: (id) => told.push(`abandoned ${id}`) },
+    });
+    return { game, told };
+  };
+  const at = (game: Game) => [game.helicopter.x, game.helicopter.y, game.helicopter.z, game.helicopter.yaw];
+  /** Where `moveToStart` puts it, which is where a level is flown again from. */
+  const startOf = (id: string) => {
+    const { game } = played();
+    game.moveToStart(id);
+    return at(game);
+  };
+
+  it('does nothing until there is a level to fly again', () => {
+    const { game, told } = played();
+    const was = at(game);
+    expect(game.flown).toBeNull();
+    expect(game.again()).toBe(false);
+    expect([at(game), game.guided, told]).toEqual([was, null, []]);
+  });
+
+  it.each(LEVELS.map((l) => l.id))('puts %s back at its start, given up with no time kept, and the way shown', (id) => {
+    const { game, told } = played();
+    game.begin(id);
+    const h = game.helicopter;
+    h.placeAbove(0, 0, 90, 1);
+    h.vx = 20;
+    game.step(DT);
+    expect(game.flown?.id).toBe(id);
+    expect(game.again()).toBe(true);
+    expect(at(game)).toEqual(startOf(id));
+    expect([h.vx, h.vy, h.vz]).toEqual([0, 0, 0]);
+    expect([game.mission.level, game.last, game.guided?.id]).toEqual([null, null, id]);
+    expect(game.progress.best.size).toBe(0);
+    expect(told).toEqual([`started ${id}`, `abandoned ${id}`]);
+    game.step(DT);
+    expect(checkInvariants(game)).toEqual([]);
+  });
+
+  it('flies the last again once it is done, given up, or only gone to the start of, and any by name', () => {
+    const { game } = played();
+    game.begin('first-delivery');
+    game.abandon();
+    expect(game.again()).toBe(true);
+    expect(at(game)).toEqual(startOf('first-delivery'));
+    // named, as the panel does it, and then again without its ever having begun
+    game.again('ring-trial');
+    game.helicopter.placeAbove(0, 0, 90, 0);
+    game.again();
+    expect(at(game)).toEqual(startOf('ring-trial'));
+    expect(() => game.again('lost-in-the-woods')).toThrow(/no such level/);
+    // from home there is nothing to fly again
+    game.home();
+    expect(game.again()).toBe(false);
+  });
+
+  it('is a level that can be done: a delivery loads and begins on its pad again, though it was just given up there', () => {
+    const { game } = played();
+    game.moveToStart('first-delivery');
+    for (let f = 0; f < (DELIVERY.load + 0.2) * 60; f++) game.step(DT);
+    expect(game.mission.level?.id).toBe('first-delivery');
+    game.again();
+    expect(game.mission.level).toBeNull();
+    for (let f = 0; f < (DELIVERY.load + 0.2) * 60; f++) game.step(DT);
+    expect(game.mission.level?.id).toBe('first-delivery');
+    expect(game.guided).toBeNull();
+  });
+
+  it('has its fire lit again at once, the bucket in and empty and nothing pouring, however it was left', () => {
+    const { game } = played();
+    const west = FIRES[0];
+    const fire = game.fire(west.id);
+    game.setBucket(true);
+    game.begin(west.id);
+    game.tank.full = true;
+    const p = west.patches[0];
+    game.helicopter.placeAbove(p.x, p.y, 20, 0);
+    game.step(DT);
+    expect(game.pour).toBeGreaterThan(0);
+    expect(fire.atStart).toBe(false);
+    game.again();
+    expect([fire.atStart, game.pour, game.tank.full, game.tank.filling, game.bucket.out]).toEqual([
+      true,
+      0,
+      false,
+      0,
+      false,
+    ]);
+    // a full tank carried from one level is not a start on the next
+    game.tank.full = true;
+    game.again('ring-trial');
+    expect(game.tank.full).toBe(false);
+    // and the fire is begun again by coming to it with the bucket out, though it was given up beside it
+    game.again(west.id);
+    game.setBucket(true);
+    game.helicopter.placeAbove(west.x, west.y, 45, 0);
+    game.step(DT);
+    expect(game.mission.level?.id).toBe(west.id);
+  });
+});

@@ -231,6 +231,35 @@
   #hud .toast .b {
     color: #9fe07a;
   }
+  /* under a level's end, to fly it again: a thumb's height, and the one thing up here that can be pressed */
+  #hud .toast .again {
+    position: relative;
+    min-height: 44px;
+    margin: 8px 0 4px;
+    padding: 0 16px;
+    border-radius: 10px;
+    color: var(--ink);
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    font: inherit;
+    font-size: 14px;
+    pointer-events: auto;
+    cursor: pointer;
+  }
+  #hud .toast .again[hidden] {
+    display: none;
+  }
+  #hud .toast .key {
+    margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.14);
+    font-size: 12px;
+  }
+  /* a finger has no key */
+  body.touching #hud .toast .key {
+    display: none;
+  }
   /* the button a key would press, ringed in the gold of the words and not the browser's blue */
   #hud button:focus-visible,
   #panel button:focus-visible {
@@ -495,9 +524,13 @@
     color: var(--dim);
     font-size: 13px;
   }
-  #panel .row button {
+  #panel .row .does {
     grid-row: 1 / span 2;
     grid-column: 2;
+    display: flex;
+    gap: 8px;
+  }
+  #panel .row button {
     min-height: 44px;
     padding: 0 14px;
     border-radius: 10px;
@@ -510,11 +543,23 @@
     cursor: pointer;
   }
   /* the one that gives a level up is the orange one */
-  #panel .row.going button {
+  #panel .row.going .way {
     border: 0;
     color: #1b1208;
     background: linear-gradient(#ffb070, #e8863a 55%, #c96a26);
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  }
+  /* too narrow for the buttons beside the words: under them, sharing the row */
+  @media (max-width: 600px) {
+    #panel .row .does {
+      grid-row: 3;
+      grid-column: 1 / -1;
+      margin-top: 4px;
+    }
+    #panel .row button {
+      flex: 1;
+      padding: 0 8px;
+    }
   }
   /* the structures under the levels: a list with a tick circle each, gold once collected, in two columns where there is room and one where there is not */
   #panel .structures {
@@ -729,7 +774,7 @@
 <div class="panel" id="help" hidden>
   <div class="by-keys">
     <span>W S</span> fly · <span>A D</span> turn · <span>Q E</span> slide · <span>Space Shift</span> up, down ·
-    <span>B</span> bucket
+    <span>B</span> bucket · <span>R</span> start again
   </div>
   <div class="by-pad">
     <span>Left stick</span> fly, turn · <span>Right stick</span> slide · <span>Right, left trigger</span> up, down ·

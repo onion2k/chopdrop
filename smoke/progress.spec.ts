@@ -84,7 +84,7 @@ test('every level, shown the way from the panel and flown to the end in turn, wi
     await expect(page.locator('#panel')).toBeVisible();
     const row = page.locator('#panel .row').nth(k);
     await expect(row.locator('.label')).toHaveText(level.name);
-    await row.locator('button').click();
+    await row.locator('.way').click();
     await expect(page.locator('#panel')).toBeHidden();
     await page.evaluate(() => window.game!.step(1));
     expect((await state()).guided, `level ${k + 1} guided`).toBe(level.id);
@@ -94,7 +94,10 @@ test('every level, shown the way from the panel and flown to the end in turn, wi
       await expect(page.locator('#hud .goal')).toHaveText(
         fireWords(guided.bucket, guided.fires.find((f) => f.id === level.id)!.burning, false),
       );
-    } else await expect(page.locator('#hud .goal')).toHaveText(`To the start · ${level.name}`);
+    } else
+      await expect(page.locator('#hud .goal')).toHaveText(
+        level.kind === 'delivery' ? /^Land on the \w+ pad$/ : `To the start · ${level.name}`,
+      );
     await expect(page.locator('#hud .arrow')).toBeVisible();
     // the autopilot, told the level, flies from wherever it is to the start, which begins it
     await page.evaluate((id) => window.game!.autopilot(true, id), level.id);

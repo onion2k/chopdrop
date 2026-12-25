@@ -1,7 +1,7 @@
 /**
  * The panel, over the island dimmed: a row for each level with its name, the best time on it and where it starts, and
- * on each row its own button, "Show the way", which points the HUD's arrow at the start, or "Abandon" on the row of the
- * level going. Esc or the HUD's corner button brings it up mid-flight and Esc or its cross puts it away; the game is
+ * on each row a button, "Show the way", which points the HUD's arrow at the start, or "Abandon" on the row of the
+ * level going, and beside it "Fly from its start", which puts the helicopter there. Esc or the HUD's corner button brings it up mid-flight and Esc or its cross puts it away; the game is
  * held behind it. Under the levels is a list of the structures, each ticked once it is collected, with how many of them,
  * and under that the hidden packages: how many are found, and a dot for each, filled gold as it is.
  * It is built once, from the levels, the pads, the structures and the packages, and written only when it is shown. It asks the page
@@ -12,9 +12,10 @@ import type { LevelRow } from './debug';
 import { clock, startWords, type PadWords } from './hud';
 import type { LevelKind, Step } from './mission';
 
-/** What the panel's buttons do, which is the page's to say: show the way to a level, by its name; abandon; or close the panel and carry on. */
+/** What the panel's buttons do, which is the page's to say: show the way to a level, by its name; fly one from its start; abandon; or close the panel and carry on. */
 export interface PanelActions {
   guide: (id: string) => void;
+  fly: (id: string) => void;
   abandon: () => void;
   close: () => void;
 }
@@ -132,10 +133,11 @@ export class Panel {
       row.className = 'row';
       const kind = kindLabel(level.kind);
       if (kind) row.classList.add(level.kind);
-      row.innerHTML = `<div class="name"><span class="label"></span>${kind ? `<span class="kind">${kindIcon(level.kind)}${kind}</span>` : ''}<span class="best" hidden></span><span class="now" hidden>· going</span></div><div class="where"></div><button type="button"></button>`;
+      row.innerHTML = `<div class="name"><span class="label"></span>${kind ? `<span class="kind">${kindIcon(level.kind)}${kind}</span>` : ''}<span class="best" hidden></span><span class="now" hidden>· going</span></div><div class="where"></div><div class="does"><button type="button" class="way"></button><button type="button" class="fly"></button></div>`;
       row.querySelector('.label')!.textContent = level.name;
       row.querySelector('.where')!.textContent = startWords(level, pads);
-      row.querySelector('button')!.addEventListener('click', () => this.press(k));
+      row.querySelector('.way')!.addEventListener('click', () => this.press(k));
+      row.querySelector('.fly')!.addEventListener('click', () => actions.fly(this.ids[k]));
       list.append(row);
       this.rows.push(row);
     });
@@ -177,7 +179,7 @@ export class Panel {
 
   /**
    * Up over the island, with each level as `rows` say, and the one named `going` marked, with a button to abandon it
-   * in place of the one that shows the way; the structures ticked that `collected` names; and the packages' dots filled
+   * in place of the one that shows the way and one to start it again; the structures ticked that `collected` names; and the packages' dots filled
    * for those `found` names, written afresh each time, with how many times an `earlier` flight left. The first row's button has
    * the focus, so Tab and Enter work.
    */
@@ -196,7 +198,8 @@ export class Panel {
       const now = row.id === going;
       el.classList.toggle('going', now);
       el.querySelector<HTMLElement>('.now')!.hidden = !now;
-      el.querySelector('button')!.textContent = now ? 'Abandon' : 'Show the way';
+      el.querySelector('.way')!.textContent = now ? 'Abandon' : 'Show the way';
+      el.querySelector('.fly')!.textContent = now ? 'Start again' : 'Fly from its start';
     });
     this.sub.textContent = panelSubtitle(rows, earlier);
     const words = structureRows(this.structures, collected);
@@ -222,7 +225,7 @@ export class Panel {
     this.open = false;
   }
 
-  /** The button on row `k` pressed: abandon, if the level on it is going, and otherwise show the way to it. */
+  /** The first button on row `k` pressed: abandon, if the level on it is going, and otherwise show the way to it. */
   private press(k: number): void {
     const id = this.ids[k];
     if (id === this.going) this.actions.abandon();

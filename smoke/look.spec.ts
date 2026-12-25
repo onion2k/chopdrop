@@ -752,6 +752,19 @@ test.describe('what it looks like', () => {
     expect(problems).toEqual([]);
   });
 
+  test('the first thing a new player sees: the pad it stands on, and the way to the first delivery', async ({
+    page,
+  }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, shown: true });
+    await page.evaluate(() => window.game!.step(1));
+    await hideStats(page);
+    await expect(page.locator('#hud .goal')).toHaveText('Land on the meadow pad');
+    await rested(page);
+    await expect(page.locator('#view')).toHaveScreenshot('first-way.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
   test('the panel over a plain canvas dimmed: two done, the third going', async ({ page }) => {
     const problems = watch(page);
     await start(page, { seed: 11, paused: true, save: TWO_DONE });
@@ -1772,7 +1785,7 @@ test.describe('the light, round the clock', () => {
 
   test('the cheapest picture there is, by day and by night: the last rung of the ladder', async ({ page }) => {
     const problems = watch(page);
-    await page.goto('/?seed=11&paused=1&rung=3');
+    await page.goto('/?seed=11&paused=1&free=1&rung=3');
     await expect.poll(() => page.evaluate(() => window.game?.ready ?? false), { timeout: 60_000 }).toBe(true);
     await standardView(page);
     await hideStats(page);
