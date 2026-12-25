@@ -6,7 +6,7 @@
 import type { GroupSurface } from 'artshape-render/game/surface';
 import type { Mesh } from 'artshape-render/mesh/types';
 import { HELI_LAMPS, beaconAt, strobeAt } from './heli-lamps';
-import { BLUR, coneAt } from './heli-lines';
+import { BLUR, STRUTS, coneAt } from './heli-lines';
 import {
   BARE,
   BARE_ROUGH,
@@ -107,7 +107,13 @@ export interface HelicopterPose {
    */
   rotorSpeed?: number;
   thrust?: number;
+  /** How far its body is off where it stands on its skids, in metres, up the more they are drawn out and down as they give: none is left out. */
+  lift?: number;
 }
+
+/** How high the struts of its skids go into its hull, and by how much of themselves the skids are splayed for each metre its body sinks on them. */
+const STRUT_TOP = STRUTS[0].top[2];
+const SPLAYS = 0.6;
 
 /** Whether its rotor turns too fast for its blades to be told apart. */
 const blurs = (pose: Readonly<HelicopterPose>): boolean => (pose.rotorSpeed ?? HELICOPTER.rotorFull) > BLUR.from;
@@ -121,9 +127,17 @@ export function drawHelicopter(pools: readonly Float32Array[], counts: number[],
   const body = pools[0],
     blades = pools[6];
   placeFrame(body, 0, pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.roll);
+  // the skids stay where they are flown to, and their struts reach to the body wherever it is over them, splayed as it sinks
+  const lift = pose.lift ?? 0;
+  const stands = pools[3];
+  stands.set(body);
+  for (let k = 0; k < 3; k++) {
+    stands[4 + k] *= 1 - lift * SPLAYS;
+    stands[8 + k] *= 1 + lift / STRUT_TOP;
+    body[12 + k] += body[8 + k] * lift;
+  }
   pools[1].set(body);
   pools[2].set(body);
-  pools[3].set(body);
   placePart(pools[4], 0, body, 0, 0, 0, mastTop, 'z', pose.rotor);
   pools[5].set(pools[4]);
   const flap = coneAt(pose.rotorSpeed ?? HELICOPTER.rotorFull, pose.thrust ?? 1);

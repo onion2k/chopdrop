@@ -1183,6 +1183,58 @@ test.describe('what it looks like', () => {
     expect(problems).toEqual([]);
   });
 
+  test('stopped hard low over the sea: the bucket swung out ahead of the helicopter on its line, seen from the side', async ({
+    page,
+  }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { bounds } = g.content();
+      g.teleport(bounds.minX + 120, bounds.minY + 20, 9, 0);
+      g.bucket(true);
+      g.fly(1, 0, 0);
+      g.stepDrawn(150);
+      g.fly(-1, 0, 0);
+      // until it has swung well past straight down, however soon that is
+      for (let k = 0; k < 200 && g.state().bucket.foot.x < 1.8; k++) g.stepDrawn(1);
+      const h = g.state().helicopter;
+      g.look(h.x, h.y, { azimuth: h.yaw + 1.4, polar: 1.44, radius: 52 });
+      g.stepDrawn(1);
+    });
+    await hideStats(page);
+    const { bucket } = await page.evaluate(() => window.game!.state());
+    expect(bucket.foot.x).toBeGreaterThan(1.7);
+    await rested(page);
+    await expect(page.locator('#view')).toHaveScreenshot('bucket-swung.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('just down on the home pad, seen close: the body sunk on its skids, and they flat on the ground', async ({
+    page,
+  }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true });
+    await page.evaluate(() => {
+      const g = window.game!;
+      const { home } = g.content();
+      g.teleport(home.x, home.y, 3, home.yaw);
+      g.look(home.x, home.y, { azimuth: 0.4, polar: 1.42, radius: 9 });
+      g.fly(0, 0, -1);
+      for (let k = 0; k < 300 && !g.state().helicopter.landed; k++) g.stepDrawn(1);
+      // to the lowest it sinks
+      for (let k = 0, was = 1; k < 60 && g.state().stance.lift < was; k++) {
+        was = g.state().stance.lift;
+        g.stepDrawn(1);
+      }
+    });
+    await hideStats(page);
+    expect((await page.evaluate(() => window.game!.state())).stance.lift).toBeLessThan(0);
+    await rested(page);
+    await expect(page.locator('#view')).toHaveScreenshot('skids-down.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
   test('hovering over the lake with the bucket out: the bucket dipped, the loader "Filling the bucket" half full, the badge a ring', async ({
     page,
   }) => {

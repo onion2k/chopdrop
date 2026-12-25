@@ -1424,10 +1424,10 @@ describe('the bucket', () => {
 
   it('says what is drawn, for the test API: whether it hangs, how long its line is and whether it holds water', () => {
     show(hang(3, { full: true }));
-    expect(bucketScene.bucketDrawn).toEqual({ hung: true, full: true, line: 3 });
+    expect(bucketScene.bucketDrawn).toEqual({ hung: true, full: true, line: 3, lean: 0 });
     show(stowed);
-    expect(bucketScene.bucketDrawn).toEqual({ hung: false, full: false, line: 0 });
-    expect(new Scene().bucketDrawn).toEqual({ hung: false, full: false, line: 0 });
+    expect(bucketScene.bucketDrawn).toEqual({ hung: false, full: false, line: 0, lean: 0 });
+    expect(new Scene().bucketDrawn).toEqual({ hung: false, full: false, line: 0, lean: 0 });
   });
 });
 

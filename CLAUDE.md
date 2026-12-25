@@ -272,6 +272,10 @@ says why. Look at every picture.
   that moves in the picture does, and the weather with them (`weather.ts`, `weatherAt`), so the same steps give the same picture. And
   nothing that is only drawn looks solid where a helicopter can fly, nor hides what
   a player has to find.
+- `src/stance.ts` is the helicopter as it is drawn from how it is flown: the bob of a hover and the give of its
+  skids, which `game.ts`'s `touched` sets going. It and the bucket's swing (`src/props/swing.ts`) are drawn only: the
+  camera, the rules and the save go by the helicopter as flown and the bucket straight under it. `state().stance`
+  and `state().bucket` (`lean`, `foot`) say how they are drawn, as of the last frame that was.
 - `src/quality.ts` is the ladder the picture steps down on a machine that
   cannot keep up, two seconds of slow frames to a rung, four at the most, and
   never back up: first the pixels the scene is drawn with, then what the lamps
@@ -475,6 +479,11 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   `fire-going.png`, `fire-phone.png`, the badge in `bucket-in.png`,
   `bucket-out.png` and `bucket-full.png`, and the wind in `wind-fire.png`
   and `wind-flare.png`).
+- **The swing and the stance**, for anything that gives or swings and is only looked at: stepped by the game's time as a
+  frame is drawn, put where it would hang where that is jumped over (`SWING.jump`); the bucket in `props/slung.ts`, the
+  parcel in `props/sling.ts`, the skids and the hover in `stance.ts`; ruled by `test/swing.test.ts` (never in the ground
+  or the skids, in the water when the game has it there, no jump at any frame rate), `test/sling.test.ts` and
+  `test/stance.test.ts`; flown by key in `smoke/swing.spec.ts`; pictured (`bucket-swung.png`, `skids-down.png`).
 - **The course**, for a level of more than one kind of step: `gate` and
   `land` steps in `mission.ts`, a gate passed by the ring's rule with a
   rectangle for its opening; put into words by `hud.ts`; flown by the

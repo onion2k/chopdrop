@@ -93,7 +93,7 @@ and it asks five things of whatever is drawn:
   trees do, and the plants in the rotor's air. Grass does not: its blades are too
   thin to be found again one by one.
 - **The helicopter goes by its own frame,** as whatever is in its box does. What
-  hangs under it goes with it but hangs straight, and its blades are looked for as
+  hangs under it goes with it but along the line it hangs by (`Scene.slungBy`), and its blades are looked for as
   far back as the rotor has turned (`SPUN`).
 - **Where things rush past one another the past is let go of** (`SETTLE.apart`,
   `SETTLE.stirs`), on the further side of the edge between them and not on the nearer,
@@ -292,6 +292,12 @@ above and from each end. `heli-draw.ts` places it, `heli-through.ts` draws what 
 seen through, `heli-lamps.ts` its lamps and `heli-mirror.ts` what its lacquer
 gives back. Its size for the game, `HELICOPTER.size`, is not the look's to change.
 
+It is drawn a little off how it is flown (`stance.ts`): it bobs at the hover, which is
+gone at speed, near the ground and for a player who has asked for less motion, and its
+body rises and sinks on its skids, which stay where they are flown to. The game reads
+none of that, and a height held is held exactly. What is lit, lamped, hung or cast by
+the body goes by its matrix, and so goes with it.
+
 Turning, the rotor is no blades but a disc of smears with no edge to it, the
 fainter the brighter what is behind it (`rotor-disc.ts`). It mirrors the sky seen
 low, and none of a lamp: a fire to one side made a plate of orange of it. What it casts is a pale
@@ -310,7 +316,12 @@ says what it is made of, so one group holds concrete beside paint beside rust.
 What has no thickness, oil, soil, scorched ground, the dark under a crate, is no mesh
 but a stain in a list (`props/laid.ts`). `props/rockfall.ts` is what has come down
 across the ends of the bridges, and `props/sling.ts` the parcel on its webbing under
-the helicopter, which swings. Over the pad that is wanted stands a beacon
+the helicopter and `props/slung.ts` the bucket on its cable. Both swing, by one
+pendulum (`props/swing.ts`), about the hook and along what the rotor pulls by. The
+game has the bucket straight down and fills and empties it there: so its swing is
+drawn only, is held off a hillside and to 45 degrees, and is let out near the water,
+which it goes into where the game says it does and soon hangs still in. What pours
+from it and rings round it goes by where it is drawn (`Scene.bucketFoot`). Over the pad that is wanted stands a beacon
 (`props/shaft.ts`), there to be found from afar: it is light in the air, fainter by
 night, and thins out as it is come to. Round that pad the lamps are amber, the glare
 and what they throw too (`Halos.want`, `Lamps.padWanted`).

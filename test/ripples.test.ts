@@ -12,6 +12,8 @@ const still = (over: Partial<Stirred> = {}): Stirred => ({
   above: 4,
   thrust: 0.5,
   dipped: false,
+  bucketX: 8.5,
+  bucketY: -21,
   ...over,
 });
 /** Stepped from `from` for `seconds`; the time it got to. */
@@ -89,6 +91,8 @@ describe('the rings on the water', () => {
     expect(ripples.count).toBe(0);
     t = run(ripples, STEP, { ...high, dipped: true }, t);
     expect(rings(ripples)).toHaveLength(1);
+    // from where the bucket has swung to, and not from under the rotor
+    expect(rings(ripples)[0]).toMatchObject({ x: 8.5, y: -21 });
     const splash = rings(ripples)[0].size;
     run(ripples, 2, { ...high, dipped: true }, t);
     const after = rings(ripples);

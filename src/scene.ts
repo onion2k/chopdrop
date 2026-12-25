@@ -762,7 +762,7 @@ export class Scene {
         patchTrees ??
         treesOnPatches(this.firePlaces, { trees: island.trees, stride: TREE_STRIDE, count: island.treeCount });
       this.fireGroups((name, mesh, paint, matrices) => inView(name, mesh, paint, matrices!), island);
-      this.slung = new Slung(stand);
+      this.slung = new Slung(stand, (x, y) => island.ground.heightAt(x, y));
       this.bulbs = new Bulbs(bulbs, stand);
     }
     this.changed = new Uint8Array(this.pools.length);
@@ -828,7 +828,7 @@ export class Scene {
     if (collected) this.golden?.write(collected);
     if (found) this.packages?.write(found);
     if (drawn?.fires && this.litterAt >= 0) this.paintFires(drawn.fires, drawn.t ?? 0);
-    if (drawn?.bucket) this.slung?.write(pose, drawn.bucket);
+    if (drawn?.bucket) this.slung?.write(body, pose.yaw, drawn.bucket, drawn.t ?? 0);
     if (drawn?.light && drawn.eye) this.bulbs?.write(drawn.light.dark, drawn.eye);
     if (drawn?.view) for (const { at, shutters } of this.behind) if (shutters.step(drawn.view)) this.changed[at] = 1;
     for (const { at, view } of this.inView) {
@@ -947,13 +947,22 @@ export class Scene {
   get beacon(): Parcels['beacon'] {
     return this.parcels?.beacon ?? DARK;
   }
-  /** How far under the helicopter's skids the parcel it carries hangs, in metres: nought when it has none. */
+  /** How far under the helicopter's skids what hangs from it reaches, the parcel or the bucket, in metres along its line and but for what of it is in the water: nought with neither. */
   get slungTo(): number {
-    return this.parcels?.reach ?? 0;
+    return Math.max(this.parcels?.reach ?? 0, this.slung?.reach ?? 0);
+  }
+  /** The frame of whichever of them that is, its up along the line it hangs by. */
+  get slungBy(): Float32Array | undefined {
+    const { parcels, slung } = this;
+    return slung && slung.reach > (parcels?.reach ?? 0) ? slung.frame : parcels?.frame;
+  }
+  /** Where the bucket's foot is drawn, from the middle of the helicopter's skids: nowhere from it with none out. */
+  get bucketFoot(): Readonly<{ x: number; y: number; z: number }> {
+    return this.slung?.foot ?? NOWHERE;
   }
   /** What is drawn now of the bucket, the boats, the people who stand waiting, the winch's cable, the packages and the gold: what the test API says, and nothing the frame uses. */
   get bucketDrawn(): BucketDrawn {
-    return this.slung?.drawn ?? { hung: false, full: false, line: 0 };
+    return this.slung?.drawn ?? { hung: false, full: false, line: 0, lean: 0 };
   }
   get boatsDrawn(): number {
     return this.rescues?.boatsDrawn ?? 0;
@@ -972,6 +981,8 @@ export class Scene {
   }
 }
 
+/** Where the bucket's foot is with no bucket. */
+const NOWHERE = { x: 0, y: 0, z: 0 } as const;
 /** The beacon where there is no pad for it. */
 const DARK: Parcels['beacon'] = { x: 0, y: 0, z: 0, lit: false };
 

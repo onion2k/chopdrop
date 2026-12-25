@@ -24,6 +24,8 @@ export const SLING = {
 
 export class Sling {
   private readonly swing = new Swing();
+  /** Where what hangs is, a frame whose up is along its sling and whose nought is level with the skids: what the settling of the picture follows it by. */
+  readonly frame = new Float32Array(16);
   /** How far under the hook the lid was last. */
   private lid = 0;
 
@@ -74,6 +76,8 @@ export class Sling {
     const y = body[13] + body[9] * HOOK[2] - ey * down + sin * forward;
     const z = body[14] + body[10] * HOOK[2] - ez * down;
     placeFrame(crates, 0, x, y, z, yaw, pitch, roll);
+    const above = down - HOOK[2];
+    placeFrame(this.frame, 0, x + ex * above, y + ey * above, z + ez * above, yaw, pitch, roll);
     for (let k = 0; k < 11; k++) if (k % 4 < 3) crates[k] *= size;
     if (lid < least) return false;
     // the legs stand on the lid's corners and reach to the hook, as long as that is

@@ -30,7 +30,8 @@ function api(over: Partial<DebugHost> = {}) {
     water: () => ({ rings: 5, ripples: true }),
     ground: () => ({ burning: 10, burnt: 0 }),
     burnt: () => ({ trees: 40, pool: 120 }),
-    bucket: () => ({ hung: false, full: false, line: 0 }),
+    bucket: () => ({ hung: false, full: false, line: 0, lean: 0, foot: { x: 0, y: 0, z: 0 } }),
+    stance: () => ({ up: 0, pitch: 0, roll: 0, lift: 0 }),
     badge: () => 'none',
     screen: () => 'flying',
     light: () => ({ hour: 10.5, dark: 0, lights: 0 }),
@@ -337,11 +338,20 @@ describe('the test API and the drawing of particles', () => {
 
   it('says the bucket as it is drawn, the badge as it is shown and how many flares are lit', () => {
     const { api: a } = api({
-      bucket: () => ({ hung: true, full: true, line: 3 }),
+      bucket: () => ({ hung: true, full: true, line: 3, lean: 0.2, foot: { x: -1, y: 0, z: -4 } }),
+      stance: () => ({ up: 0.03, pitch: 0.01, roll: 0, lift: 0.05 }),
       badge: () => 'full',
       smoke: () => 2,
     });
-    expect(a.state().bucket).toEqual({ out: false, hung: true, full: true, line: 3 });
+    expect(a.state().bucket).toEqual({
+      out: false,
+      hung: true,
+      full: true,
+      line: 3,
+      lean: 0.2,
+      foot: { x: -1, y: 0, z: -4 },
+    });
+    expect(a.state().stance).toEqual({ up: 0.03, pitch: 0.01, roll: 0, lift: 0.05 });
     expect(a.state().badge).toBe('full');
     expect(a.state().smoke).toBe(2);
     expect(a.state().ground).toEqual({ burning: 10, burnt: 0 });

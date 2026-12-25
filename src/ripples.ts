@@ -37,6 +37,9 @@ export interface Stirred {
   above: number;
   thrust: number;
   dipped: boolean;
+  /** Where the bucket is, which its rings go out from. */
+  bucketX: number;
+  bucketY: number;
 }
 
 /** What a ring is, here and to the renderer: where it is, x and y, when it was made or how old it is, and how big. */
@@ -78,13 +81,13 @@ export class Ripples {
       this.beat = beat;
       const size = low * by.thrust * blown;
       if (size > 0) {
-        this.make(this.rotorNext, by, t, size);
+        this.make(this.rotorNext, by.x, by.y, t, size);
         this.rotorNext = (this.rotorNext + 1) % rotor;
       }
     }
     const entered = by.dipped && !this.dipped;
     if (entered || (by.dipped && t - this.lapped >= lap - SOON)) {
-      this.make(rotor + this.bucketNext, by, t, entered ? splash : small);
+      this.make(rotor + this.bucketNext, by.bucketX, by.bucketY, t, entered ? splash : small);
       this.bucketNext = (this.bucketNext + 1) % bucket;
       this.lapped = t;
     }
@@ -126,7 +129,7 @@ export class Ripples {
     place.at = t;
   }
 
-  private make(slot: number, { x, y }: Readonly<Stirred>, t: number, size: number): void {
+  private make(slot: number, x: number, y: number, t: number, size: number): void {
     const o = slot * FLOATS;
     this.made[o] = x;
     this.made[o + 1] = y;

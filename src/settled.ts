@@ -107,7 +107,7 @@ export const footAt = (height: number): number => Math.max(-0.05, 0.12 - Math.ma
 /** How far to each side of its middle what hangs under the helicopter may be, in metres: a bucket's rim, or a crate's corner. */
 const HUNG = 1.3;
 
-/** Where what hangs under the helicopter goes, from that one's own frame, `craft`: with it, and turned as it is, but straight down however it leans. */
+/** Where what hangs under the helicopter would go with nothing swinging, from that one's own frame, `craft`: with it, and turned as it is, but straight down however it leans. */
 export function level(out: Wide, craft: ArrayLike<number>): void {
   const along = Math.hypot(craft[0], craft[1]) || 1;
   out.fill(0);
@@ -203,7 +203,7 @@ struct Settle {
   // from a pixel's place and depth in this frame: to its place in it as if the lens had not been moved; to its place in the last; to the
   // helicopter's own frame; and from there to its place in the last frame
   now: mat4x4f, last: mat4x4f, craft: mat4x4f, carried: mat4x4f,
-  // the same two of what hangs under it, straight down
+  // the same two of what hangs under it, along the line it hangs by
   hung: mat4x4f, hungLast: mat4x4f,
   low: vec4f, high: vec4f,
   // how far the rotor has turned since, as its cosine and its sine; how high its hub is; and how far down whatever hangs under its skids reaches
@@ -580,13 +580,17 @@ export class Settled {
     run.next(!same);
   }
 
-  /** The frame `next` was told of, drawn by `draw` and settled into `target`; or, with the picture at rest, that shown again and nothing drawn. `foot` is where the helicopter's box ends (`footAt`), `hangs` how far under its skids what hangs from it reaches, and `rotor` the angle its rotor is at. */
+  /**
+   * The frame `next` was told of, drawn by `draw` and settled into `target`; or, with the picture at rest, that shown again and nothing drawn. `foot` is where the helicopter's box ends (`footAt`), `hangs` how far under its skids what hangs from it reaches, along the up of the frame `by`, and `rotor` the
+   * angle its rotor is at.
+   */
   frame(
     target: GPUTextureView,
     lens: Lens,
     craft: ArrayLike<number>,
     foot: number,
     hangs: number,
+    by: ArrayLike<number> | undefined,
     rotor: number,
     draw: (to: GPUTextureView) => boolean,
   ): boolean {
@@ -606,7 +610,7 @@ export class Settled {
         run.cut();
         return false;
       }
-      this.tell(lens, craft, foot, hangs, rotor, x, y);
+      this.tell(lens, craft, foot, hangs, by, rotor, x, y);
     }
     this.over.write(data, FLOATS, lens, craft);
     device.queue.writeBuffer(this.buffer, 0, data);
@@ -651,6 +655,7 @@ export class Settled {
     craft: ArrayLike<number>,
     foot: number,
     hangs: number,
+    by: ArrayLike<number> | undefined,
     rotor: number,
     x: number,
     y: number,
@@ -667,7 +672,8 @@ export class Settled {
     data.set(some, AT.craft);
     times(some, last, craftWas);
     data.set(some, AT.carried);
-    level(this.hung, craft);
+    if (hangs > 0 && by) this.hung.set(by);
+    else level(this.hung, craft);
     undo(more, this.hung);
     times(some, more, back);
     data.set(some, AT.hung);

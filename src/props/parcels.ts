@@ -150,6 +150,11 @@ export class Parcels {
     return this.sling.reach;
   }
 
+  /** The frame it hangs in, its up along its sling. */
+  get frame(): Float32Array {
+    return this.sling.frame;
+  }
+
   /**
    * The amber lamps at game time `t`, when it is `dark`, seen from `eye`: none smaller on the screen than a point of light is, since it is from far past where its
    * size is that they are looked for.

@@ -107,9 +107,10 @@ it has weight: from full speed it takes some 39 m to come to a stop let go
 of, and 29 with **S** held, which backs it away after a moment's pause. At
 speed it turns by banking, in a wide bend and without skidding, and
 tighter the slower it goes; at the hover it turns on the spot. Let go of
-everything and it hangs where it is. Coming down, it is cushioned over the
+everything and it hangs where it is, bobbing a little to look at. The bucket
+and the crate swing under it as it goes. Coming down, it is cushioned over the
 last few metres and touches gently, sliding on a little if it was still
-moving, and it lifts off once its rotor has wound up. It starts landed on
+moving, its skids giving under it, and it lifts off once its rotor has wound up. It starts landed on
 the home pad, climbs to a ceiling of 220, above every peak, and sets down on
 whatever land is under it: a pad, a field, or a hillside. Flown low at a
 hill it goes up over it by itself, slowing for a steep one, unless **Shift**
@@ -205,6 +206,7 @@ is fixed, and no baseline is moved to make it green.
     src/quality.ts     what the picture gives up on a machine that cannot keep up
     src/effects.ts     the particles the page emits: flames, smoke, the rescue's flare, the water's spray
     src/bucket.ts      where the bucket hangs on its line, and when
+    src/stance.ts      the bob of a hover and the give of the skids, which are only drawn
     src/column.ts      the tall column of smoke over a burning fire, seen across the island
     src/wind.ts        the island's wind, gusting and turning once round in six minutes
     src/random.ts      chance, from one seed

@@ -170,8 +170,17 @@ export interface GameState {
   ground: { burning: number; burnt: number };
   /** How many trees the scene draws burnt, black and with no crown, and how many the pool for them holds: every tree on a fire's patches. */
   burnt: { trees: number; pool: number };
-  /** The bucket: whether the player has it out, and as the scene draws it, whether it hangs, whether it holds water, and how long its line is. */
-  bucket: { out: boolean; hung: boolean; full: boolean; line: number };
+  /** The bucket: whether the player has it out, and as the scene draws it, whether it hangs, whether it holds water, how long its line is, how far over from straight down it hangs, in radians, and where its foot is from the middle of the skids. */
+  bucket: {
+    out: boolean;
+    hung: boolean;
+    full: boolean;
+    line: number;
+    lean: number;
+    foot: { x: number; y: number; z: number };
+  };
+  /** How the helicopter is drawn off how it is flown: how far up and over it is by its bob at the hover, and how far its body is off where it stands on its skids. */
+  stance: { up: number; pitch: number; roll: number; lift: number };
   /** The bucket's button as the HUD last drew it: grey in, an orange ring out, and with water in it blue when it is full. */
   badge: 'in' | 'out' | 'full';
   /**
@@ -437,6 +446,8 @@ export interface DebugHost {
   burnt(): GameState['burnt'];
   /** The bucket as the scene last drew it. */
   bucket(): Omit<GameState['bucket'], 'out'>;
+  /** The helicopter's stance as the scene last drew it. */
+  stance(): GameState['stance'];
   /** The bucket's button as the HUD last drew it. */
   badge(): GameState['badge'];
   /** Whether the scene has written the rope. */
@@ -549,6 +560,7 @@ export function createApi(host: DebugHost): GameApi {
         ground: host.ground(),
         burnt: host.burnt(),
         bucket: { out: game.bucket.out, ...host.bucket() },
+        stance: host.stance(),
         badge: host.badge(),
         light: host.light(),
         weather: host.weather(),

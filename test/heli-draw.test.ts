@@ -1,6 +1,6 @@
 /** The helicopter as drawn: its groups, where each is put, how it turns, and what the light is told of it. */
 import { describe, expect, it } from 'vitest';
-import { BLUR, coneAt } from '../src/heli-lines';
+import { BLUR, coneAt, STRUTS } from '../src/heli-lines';
 import { HELICOPTER_GROUPS, TOLD, drawHelicopter, helicopterGroups, tellOfHelicopter } from '../src/heli-draw';
 import { FLASH, beaconAt } from '../src/heli-lamps';
 import { BLADES } from '../src/heli-mesh';
@@ -72,6 +72,27 @@ describe('where they are put', () => {
     const { of } = drawn({ yaw: 0.8, pitch: 0.1, roll: -0.2 });
     expect(translation(of('body'))).toEqual([10, -20, 6]);
     for (const name of ['metal', 'cabin', 'skids']) expect(Array.from(of(name)), name).toEqual(Array.from(of('body')));
+  });
+
+  it('leaves the skids on the ground as the body rises on them and sinks, their struts reaching into the hull all the while', () => {
+    const { top, foot } = STRUTS[0];
+    for (const lift of [0.05, 0, -0.035, -0.07]) {
+      const { of } = drawn({ yaw: 0.8, pitch: 0.1, roll: -0.2, lift });
+      const [body, stands] = [of('body'), of('skids')];
+      const on = (m: Float32Array, x: number, y: number, z: number) =>
+        [0, 1, 2].map((c) => m[c] * x + m[4 + c] * y + m[8 + c] * z + m[12 + c]);
+      expect(translation(stands)).toEqual([10, -20, 6]);
+      // the body goes along its own up, by as much as it is told, and all that is fixed to it goes too
+      const up = translation(body).map((v, c) => v - translation(stands)[c]);
+      expect(up[0] * body[8] + up[1] * body[9] + up[2] * body[10]).toBeCloseTo(lift, 5);
+      for (const name of ['metal', 'cabin']) expect(Array.from(of(name)), name).toEqual(Array.from(body));
+      const [strut, hull] = [on(stands, ...top), on(body, ...top)];
+      expect(Math.hypot(...strut.map((v, c) => v - hull[c])), `${lift}`).toBeLessThan(0.025);
+      // sunk on, they splay
+      const out = Math.hypot(stands[4], stands[5], stands[6]) * foot[1] - foot[1];
+      expect(Math.sign(Math.round(out * 1e5))).toBe(-Math.sign(lift));
+      expect(Math.abs(out)).toBeLessThan(0.06);
+    }
   });
 
   it('puts the rotor at the mast top above a level body, turned with its angle', () => {

@@ -29,6 +29,7 @@ import { Cover, coverBuilds } from './cover';
 import { keptBare } from './cover-kept';
 import { CoverLand, asDrawn } from './cover-land';
 import { Settled, footAt, sumOf } from './settled';
+import { Stance } from './stance';
 import { RotorDisc } from './rotor-disc';
 import { createContext } from 'artshape-render/gpu/context';
 import { noFog, type Fog } from 'artshape-render/game/fog';
@@ -325,6 +326,8 @@ async function main() {
     },
     COLLECTIBLES.length + PACKAGES.length,
   );
+  // how the helicopter is drawn from how it is flown, told by the game when its skids meet the ground
+  const stance = new Stance();
   const game = new Game({
     ...(seed !== null ? { random: seeded(+seed) } : {}),
     progress,
@@ -341,7 +344,10 @@ async function main() {
       passed: (ring, of) => tell(`passed ${ring} ${of}`),
       through: (label) => tell(`through ${label}`),
       landed: (pad) => tell(`landed ${pad}`),
-      touched: (down, across) => tell(`touched ${down.toFixed(2)} ${across.toFixed(2)}`),
+      touched: (down, across) => {
+        stance.touch(down);
+        tell(`touched ${down.toFixed(2)} ${across.toFixed(2)}`);
+      },
       scooped: () => tell('scooped'),
       // the spray is not told here: it follows the bucket while the game's pour goes, which `emitEffects` reads each frame
       dropped: (fire) => tell(`dropped ${fire}`),
@@ -588,7 +594,7 @@ async function main() {
   const air: Air = { x: 0, y: 0, z: 0, level: 0 };
   /** The rings on the water, and what stirs it, written each step in place. */
   const ripples = new Ripples();
-  const stirred: Stirred = { x: 0, y: 0, above: Infinity, thrust: 0, dipped: false };
+  const stirred: Stirred = { x: 0, y: 0, above: Infinity, thrust: 0, dipped: false, bucketX: 0, bucketY: 0 };
   /** The island's wind at the game's time in metres a second, written each frame in place, and as the tuple its `setWind` takes. */
   const blow: Wind = { x: 0, y: 0 };
   const wind: [number, number, number] = [0, 0, 0];
@@ -637,6 +643,8 @@ async function main() {
     stirred.y = h.y;
     stirred.above = h.z + HELICOPTER.size.mastTop - scene.waterAt(h.x, h.y, game.waters.flownAt(h.x, h.y));
     stirred.thrust = h.thrust;
+    stirred.bucketX = h.x + scene.bucketFoot.x;
+    stirred.bucketY = h.y + scene.bucketFoot.y;
     stirred.dipped = bucket.out && bucket.hung && bucketInWater(bucket.bottom, game.water.surfaceAt(h.x, h.y));
     ripples.step(game.t, stirred);
   }
@@ -680,8 +688,10 @@ async function main() {
     air.strength = washStrength(h);
     // the wind is the game's time's, so the same time gives the same smoke, and a game held behind the panel holds it
     particleWindAt(game.t, blow, weather.blows);
-    // the water falls from the bucket's bottom while the pour goes, over the ground there, from wherever the bucket is now
-    effects.pouring(game.pour > 0, h.x, h.y, game.bucket.bottom, game.island.ground.heightAt(h.x, h.y), h.vx, h.vy);
+    // the water falls from the bucket's bottom while the pour goes, over the ground there, from wherever the bucket has swung to
+    const foot = scene.bucketFoot;
+    const [px, py] = [h.x + foot.x, h.y + foot.y];
+    effects.pouring(game.pour > 0, px, py, h.z + foot.z, game.island.ground.heightAt(px, py), h.vx, h.vy);
     wind[0] = blow.x;
     wind[1] = blow.y;
     renderer.setWind(wind);
@@ -720,7 +730,8 @@ async function main() {
   function upload() {
     drawn.bucket = game.bucket;
     drawn.t = game.t;
-    scene.write(game.helicopter, game.sway, game.mission, game.collection.ids, game.finds.ids, game.winch, drawn);
+    const posed = stance.step(game.helicopter, game.t, rig.calm);
+    scene.write(posed, game.sway, game.mission, game.collection.ids, game.finds.ids, game.winch, drawn);
     scene.handed.forEach(moveMade);
     lies.write();
     cover?.write(game.t, game.helicopter, light.sunDir, weather.blows);
@@ -765,13 +776,19 @@ async function main() {
     ours.write(light, game.t, settled.run.phase, share, since > 0 && since < FOLLOWED ? since : 0);
     passing = dt;
     if (cover) cover.share = share;
-    const { helicopter: h, bucket } = game;
-    // the parcel, and the bucket as far as it is out of the water, which is not to be taken for what hangs in it
-    const pail = bucket.hung ? Math.max(0, h.z - Math.max(bucket.bottom, game.water.surfaceAt(h.x, h.y))) : 0;
-    const hangs = Math.max(scene.slungTo, pail);
+    const h = game.helicopter;
     // the clouds are settled by themselves, so they have the lens as it is before it is moved a part of a pixel for this frame
     if (!settled.run.resting) clouds.draw(cam, settled.run.fresh);
-    const shown = settled.frame(target, cam, body, footAt(h.height), hangs, h.rotor, drawScene);
+    const shown = settled.frame(
+      target,
+      cam,
+      body,
+      footAt(h.height) - stance.pose.lift,
+      scene.slungTo,
+      scene.slungBy,
+      h.rotor,
+      drawScene,
+    );
     if (shown) rain(target, depth);
     return shown;
   }
@@ -984,7 +1001,12 @@ async function main() {
     water: () => ({ rings: ripples.count, ripples: ours.ripples > 0 }),
     ground: () => scene.groundDrawn,
     burnt: () => scene.burntDrawn,
-    bucket: () => scene.bucketDrawn,
+    bucket: () => ({ ...scene.bucketDrawn, foot: { ...scene.bucketFoot } }),
+    stance: () => {
+      const { pose } = stance;
+      const h = game.helicopter;
+      return { up: pose.z - h.z, pitch: pose.pitch - h.pitch, roll: pose.roll - h.roll, lift: pose.lift };
+    },
     badge: () => hud.badge,
     rope: () => scene.ropeDrawn,
     radar: () => hud.radarShown,
