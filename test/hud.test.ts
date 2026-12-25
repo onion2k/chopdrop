@@ -78,6 +78,7 @@ describe('where a level starts', () => {
     expect(startWords(level('over-the-water'), pads)).toBe('Land on the rivermouth pad');
     expect(startWords(level('over-the-range'), pads)).toBe('Land on the meadow pad');
     expect(startWords(level('mountain-drop'), pads)).toBe('Land on the lakeside pad');
+    expect(startWords(level('down-to-the-beach'), pads)).toBe('Hover over the crate on the hilltop pad');
   });
 
   it('says where the first ring is for a trial, by the site of the pad nearest it', () => {
@@ -505,6 +506,19 @@ describe('the words of a rescue', () => {
     expect(loaderWords(null, undefined)).toBe('Loading the parcel');
     expect(loaderWords(null, level('first-delivery').steps[0])).toBe('Loading the parcel');
     expect(loaderWords(null, level('first-delivery').steps[1])).toBe('Unloading the parcel');
+  });
+
+  it('say what a crate on a line is about, from hooking it to its letting go, and point at the crate and not at its pad', () => {
+    const slung = level('down-to-the-beach');
+    expect(words(slung, 0)).toBe('Hover over the crate on the hilltop pad');
+    expect(words(slung, 1)).toBe('Lower the crate onto the beach pad');
+    expect(loaderWords(null, slung.steps[0])).toBe('Hooking the crate');
+    expect(loaderWords(null, slung.steps[1])).toBe('Unhooking the crate');
+    expect(guideWords(slung, pads)).toBe('Hover over the crate on the hilltop pad');
+    const at = startPoint(slung, pads);
+    const from = Math.hypot(at.x - pads[8].x, at.y - pads[8].y);
+    expect(from).toBeGreaterThan(pads[8].radius * 0.5);
+    expect(from).toBeLessThan(pads[8].radius * 0.8);
   });
 
   it("fills the loader by the winch's share and by a parcel's load, in fortieths, and is hidden at none", () => {

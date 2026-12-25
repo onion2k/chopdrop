@@ -18,7 +18,8 @@
 import type { Point } from './chase';
 import { RADAR } from './finds';
 import type { Game } from './game';
-import { DELIVERY, fireOf, type Level, type LevelKind, type Step } from './mission';
+import type { Pad } from './island';
+import { DELIVERY, crateOn, fireOf, loadFor, type Level, type LevelKind, type Step } from './mission';
 import type { Medal } from './medals';
 import { SCOOP } from './water';
 
@@ -50,6 +51,9 @@ export interface PadWords {
   site: string;
 }
 
+/** The pads as the arrow needs them, which points at the crate on one and not at its middle. */
+type PadPlace = PadWords & Pick<Pad, 'z' | 'yaw' | 'radius'>;
+
 /** The step a level begins with, which is where it starts. */
 function firstOf(level: { steps: readonly Step[] }): Step {
   return level.steps[0];
@@ -65,6 +69,7 @@ export function startWords(level: { steps: readonly Step[]; name?: string }, pad
   if (first.kind === 'gate') return `Fly ${first.label}`;
   if (first.kind === 'winch') return `Winch up ${first.who} ${first.where}`;
   if (first.kind === 'board') return `Land beside ${first.who} ${first.where}`;
+  if (first.kind === 'hook') return `Hover over the crate on the ${pads[first.pad].site} pad`;
   if (first.kind === 'ring') {
     let site = '';
     let nearest = Infinity;
@@ -154,6 +159,8 @@ export function stepWords(
       level.kind === 'rescue' ? level.steps.find((s) => s.kind === 'winch' || s.kind === 'board') : undefined;
     return person && 'who' in person ? `Fly ${person.who} to the ${site} pad` : `Land on the ${site} pad`;
   }
+  if (step.kind === 'hook') return `Hover over the crate on the ${site} pad`;
+  if (step.kind === 'setdown') return `Lower the crate onto the ${site} pad`;
   return step.kind === 'pickup' ? `Pick up the parcel at the ${site} pad` : `Deliver it to the ${site} pad`;
 }
 
@@ -182,6 +189,8 @@ export function loaderWords(
   if (who !== null) return `Winching up ${who}`;
   if (boarding !== null) return `${boarding[0].toUpperCase()}${boarding.slice(1)} climbs aboard`;
   if (filling) return 'Filling the bucket';
+  if (step?.kind === 'hook') return 'Hooking the crate';
+  if (step?.kind === 'setdown') return 'Unhooking the crate';
   return step && step.kind !== 'pickup' ? 'Unloading the parcel' : 'Loading the parcel';
 }
 
@@ -196,12 +205,16 @@ export function loaderSteps(share: number): number {
 /** Where the arrow points to start a level: the pad of a pickup, or the middle of its first ring or opening. */
 export function startPoint(
   level: { steps: readonly Step[] },
-  pads: readonly PadWords[],
+  pads: readonly PadPlace[],
   fires: readonly { id: string; x: number; y: number }[] = [],
 ): { x: number; y: number } {
   const first = firstOf(level);
   // a fire's is the middle of the fire; one the game does not have is home
   const fire = fireOf(first) !== null ? fires.find((f) => f.id === fireOf(first)) : undefined;
+  if (first.kind === 'hook') {
+    const { x, y } = crateOn(pads[first.pad], { x: 0, y: 0, z: 0 });
+    return { x, y };
+  }
   const at = fire ?? ('pad' in first ? pads[first.pad] : 'x' in first ? first : pads[0]);
   return { x: at.x, y: at.y };
 }
@@ -211,7 +224,8 @@ export function startPoint(
  * ("Land on the meadow pad"), since that is the first thing a new player is told; a fire's is said by the bucket (`fireWords`).
  */
 export function guideWords(level: { name: string; steps: readonly Step[] }, pads: readonly PadWords[]): string {
-  return firstOf(level).kind === 'pickup' ? startWords(level, pads) : `To the start · ${level.name}`;
+  const { kind } = firstOf(level);
+  return kind === 'pickup' || kind === 'hook' ? startWords(level, pads) : `To the start · ${level.name}`;
 }
 
 /** What the bucket's button shows: grey in, an orange ring out, and the same with water in it when it is out and full. */
@@ -735,6 +749,8 @@ export class Hud {
     const winch = game.winch;
     const board = game.board;
     const loading = step ? d.loading : game.starts.loading;
+    // the step the loader is for: the one going, or with none the crate that is being hooked to begin one
+    const hooks = step ?? game.starts.hooking?.steps[0];
     const fill = game.tank.filling / SCOOP.time;
     const who = winch.spot !== null ? winch.who : null;
     const boarding = board.spot !== null ? board.who : null;
@@ -746,9 +762,9 @@ export class Hud {
           ? board.share
           : kind === 'fill'
             ? fill
-            : loading / DELIVERY.load;
+            : loading / (hooks ? loadFor(hooks) : DELIVERY.load);
     const loader = loaderSteps(share);
-    const loadWords = loaderWords(who, step, kind === 'fill', boarding);
+    const loadWords = loaderWords(who, hooks, kind === 'fill', boarding);
     if (kind !== s.loaderKind) this.loader.dataset.kind = s.loaderKind = kind;
     if (loader !== s.loader) {
       this.loader.hidden = loader < 0;

@@ -476,7 +476,7 @@ describe('the levels of the arena, begun', () => {
       ...(first.kind === 'arrive'
         ? []
         : [
-            first.kind === 'pickup'
+            first.kind === 'pickup' || first.kind === 'hook'
               ? `loaded ${first.pad}`
               : first.kind === 'ring'
                 ? `passed 1 ${level.steps.filter((s) => s.kind === 'ring').length}`

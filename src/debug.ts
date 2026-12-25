@@ -144,6 +144,8 @@ export interface GameState {
   tank: { full: boolean; filling: number };
   /** How much of the pour a drop began is left, in seconds, from 0.9 down to 0 when none is going. */
   pour: number;
+  /** The crate on the line: whether one is hooked, where its foot is, how high over what it would stand on, whether it is on that, and how far it is from the hook. */
+  load: { hooked: boolean; x: number; y: number; z: number; height: number; resting: boolean; reach: number };
   /**
    * Each fire, by its id: how many of its patches burn, and each patch's state in the order of the fire's list as a
    * number (0 unburnt, 1 burning, 2 out), copied.
@@ -569,6 +571,15 @@ export function createApi(host: DebugHost): GameApi {
         rope: host.rope(),
         tank: { full: game.tank.full, filling: game.tank.filling },
         pour: game.pour,
+        load: {
+          hooked: game.load.hooked,
+          x: game.load.x,
+          y: game.load.y,
+          z: game.load.z,
+          height: game.load.height,
+          resting: game.load.resting,
+          reach: game.load.hooked ? game.load.reach : 0,
+        },
         fires: game.fires.map((f) => ({ id: f.id, burning: f.burning, patches: [...f.states] })),
         particles: host.particles(),
         water: host.water(),

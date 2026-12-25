@@ -2,7 +2,7 @@
  * The same seed, played twice, giving the same game, checked a hash at a time, so a run that parts from itself says
  * at which frame.
  *
- *   npm run determinism                    seeds 1-13, 5400 frames each
+ *   npm run determinism                    seeds 1-14, 5400 frames each
  *   npm run determinism -- --seeds 1-12 --frames 7200
  *
  * Everything that holds the game to a figure rests on this: the pace gate, the fuzzer replaying a failure by seed,
@@ -86,6 +86,9 @@ export function hashGame(game: Game): string {
   for (const id of game.collection.ids) for (let k = 0; k < id.length; k++) eat(id.charCodeAt(k));
   eat(game.finds.count);
   for (const id of game.finds.ids) for (let k = 0; k < id.length; k++) eat(id.charCodeAt(k));
+  const { load } = game;
+  for (const n of [load.x, load.y, load.z, load.vx, load.vy, load.vz, load.tugX, load.tugY]) eat(n);
+  eat(load.hooked ? 1 : 0);
   eat(game.finds.nearest);
   eat(game.finds.until);
   eat(game.tank.full ? 1 : 0);
@@ -99,11 +102,11 @@ export function hashGame(game: Game): string {
 
 /**
  * The default run: seeds 1 to `seeds`, `frames` each. A flight gets from home to the start of one level and not much
- * further, so thirteen seeds, each beginning at its own level, are what it takes for the run to begin all thirteen. The
+ * further, so fourteen seeds, each beginning at its own level, are what it takes for the run to begin all fourteen. The
  * far fire is the slowest to begin, since its water is 500 m from home and it takes the first drop to do it: 88 s
  * of game, so a run is 90 s and not the minute the ten before it took.
  */
-export const DEFAULT = { seeds: 13, frames: 5400 };
+export const DEFAULT = { seeds: 14, frames: 5400 };
 
 /**
  * Which level a seed's flight begins at, of `count`: each seed its own in turn, so that the default run begins every

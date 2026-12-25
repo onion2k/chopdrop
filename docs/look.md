@@ -315,7 +315,7 @@ rolled bars, plates and sheets, `shapes.ts` has the rounded forms, and
 says what it is made of, so one group holds concrete beside paint beside rust.
 What has no thickness, oil, soil, scorched ground, the dark under a crate, is no mesh
 but a stain in a list (`props/laid.ts`). `props/rockfall.ts` is what has come down
-across the ends of the bridges, and `props/sling.ts` the parcel on its webbing under
+across the ends of the bridges, and `props/hoisted.ts` the crate on its line, which hangs where the game has it and not by a swing of its own, and `props/sling.ts` the parcel on its webbing under
 the helicopter and `props/slung.ts` the bucket on its cable. Both swing, by one
 pendulum (`props/swing.ts`), about the hook and along what the rotor pulls by. The
 game has the bucket straight down and fills and empties it there: so its swing is

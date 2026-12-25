@@ -96,7 +96,11 @@ test('every level, shown the way from the panel and flown to the end in turn, wi
       );
     } else
       await expect(page.locator('#hud .goal')).toHaveText(
-        level.kind === 'delivery' ? /^Land on the \w+ pad$/ : `To the start · ${level.name}`,
+        level.id === 'down-to-the-beach'
+          ? 'Hover over the crate on the hilltop pad'
+          : level.kind === 'delivery'
+            ? /^Land on the \w+ pad$/
+            : `To the start · ${level.name}`,
       );
     await expect(page.locator('#hud .arrow')).toBeVisible();
     // the autopilot, told the level, flies from wherever it is to the start, which begins it
@@ -252,8 +256,12 @@ test('every level, shown the way from the panel and flown to the end in turn, wi
       expect(told).toHaveLength(lines.length + 2);
     } else {
       // loaded on the pickup pad, which began it, and the drop pad wanted
-      await expect(page.locator('#hud .goal')).toHaveText(`Deliver it to the ${DROP_SITES[level.id]} pad`);
-      expect((await state()).mission.carrying, `${level.id}: the parcel loaded`).toBe(true);
+      const slung = level.id === 'down-to-the-beach';
+      await expect(page.locator('#hud .goal')).toHaveText(
+        slung ? 'Lower the crate onto the beach pad' : `Deliver it to the ${DROP_SITES[level.id]} pad`,
+      );
+      const loaded = await state();
+      expect([loaded.mission.carrying, loaded.load.hooked], `${level.id}: the parcel loaded`).toEqual([!slung, slung]);
       if (k === 0) await info.attach('carrying', { body: await page.screenshot(), contentType: 'image/png' });
       expect(await until(async () => (await state()).mission.level === null, 7200), `${level.id}: delivered`).toBe(
         true,

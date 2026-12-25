@@ -40,5 +40,7 @@ export const n = terrain.cols - 1;
 export const LAND = ['land south-west', 'land south-east', 'land north-west', 'land north-east'];
 export const nothing = { level: null, next: 0, carrying: false, waiting: -1, target: -1 };
 export const deliveries = LEVELS.filter((l) => l.steps[0].kind === 'pickup');
+/** Every level that begins with a crate waiting on a pad: those, and the one whose crate is hooked. */
+export const crated = LEVELS.filter((l) => l.steps[0].kind === 'pickup' || l.steps[0].kind === 'hook');
 export const noSize = (m: Float32Array, k: number) => Array.from(m.subarray(k * 16, k * 16 + 11)).every((v) => v === 0);
 export const footOf = (m: Float32Array, k = 0) => [m[k * 16 + 12], m[k * 16 + 13], m[k * 16 + 14]];

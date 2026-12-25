@@ -8,7 +8,8 @@
  * pad the parcel is wanted at and waiting there, down onto a level's start or
  * through it, being shown the way to one, giving up the level going, flying one again from its start, flying
  * at a ring from any side and through one in its turn, hovering over a person waiting to be winched up, in the
- * window and high, low or aside of it, landing beside the walker within and just past the reach of the boarding, being let down onto a
+ * window and high, low or aside of it, hovering over a crate to be hooked the same, swinging it at a tower or a deck, letting it down on a pad, a slope or
+ * water and dragging it, landing beside the walker within and just past the reach of the boarding, being let down onto a
  * lake, the sea or a river, putting the bucket out and taking it in, dipping it into open water, skimming low over water,
  * flying over a fire at heights about the drop's window, and flying by one at the edge of where it begins a level — with the
  * chase camera following it as the page has it, and checked after every few frames for anything that must always
@@ -27,7 +28,8 @@
  * --seed N` does, and prints what was done before it went wrong.
  */
 import { Game } from '../src/game';
-import { BOARD, WINCH, type Step } from '../src/mission';
+import { LOAD } from '../src/load';
+import { BOARD, HOOK, WINCH, crateOn, type Step } from '../src/mission';
 import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, Helicopter, IDLE, type Controls } from '../src/helicopter';
 import { ChaseCamera } from '../src/chase';
 import { FireWatch, FlightWatch, checkCamera, checkInvariants } from '../src/invariants';
@@ -127,6 +129,11 @@ export function framesToLandFrom(height: number): number {
   }
   return n + 20;
 }
+
+/** The level whose crate goes on a line, and its hooking. */
+const HOOKED = LEVELS.flatMap(({ id, steps }) =>
+  steps[0].kind === 'hook' ? [{ id, steps: [steps[0]] as const }] : [],
+)[0];
 
 /** The furthest before an opening it is lined up from, and how long a run from there takes to be through it and well on past. */
 const LINED_UP = 25;
@@ -455,6 +462,14 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       controls = { forward: between(0, 0.1), turn: 0, lift: HOVER_LIFT };
       hold.busy = 120;
     };
+    /** Over the crate waiting on pad `pad`, `up` over it and `aside` from it in any direction, held hovering for as long as the hooking takes and a second more. */
+    const overCrate = (pad: number, up: number, aside: number): void => {
+      const crate = crateOn(pads[pad], { x: 0, y: 0, z: 0 });
+      const round = between(-Math.PI, Math.PI);
+      heli.place(crate.x + Math.cos(round) * aside, crate.y + Math.sin(round) * aside, crate.z + up, round);
+      controls = { forward: 0, turn: 0, lift: HOVER_LIFT };
+      hold.busy = Math.round((HOOK.hold + 1) * 60);
+    };
     /** The fire a player at a fire level is fighting, or any: the one the level going is about, else chance. */
     const aFire = (): (typeof FIRES)[number] => {
       const going = game.mission.level?.steps.find((step) => step.kind === 'fire');
@@ -520,7 +535,8 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
           // the first climb, and every third after it, is held until the ceiling must have been reached, with two
           // seconds to turn round if it was sinking: from the sea that is a thousand frames, and so a run never leaves
           // the ceiling to chance
-          const toCeiling = ((HELICOPTER.ceiling - heli.z) / HELICOPTER.climbSpeed) * 60 + 120;
+          const speed = heli.loaded ? HELICOPTER.loaded.climb : HELICOPTER.climbSpeed;
+          const toCeiling = ((HELICOPTER.ceiling - heli.z) / speed) * 60 + 120;
           hold.busy = timesDone('climb') % 3 === 0 ? Math.ceil(toCeiling) : Math.floor(between(200, 400));
         },
       },
@@ -829,6 +845,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
           const at = owed() ? seed % LEVELS.length : Math.floor(random() * LEVELS.length);
           const start = LEVELS[at].steps[0];
           if (start.kind === 'pickup') downOnPad(start.pad, 90);
+          else if (start.kind === 'hook') overCrate(start.pad, between(HOOK.low + 0.5, HOOK.high - 0.5), between(0, 2));
           else if (start.kind === 'winch') {
             // well inside the window, and held for longer than the hold
             const spot = RESCUE_SPOTS.find((r) => r.x === start.x && r.y === start.y)!;
@@ -851,6 +868,64 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
             lineUpOn(start);
             hold.run = random() < 0.5;
           }
+        },
+      },
+      {
+        name: 'to a hook',
+        places: true,
+        weight: 2,
+        go() {
+          // over the crate that waits for the line, in the window, high, low or aside of it, and held there
+          overCrate(HOOKED.steps[0].pad, between(1, 8), between(0, HOOK.reach + 1.5));
+        },
+      },
+      {
+        name: 'swing run',
+        places: true,
+        weight: 2,
+        go() {
+          // a crate on the line swung at something solid: over a tower or a deck, low enough for the crate to meet it, or beside one, as a player who
+          // has forgotten what hangs under them does. With none on it, one is gone back for first
+          if (!game.load.hooked) {
+            game.again(HOOKED.id);
+            controls = { ...IDLE };
+            hold.busy = Math.round((HOOK.hold + 0.5) * 60);
+            hold.follow = 'swing run';
+            return;
+          }
+          const { blocks } = game.solids;
+          const block = blocks[Math.floor(random() * blocks.length)];
+          const round = between(-Math.PI, Math.PI);
+          const away = Math.max(block.length, block.width) / 2 + between(8, 30);
+          goAt(
+            block.x + Math.cos(round) * away,
+            block.y + Math.sin(round) * away,
+            block.z + block.height + between(1, LOAD.line + 2),
+            round + Math.PI,
+            between(-0.1, 0.1),
+          );
+          // as straight at it as not, since most of them are narrow
+          if (random() < 0.6) {
+            heli.yaw = round + Math.PI;
+            controls = { ...IDLE, forward: 1 };
+          }
+        },
+      },
+      {
+        name: 'set it down',
+        places: true,
+        weight: 2,
+        go() {
+          // the crate on the line let down onto the pad it is wanted on or beside it, onto a slope or water, and left there, or dragged on
+          if (!game.load.hooked) return;
+          const how = random();
+          const pad = pads[game.mission.target];
+          const [x, y] = how < 0.4 ? [pad.x, pad.y] : how < 0.7 ? somewhereOnLand() : somewhereWet('any');
+          const aside = between(0, pad.radius * 1.5);
+          const round = between(-Math.PI, Math.PI);
+          heli.placeAbove(x + Math.cos(round) * aside, y + Math.sin(round) * aside, between(5, 14), round);
+          controls = { forward: random() < 0.4 ? between(-0.4, 0.6) : 0, turn: 0, lift: -between(0.2, 1) };
+          hold.busy = 360;
         },
       },
       {
@@ -1053,7 +1128,7 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       // short run does everything there is
       const untried = actions.filter((a) => timesDone(a.name) === 0);
       let chosen = actions[0];
-      const aboard = game.mission.current?.kind === 'drop';
+      const aboard = game.mission.carrying || game.mission.slung;
       if (!aboard) hold.errands = 0;
       else if (hold.errands > 0 && --hold.errands === 0) hold.follow = seed % 2 ? 'wanted pad' : 'abandon';
       const follow = hold.follow;
@@ -1107,6 +1182,11 @@ export function fuzz(seed: number, frames: number, level?: string): FuzzResult {
       fires.step();
       if (fires.faded > wentOut) count(happened, 'embers went out');
       rig.step(DT, heli);
+      if (game.load.hooked) {
+        if (game.load.knocked > 1) count(happened, 'crate knocked');
+        if (game.load.snagged) count(happened, 'crate snagged');
+        if (game.load.resting) count(happened, 'crate on the ground');
+      }
       if (game.solids.touched) {
         // the solid touched: a structure, if the nearest is within its reach of its middle, and a ring if not
         const { middle, rotorRadius } = HELICOPTER.size;

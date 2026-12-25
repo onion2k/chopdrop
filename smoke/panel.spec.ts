@@ -38,6 +38,7 @@ const NAMES = [
   'Fire by the west lake',
   'Fire by the south lake',
   'Fire in the northern wood',
+  'Down to the beach',
 ];
 const WHERE = [
   'Land on the meadow pad',
@@ -53,6 +54,7 @@ const WHERE = [
   'Take the bucket to the fire by the west lake',
   'Take the bucket to the fire by the south lake',
   'Take the bucket to the fire in the northern wood',
+  'Hover over the crate on the hilltop pad',
 ];
 
 test('opens flying free, with no panel up, and Esc brings it over the island and holds the game behind it', async ({
@@ -110,7 +112,7 @@ test('is opened by the corner button and closed by its cross, and holds a flight
   expect(problems).toEqual([]);
 });
 
-test('lists all thirteen levels with their best times from a save, where each starts, and how many are done', async ({
+test('lists all fourteen levels with their best times from a save, where each starts, and how many are done', async ({
   page,
 }) => {
   const problems = watch(page);
@@ -119,14 +121,15 @@ test('lists all thirteen levels with their best times from a save, where each st
   const seen = await rows(page);
   expect(seen.map((r) => r.name)).toEqual(NAMES);
   expect(seen.map((r) => r.where)).toEqual(WHERE);
-  expect(seen.map((r) => r.best)).toEqual(['0:40', '0:33', '', '', '', '', '', '', '', '', '', '', '']);
+  expect(seen.map((r) => r.best)).toEqual(['0:40', '0:33', '', '', '', '', '', '', '', '', '', '', '', '']);
   expect(seen.map((r) => r.button)).toEqual(NAMES.map(() => 'Show the way'));
   expect(seen.map((r) => r.fly)).toEqual(NAMES.map(() => 'Fly from its start'));
   expect(seen.some((r) => r.going)).toBe(false);
-  await expect(page.locator('#panel .sub')).toHaveText('2 of 13 done · land on a crate or fly a start, anywhere');
+  await expect(page.locator('#panel .sub')).toHaveText('2 of 14 done · land on a crate or fly a start, anywhere');
   expect(await page.evaluate(() => window.game!.levels().map((l) => l.best !== null))).toEqual([
     true,
     true,
+    false,
     false,
     false,
     false,
@@ -253,8 +256,8 @@ test('keeps a level done: the row shows its time, which only a faster run lowers
   await page.reload();
   await expect.poll(() => page.evaluate(() => window.game?.ready ?? false)).toBe(true);
   await page.keyboard.press('Escape');
-  expect((await rows(page)).map((r) => r.best !== '')).toEqual([true, ...Array<boolean>(12).fill(false)]);
-  await expect(page.locator('#panel .sub')).toHaveText('1 of 13 done · land on a crate or fly a start, anywhere');
+  expect((await rows(page)).map((r) => r.best !== '')).toEqual([true, ...Array<boolean>(13).fill(false)]);
+  await expect(page.locator('#panel .sub')).toHaveText('1 of 14 done · land on a crate or fly a start, anywhere');
   expect(problems).toEqual([]);
 });
 
@@ -306,7 +309,15 @@ test('has the medal of each best flight and a ribbon where one was clean, from a
         .join('|'),
     ),
   );
-  expect(worn).toEqual(['Gold|', 'Silver|Clean', 'Bronze|', ...Array.from({ length: 8 }, () => '|'), 'Silver|', '|']);
+  expect(worn).toEqual([
+    'Gold|',
+    'Silver|Clean',
+    'Bronze|',
+    ...Array.from({ length: 8 }, () => '|'),
+    'Silver|',
+    '|',
+    '|',
+  ]);
   expect(problems).toEqual([]);
 });
 
@@ -355,12 +366,12 @@ test.describe('on a phone', () => {
       expect(b.button, 'a thumb-sized button').toBeGreaterThanOrEqual(40);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    // thirteen rows are taller than the screen, so the sheet scrolls, and the last, a fire's, comes into view whole
-    expect(boxes).toHaveLength(13);
+    // fourteen rows are taller than the screen, so the sheet scrolls, and the last comes into view whole, as does the last that wears a label, a fire's
+    expect(boxes).toHaveLength(14);
     const sheet = page.locator('#panel .sheet');
     expect(await sheet.evaluate((el) => el.scrollHeight > el.clientHeight), 'the sheet scrolls').toBe(true);
-    await page.locator('#panel .row').nth(12).scrollIntoViewIfNeeded();
-    const last = (await page.locator('#panel .row').nth(12).boundingBox())!;
+    await page.locator('#panel .row').nth(13).scrollIntoViewIfNeeded();
+    const last = (await page.locator('#panel .row').nth(13).boundingBox())!;
     const held = (await sheet.boundingBox())!;
     expect(last.y + last.height).toBeLessThanOrEqual(held.y + held.height + 1);
     const kind = (await page.locator('#panel .row').nth(12).locator('.kind').boundingBox())!;

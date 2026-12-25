@@ -437,6 +437,14 @@ describe('what must always hold', () => {
     // it is lifted over trees and cliffs, and that is not running away
     expect(from(15, 40)).toBe('');
     expect(from(32, 6)).toMatch(/too far: the camera .* is 32.0 from the helicopter across the ground, over 31.2/);
+    // with a crate on its line it stands further back to show that, and by no more than so much
+    const loaded = (away: number) => {
+      from(away, 6);
+      cam.load = 1;
+      return checkCamera(cam, game, canopyKinds()).join('\n');
+    };
+    expect(loaded(32)).toBe('');
+    expect(loaded(31.3 + CHASE.loadBack)).toMatch(/too far: the camera/);
   });
 
   it('reports a lens leaned further than the bank gives it, wider than speed does or narrower than still, or not a number', () => {

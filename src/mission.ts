@@ -6,7 +6,8 @@
  * is loaded, and set down on another the same way; a ring or an opening is
  * passed by flying the helicopter's middle through it the way it faces, in
  * its turn; a person is winched up by hovering in a window low over them for a while, or climbs aboard while the
- * helicopter is landed beside them for a while; a landing is done as
+ * helicopter is landed beside them for a while; a crate is hooked by hovering low over it for a moment, and set down
+ * by its standing still on its pad for one, the helicopter in the air throughout; a landing is done as
  * the skids touch the pad; and a fire is put out when none of its patches burns. With nothing
  * going there is nothing to do, and the mission reads as nothing. What
  * happens is told through the events it is handed; how it is drawn and put
@@ -42,6 +43,21 @@ export const WINCH_MIDDLE = (WINCH.low + WINCH.high) / 2;
  * there is none to land on: a boat, a ledge.
  */
 export const BOARD = { reach: 15, hold: 3 };
+
+/**
+ * How a crate is hooked onto the line: the helicopter's middle within `reach` across of it, and its skids between `low` and `high` over the pad it
+ * stands on, held for `hold` seconds. The line hangs from the helicopter and is 6 long, so it is hooked from lower than it is flown.
+ */
+export const HOOK = { reach: 3, low: 2.5, high: 6, hold: 1 };
+
+/** How high over the pad a pilot who means to hook a crate holds the helicopter: the middle of the window. */
+export const HOOK_MIDDLE = (HOOK.low + HOOK.high) / 2;
+
+/** How a crate on its line is delivered: standing on the slab, as a helicopter has to be, no faster than `slow`, for `hold` seconds; and then it is let go. */
+export const SETDOWN = { slow: 0.5, hold: 1 };
+
+/** Where a crate stands on a pad: how far out from its middle, as a share of its radius, past the ends of the H and inside the painted ring. */
+export const CRATE_OUT = 0.65;
 
 /** How far from a person a helicopter that means to board them is set down: a few metres, so that it is not on them. */
 export const BOARD_BESIDE = 6;
@@ -133,13 +149,15 @@ export interface FireStep {
 
 /**
  * What a level asks for, a step at a time: a parcel picked up from a pad, or set down on one, by its place in the
- * island's list; a ring or an opening flown through; a person winched up, or boarded; a pad landed on, which is done the moment
+ * island's list; a crate hooked from a pad onto the line, or set down on one from it, by a helicopter that lands for neither; a ring or an opening flown through; a person winched up, or boarded; a pad landed on, which is done the moment
  * the skids touch it; a fire come to with the bucket out; or a fire put out.
  */
 export type Step =
   | { kind: 'pickup'; pad: number }
   | { kind: 'drop'; pad: number }
   | { kind: 'land'; pad: number }
+  | { kind: 'hook'; pad: number }
+  | { kind: 'setdown'; pad: number }
   | Ring
   | Gate
   | Winch
@@ -154,10 +172,14 @@ export function fireOf(step: Step | undefined): string | null {
 
 /**
  * How long a step's loader takes to fill, in seconds: a parcel's load, a winch's hold or a boarding's. It is said once,
- * so that the mission, the starts and the rules they are held to all read the same limit.
+ * so that the mission, the starts, the words and the rules they are held to all read the same limit.
  */
 export function loadFor(step: Step): number {
-  return step.kind === 'winch' ? WINCH.hold : step.kind === 'board' ? BOARD.hold : DELIVERY.load;
+  if (step.kind === 'winch') return WINCH.hold;
+  if (step.kind === 'board') return BOARD.hold;
+  if (step.kind === 'hook') return HOOK.hold;
+  if (step.kind === 'setdown') return SETDOWN.hold;
+  return DELIVERY.load;
 }
 
 /**
@@ -185,8 +207,8 @@ export interface Point3 {
 }
 
 /**
- * What a mission tells as it happens: a level begun or abandoned, by its name; a parcel loaded on a pad, one
- * delivered to a pad, a person winched up or boarded (by the level's name), a ring passed (which of how many, counting from one), an opening flown through (by where it is),
+ * What a mission tells as it happens: a level begun or abandoned, by its name; a parcel loaded on a pad or hooked from one, one
+ * delivered to a pad either way, a person winched up or boarded (by the level's name), a ring passed (which of how many, counting from one), an opening flown through (by where it is),
  * a pad landed on, a fire put out (by the fire's name), and the level done, with its time. The water's own events, which
  * the game tells and a mission does not, are here too: a tank scooped full, a drop begun over a fire (by the fire's name,
  * as the water starts to fall), and the end of its pour, with the fire and how many patches it put out in all.
@@ -234,6 +256,37 @@ export function onPad(h: Readonly<Lander>, pad: Readonly<Pad>): boolean {
     h.landed &&
     Math.hypot(h.x - pad.x, h.y - pad.y) <= pad.radius * DELIVERY.onSlab &&
     Math.abs(h.z - pad.z) <= DELIVERY.onTop
+  );
+}
+
+/** Where the crate stands on `pad`, written into `out`: said once, for where it is hooked and where it is drawn. */
+export function crateOn(pad: Readonly<Pick<Pad, 'x' | 'y' | 'z' | 'yaw' | 'radius'>>, out: Point3): Point3 {
+  const r = pad.radius * CRATE_OUT;
+  out.x = pad.x + Math.cos(pad.yaw) * r;
+  out.y = pad.y + Math.sin(pad.yaw) * r;
+  out.z = pad.z;
+  return out;
+}
+
+/** Whether `h` is in the window over a crate standing at `crate`, to hook it. Said once, for the mission, the starts and the rules to share. */
+export function inHook(h: Readonly<Lander>, crate: Readonly<Point3>): boolean {
+  const up = h.z - crate.z;
+  return Math.hypot(h.x - crate.x, h.y - crate.y) <= HOOK.reach && up >= HOOK.low && up <= HOOK.high;
+}
+
+/** What it reads of the crate on the line: where its foot is, whether it is on the ground, and how fast it goes. */
+export interface Hung extends Point3 {
+  resting: boolean;
+  speed: number;
+}
+
+/** Whether the crate on the line stands still on `pad`: on the slab, on its top and not the ground beside. */
+export function isDown(load: Readonly<Hung>, pad: Readonly<Pad>): boolean {
+  return (
+    load.resting &&
+    load.speed <= SETDOWN.slow &&
+    Math.hypot(load.x - pad.x, load.y - pad.y) <= pad.radius * DELIVERY.onSlab &&
+    Math.abs(load.z - pad.z) <= DELIVERY.onTop
   );
 }
 
@@ -335,6 +388,7 @@ export class Mission {
     const s = this.current;
     if (!s || s.kind === 'arrive') return null;
     if (s.kind === 'fire') return this.fires.nearest(s.fire, this.was.x, this.was.y, this.wanted) ? this.wanted : null;
+    if (s.kind === 'hook') return crateOn(this.pads[s.pad], this.wanted);
     const at = 'pad' in s ? this.pads[s.pad] : s;
     this.wanted.x = at.x;
     this.wanted.y = at.y;
@@ -364,6 +418,23 @@ export class Mission {
     return aboard > 0;
   }
 
+  /** The pad the crate on the line was hooked from, or −1 with none on it: one hooked and not yet set down. Makes nothing. */
+  get slungFrom(): number {
+    if (!this.flying) return -1;
+    let from = -1;
+    for (let k = 0; k < this.next; k++) {
+      const step = this.flying.steps[k];
+      if (step.kind === 'hook') from = step.pad;
+      else if (step.kind === 'setdown') from = -1;
+    }
+    return from;
+  }
+
+  /** Whether a crate hangs on the line. */
+  get slung(): boolean {
+    return this.slungFrom >= 0;
+  }
+
   /**
    * The pad a parcel stands on, as it is drawn: the one waiting to be picked up next, or else the last one delivered;
    * −1 where there is none, and with nothing going.
@@ -371,10 +442,11 @@ export class Mission {
   get waiting(): number {
     if (!this.flying) return -1;
     const { steps } = this.flying;
-    if (this.current?.kind === 'pickup') return this.current.pad;
+    const wanted = this.current;
+    if (wanted?.kind === 'pickup' || wanted?.kind === 'hook') return wanted.pad;
     for (let k = this.next - 1; k >= 0; k--) {
       const step = steps[k];
-      if (step.kind === 'drop') return step.pad;
+      if (step.kind === 'drop' || step.kind === 'setdown') return step.pad;
     }
     return -1;
   }
@@ -405,8 +477,8 @@ export class Mission {
     this.events.abandoned?.(level.id);
   }
 
-  /** One step of `dt` seconds, with the helicopter where it is now; nothing to do with nothing going. */
-  step(dt: number, h: Readonly<Lander>): void {
+  /** One step of `dt` seconds, with the helicopter where it is now, and what hangs on its line; nothing to do with nothing going. */
+  step(dt: number, h: Readonly<Lander>, load?: Readonly<Hung>): void {
     const s = this.current;
     if (!s) return;
     this.time += dt;
@@ -427,13 +499,7 @@ export class Mission {
       if (onPad(h, this.pads[s.pad])) this.stepDone(s);
       return;
     }
-    const here =
-      s.kind === 'winch'
-        ? inWindow(h, s, this.groundAt)
-        : s.kind === 'board'
-          ? onBoard(h, s)
-          : onPad(h, this.pads[s.pad]);
-    if (!here) {
+    if (!this.inPlace(s, h, load)) {
       this.loading = 0;
       return;
     }
@@ -441,6 +507,19 @@ export class Mission {
     if (this.loading < loadFor(s)) return;
     this.loading = 0;
     this.stepDone(s);
+  }
+
+  /** Whether the helicopter is where the step `s`, one that is held for a while, is done from, or the crate on its line is. */
+  private inPlace(
+    s: Exclude<Step, Ring | Gate | ArriveStep | FireStep>,
+    h: Readonly<Lander>,
+    load?: Readonly<Hung>,
+  ): boolean {
+    if (s.kind === 'winch') return inWindow(h, s, this.groundAt);
+    if (s.kind === 'board') return onBoard(h, s);
+    if (s.kind === 'hook') return inHook(h, crateOn(this.pads[s.pad], this.wanted));
+    if (s.kind === 'setdown') return load !== undefined && isDown(load, this.pads[s.pad]);
+    return onPad(h, this.pads[s.pad]);
   }
 
   /** The step `s` done: the next wanted, and told; and if it was the last, the level finished. */
@@ -463,8 +542,8 @@ export class Mission {
 
   /** The step `s` told as done, the ring counted as the one just passed. */
   private tell(s: Step): void {
-    if (s.kind === 'pickup') this.events.loaded?.(s.pad);
-    else if (s.kind === 'drop') this.events.delivered?.(s.pad);
+    if (s.kind === 'pickup' || s.kind === 'hook') this.events.loaded?.(s.pad);
+    else if (s.kind === 'drop' || s.kind === 'setdown') this.events.delivered?.(s.pad);
     else if (s.kind === 'land') this.events.landed?.(s.pad);
     else if (s.kind === 'winch') this.events.winched?.(this.flying!.id);
     else if (s.kind === 'board') this.events.boarded?.(this.flying!.id);

@@ -10,7 +10,7 @@ import { Maker } from '../src/props/maker';
 import { stoodOn } from '../src/props/parcels';
 import { Scene } from '../src/scene';
 import { worked } from './worked';
-import { deliveries, ground, island, nothing, pose } from './scene-drawn';
+import { crated, deliveries, ground, island, nothing, pose } from './scene-drawn';
 
 const SIDE = 512;
 /** The picture as it is painted, a number a colour for each place on it. */
@@ -197,7 +197,7 @@ describe('the scene’s', () => {
 
   it('dark under a parcel is on each pad where one waits, and goes with it, and is on no pad where one is only set down', () => {
     scene.write(pose(), undefined, nothing, [], []);
-    const pads = new Set(deliveries.map((l) => (l.steps[0].kind === 'pickup' ? l.steps[0].pad : -1)));
+    const pads = new Set(crated.map((l) => ('pad' in l.steps[0] ? l.steps[0].pad : -1)));
     island.pads.forEach((_, k) => expect(shown(stoodOn(k)), `pad ${k}`).toBe(pads.has(k) ? 1 : 0));
     // the first of them going, and its parcel aboard
     const [level] = deliveries;

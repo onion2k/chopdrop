@@ -4,7 +4,8 @@
  * the helicopter's middle flies through its first ring or opening the way it faces, by the same rule a mission passes
  * the rest of its rings by, and a rescue when it has hovered in the window over its person for as long as the winch
  * takes, by the same rule a mission winches by, or a rescue by landing when it has stayed landed within reach of its
- * person for as long as the boarding takes, by the same rule a mission boards by, and a fire when the helicopter comes
+ * person for as long as the boarding takes, by the same rule a mission boards by, and a slung delivery when it has hovered low over
+ * its crate for as long as the hooking takes, and a fire when the helicopter comes
  * within `FIRE.near` of a patch of it that burns with the bucket out (which the game tells it, as it knows the bucket). A level that has just ended on a pad begins nothing from it until the helicopter has
  * lifted off, or one delivery would begin the next from the pad it ended on. Without it the game would have to be
  * told a level, and a player could not find one by flying.
@@ -14,6 +15,8 @@ import { HELICOPTER } from './helicopter';
 import type { Pad } from './island';
 import {
   crossed,
+  crateOn,
+  inHook,
   inWindow,
   loadFor,
   onBoard,
@@ -39,6 +42,8 @@ export class Starts {
   winching: Level | null = null;
   /** The level whose person is climbing aboard, while they do (`loading` is then its seconds); null otherwise. */
   boarding: Level | null = null;
+  /** The level whose crate is being hooked, while it is (`loading` is then its seconds); null otherwise. */
+  hooking: Level | null = null;
   /** The pad a level ended on (by its place in the island's list), where nothing starts until it lifts off; −1 for none. */
   blocked = -1;
   /**
@@ -59,6 +64,8 @@ export class Starts {
   private readonly winches: { level: Level; winch: Winch }[] = [];
   /** The levels that begin with a person boarding, each with the person: those whose first step is a board. Built once. */
   private readonly boards: { level: Level; person: Board }[] = [];
+  /** The levels that begin with a crate hooked, each with where it stands. Built once. */
+  private readonly hooks: { level: Level; crate: Point3 }[] = [];
   /** The levels that begin with an arrival at a fire, each with the fire's id: those whose first step is an arrival. Built once. */
   private readonly arrivals: { level: Level; fire: string }[] = [];
   /** The nearest burning patch of a fire to the helicopter, written in place, so watching for an arrival makes nothing each step. */
@@ -81,6 +88,7 @@ export class Starts {
       if (first.kind === 'pickup') this.byPad[first.pad] ??= level;
       else if (first.kind === 'winch') this.winches.push({ level, winch: first });
       else if (first.kind === 'board') this.boards.push({ level, person: first });
+      else if (first.kind === 'hook') this.hooks.push({ level, crate: crateOn(pads[first.pad], { x: 0, y: 0, z: 0 }) });
       else if (first.kind === 'arrive') this.arrivals.push({ level, fire: first.fire });
       else if (first.kind === 'ring' || first.kind === 'gate') this.openings.push({ level, opening: first });
     }
@@ -98,6 +106,7 @@ export class Starts {
     if (this.spent && (!bucketOut || this.clearOf(this.spent, h))) this.spent = '';
     this.winching = null;
     this.boarding = null;
+    this.hooking = null;
     const now = this.here;
     now.x = h.x;
     now.y = h.y;
@@ -124,6 +133,17 @@ export class Starts {
         this.loading += dt;
         if (this.loading < loadFor(winch)) {
           this.winching = level;
+          return null;
+        }
+        this.loading = 0;
+        return level;
+      }
+    // a crate: hovered low over for as long as it takes to hook
+    for (const { level, crate } of this.hooks)
+      if (inHook(h, crate)) {
+        this.loading += dt;
+        if (this.loading < loadFor(level.steps[0])) {
+          this.hooking = level;
           return null;
         }
         this.loading = 0;
@@ -176,6 +196,7 @@ export class Starts {
     this.loading = 0;
     this.winching = null;
     this.boarding = null;
+    this.hooking = null;
     this.blocked = -1;
     this.spent = '';
     this.seen = false;

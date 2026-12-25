@@ -13,7 +13,7 @@
  * nose and looks into the turn, so the player sees where they are going and
  * not where they were; it falls back as the nose goes down for speed, and as
  * it comes up to stop, which takes the tail down; low and slow, and on the
- * way down, it looks lower, so the ground under the skids is seen; and it takes a share of the
+ * way down, it looks lower, so the ground under the skids is seen; with a crate on its line it does both, to show that; and it takes a share of the
  * bank on the horizon, and widens at speed, unless it is told to be calm.
  *
  * It is stepped with the game's own steps and nothing else, so the same
@@ -60,6 +60,8 @@ export interface Followed {
   /** How far its skids are over what it can stand on; where it is left out, it is never low. */
   height?: number;
   landed?: boolean;
+  /** Whether it has a crate on its line, which is to be seen as well. */
+  loaded?: boolean;
 }
 
 /** A fixed view of a point: from `azimuth` round, `polar` down from straight above, `radius` away. */
@@ -127,6 +129,10 @@ export const CHASE = {
   overSpeeds: [8, 16],
   overClimb: 6,
   overRound: 12,
+  /** With a crate on its line it falls back this much and aims this much lower, or what hangs seven metres under the skids is off the bottom of the view; and how quickly. */
+  loadBack: 7,
+  loadAim: 3,
+  loadEase: 1.2,
   /** The share of the bank the horizon takes, and how quickly; and how much wider it sees at speed, in degrees, and how quickly. */
   horizon: 0.35,
   horizonEase: 5,
@@ -213,6 +219,8 @@ export class ChaseCamera {
   private bearing = 0;
   private climb = 0;
   private over = 0;
+  /** How much of the view it has with a load, from nothing to one. */
+  load = 0;
 
   /** One step of `dt` seconds after `f`, when chasing; nothing, when parked. */
   step(dt: number, f: Followed): void {
@@ -239,6 +247,7 @@ export class ChaseCamera {
     this.bearing = f.yaw - wrap(f.yaw - this.bearing) * Math.exp(-C.swing * dt);
     this.climb = ease(this.climb, vz, C.climbEase * dt);
     this.over = ease(this.over, this.overFor(f), C.overEase * dt);
+    this.load = ease(this.load, f.loaded ? 1 : 0, C.loadEase * dt);
     back = this.backFrom(f);
     p[0] -= Math.cos(this.bearing) * back;
     p[1] -= Math.sin(this.bearing) * back;
@@ -254,6 +263,7 @@ export class ChaseCamera {
     this.bearing = f.yaw;
     this.climb = f.vz ?? 0;
     this.over = this.overFor(f);
+    this.load = f.loaded ? 1 : 0;
     this.roll = this.rollFor(f);
     this.wide = this.wideFor(f);
     this.close(f, Infinity, Infinity);
@@ -289,7 +299,7 @@ export class ChaseCamera {
     const C = CHASE;
     const climb = this.calm ? 0 : clamp(this.climb * C.climbLook, -C.descentMost, C.climbMost);
     const low = Math.max(C.overAim * this.over, C.flareAim * -(f.pitch ?? 0));
-    return climb > 0 ? climb - low : Math.min(climb, -low);
+    return (climb > 0 ? climb - low : Math.min(climb, -low)) - C.loadAim * this.load;
   }
 
   /** How far behind `f` it settles: further at speed, with the nose down or up, and when low. */
@@ -298,7 +308,7 @@ export class ChaseCamera {
     const speed = speedOf(f);
     const pitch = f.pitch ?? 0;
     const push = pitch > 0 ? C.surge * pitch * smooth(C.surgeFrom, C.surgeFull, speed) : -C.flare * pitch;
-    return C.back + C.backFast * smooth(C.slow, C.fast, speed) + push + C.overBack * this.over;
+    return C.back + C.backFast * smooth(C.slow, C.fast, speed) + push + C.overBack * this.over + C.loadBack * this.load;
   }
 
   /** How much of its low view it is to have of `f`: by how low and slow that is, and none without room round it. */

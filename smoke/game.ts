@@ -283,6 +283,13 @@ export async function finish(page: Page) {
           // set down a few metres from the person and left there for longer than the boarding
           g.teleport(step.x + 6, step.y, 0);
           g.step(240);
+        } else if (step.kind === 'setdown') {
+          // the crate hung over the pad and let down onto it, and left standing there for longer than it takes to unhook
+          g.teleport(pads[step.pad].x, pads[step.pad].y, 9);
+          g.fly(0, 0, -0.4);
+          for (let k = 0; k < 300 && !g.state().load.resting; k++) g.step(1);
+          g.release();
+          g.step(100);
         } else if ('pad' in step) {
           g.teleport(pads[step.pad].x, pads[step.pad].y, 0);
           g.step(100);

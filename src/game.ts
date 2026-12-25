@@ -40,8 +40,10 @@ import { HELICOPTER, HOVER_OVER_WATER, Helicopter, IDLE, type Controls } from '.
 import { TREE_STRIDE, type Island } from './island';
 import {
   BOARD_BESIDE,
+  HOOK_MIDDLE,
   Mission,
   WINCH_MIDDLE,
+  crateOn,
   fireOf,
   loadFor,
   onPad,
@@ -53,6 +55,7 @@ import {
   type Ring,
   type Winch,
 } from './mission';
+import { Load, loadSolids } from './load';
 import { Progress } from './progress';
 import type { Random } from './random';
 import { Solids, type Block } from './solids';
@@ -75,7 +78,7 @@ export interface GameEvents extends Omit<MissionEvents, 'finished'> {
    * told with nothing down.
    */
   touched?(down: number, across: number): void;
-  /** It was knocked off something solid, a structure or a ring, `hard`: by how much its speed was changed. Told each step it is, and not for a touch that changes it by less than `KNOCK`. */
+  /** It, or the crate on its line, was knocked off something solid, a structure or a ring, `hard`: by how much its speed was changed. Told each step it is, and not for a touch that changes it by less than `KNOCK`. */
   knocked?(hard: number): void;
   /** A structure collected for the first time: its name, how many are collected now, and of how many there are. */
   collected?(id: string, n: number, of: number): void;
@@ -167,6 +170,10 @@ export class Game {
   readonly finds: Finds;
   /** What the helicopter cannot fly into: what stands on the island, and the rings that are drawn. */
   readonly solids: Solids;
+  /** The same as they are to the crate on its line, which is smaller. */
+  readonly loadSolids: Solids;
+  /** The crate on its line, while a level has one hooked: it swings, and pulls the helicopter. */
+  readonly load: Load;
   /** The water in the helicopter's tank: filled by the bucket in open water, dropped on a fire, whatever level is going. It is the helicopter's, so no level takes it away. */
   readonly tank = new Tank();
   /** Where the open water is: the lakes and the sea, never a river. */
@@ -190,6 +197,8 @@ export class Game {
   private readonly bucketPose: BucketPose = { out: false, hung: false, full: false, line: 0, bottom: 0 };
   /** Whether the player has put the bucket out. It starts in, and only `setBucket` changes it. */
   private bucketOut = false;
+  /** Where a crate stands, written in place by `holdLoad`, so hooking it makes nothing. */
+  private readonly stood: Point3 = { x: 0, y: 0, z: 0 };
   /** Where to land beside a person, written in place by `landingBeside`, so choosing it makes nothing. */
   private readonly beside: Point3 = { x: 0, y: 0, z: 0 };
   /** The fire a pour going began over, by its id, and how many patches it has put out so far in all; read when it ends. */
@@ -228,8 +237,9 @@ export class Game {
     this.levels = options.levels ?? LEVELS;
     const { middle, rotorRadius } = HELICOPTER.size;
     this.solids = new Solids({ middle, radius: rotorRadius }, options.structures ?? STRUCTURES);
+    this.loadSolids = loadSolids(this.solids.blocks);
     this.startRings = this.levels.flatMap((level) => (level.steps[0].kind === 'ring' ? [level.steps[0]] : []));
-    this.solids.set(this.startRings);
+    this.setRings(this.startRings);
     // the grid reads itself through `this`, so it is bound once here and not each time the helicopter asks the height
     const heightAt = ground.heightAt.bind(ground);
     this.groundAt = heightAt;
@@ -241,6 +251,7 @@ export class Game {
       pads[0],
       this.solids,
     );
+    this.load = new Load({ heightAt, surfaceAt: (x, y) => waters.flownAt(x, y) }, this.loadSolids);
     const { trees, treeCount } = this.island;
     const give = TREE_KINDS.map((kind) => TREE_GIVE[kind]);
     const top = TREE_KINDS.map((kind) => TREE_SHAPE[kind].top);
@@ -403,14 +414,14 @@ export class Game {
     return b;
   }
 
-  /** The bucket put out (true) or taken in (false). A full bucket taken in keeps its water; a half filled one starts again. */
+  /** The bucket put out (true) or taken in (false). A full bucket taken in keeps its water; a half filled one starts again. It stays in while a crate is on the hook it would hang from. */
   setBucket(out: boolean): void {
-    this.bucketOut = out;
+    this.bucketOut = out && !this.load.hooked;
   }
 
   /** The bucket put out if it is in, and taken in if it is out. */
   toggleBucket(): void {
-    this.bucketOut = !this.bucketOut;
+    this.setBucket(!this.bucketOut);
   }
 
   /**
@@ -505,7 +516,7 @@ export class Game {
    */
   private holdRings(going: Level | null): void {
     if (!going) {
-      this.solids.set(this.startRings);
+      this.setRings(this.startRings);
       return;
     }
     const held: Ring[] = going.steps.filter((step): step is Ring => step.kind === 'ring');
@@ -513,7 +524,31 @@ export class Game {
       const first = other.steps[0];
       if (other !== going && first.kind === 'ring') held.push(first);
     }
-    this.solids.set(held);
+    this.setRings(held);
+  }
+
+  /** The rings made solid, to the helicopter and to what hangs from it. */
+  private setRings(rings: readonly Ring[]): void {
+    this.solids.set(rings);
+    this.loadSolids.set(rings);
+  }
+
+  /**
+   * The line as the level going has it, or nothing going: a crate just hooked taken up from where it stood, and one set down or whose level is over let go.
+   * One way for all the ways a level begins and ends, so that none of them leaves the helicopter pulled about by nothing. Makes nothing.
+   */
+  private holdLoad(): void {
+    const from = this.mission.slungFrom;
+    const { load, helicopter: h } = this;
+    if (from >= 0 === load.hooked) return;
+    h.carry(from >= 0);
+    if (from < 0) {
+      load.release();
+      return;
+    }
+    this.bucketOut = false;
+    const { x, y, z } = crateOn(this.island.pads[from], this.stood);
+    load.take(x, y, z, h);
   }
 
   /** `level` begun now: nothing guided, the starts begun again from nothing, and the rings that are solid changed to its. */
@@ -527,6 +562,7 @@ export class Game {
     this.mission.begin(level);
     // a level of one step has ended already, and put the rings back
     this.holdRings(this.mission.level);
+    this.holdLoad();
   }
 
   /** The level named `id` begun at once, wherever the helicopter is, with whatever was going abandoned; a name the game does not have is refused. */
@@ -547,6 +583,7 @@ export class Game {
     const fire = this.fireGoing() ?? '';
     this.mission.abandon();
     this.holdRings(null);
+    this.holdLoad();
     this.starts.reset();
     this.starts.blocked = this.padUnder();
     // a fire given up with the helicopter by it and the bucket out is not begun again at once
@@ -561,8 +598,10 @@ export class Game {
   /** Flying free from home again: landed on the home pad facing as it does, anything going abandoned, and nothing guided. */
   home(): void {
     const home = this.island.pads[0];
-    this.helicopter.place(home.x, home.y, 0, home.yaw);
+    // before it is put there, since one with a load does not land
     this.mission.abandon();
+    this.holdLoad();
+    this.helicopter.place(home.x, home.y, 0, home.yaw);
     this.guided = null;
     this.flown = null;
     this.holdRings(null);
@@ -575,12 +614,13 @@ export class Game {
    * the pickup pad of a delivery, which then loads and begins as the helicopter is stepped; hovering in the middle of
    * the window over the person of a rescue, which holding begins; hovering `START_BACK` back on the axis of a ring or an
    * opening, its middle at the opening's height and facing it; landed beside the person of a rescue by landing, which
-   * staying begins; hovering at the hover over the start of the run of a fire, ready to put the bucket out and into the
+   * staying begins; hovering low over the crate of a slung delivery, which holding hooks; hovering at the hover over the start of the run of a fire, ready to put the bucket out and into the
    * water, since a fire is begun by coming to it with the bucket out, which its run is too far off for.
    */
   moveToStart(id: string): void {
     const level = this.named(id);
     this.mission.abandon();
+    this.holdLoad();
     this.holdRings(null);
     const first = level.steps[0];
     if (first.kind === 'ring' || first.kind === 'gate') this.hoverBefore(first);
@@ -595,6 +635,10 @@ export class Game {
     } else if (first.kind === 'winch') {
       // in the middle of the window over the person, which holding it begins the level from
       this.helicopter.placeAbove(first.x, first.y, WINCH_MIDDLE, 0);
+    } else if (first.kind === 'hook') {
+      // in the middle of the window over the crate, which holding it hooks
+      const { x, y, z } = crateOn(this.island.pads[first.pad], this.stood);
+      this.helicopter.place(x, y, z + HOOK_MIDDLE, this.island.pads[first.pad].yaw);
     } else if ('pad' in first) {
       const pad = this.island.pads[first.pad];
       this.helicopter.place(pad.x, pad.y, 0, pad.yaw);
@@ -680,12 +724,17 @@ export class Game {
   /** One frame of `dt` seconds, flown so. */
   step(dt: number, controls: Readonly<Controls> = IDLE) {
     this.t += dt;
-    const h = this.helicopter;
+    const { helicopter: h, load } = this;
+    // pulled by what hangs from it as that was at the end of the last step, and it by the helicopter as it is now
+    h.tugX = load.tugX;
+    h.tugY = load.tugY;
     h.step(dt, controls);
+    load.step(dt, h);
     if (h.touched) this.events.touched?.(h.touchDown, h.touchAcross);
-    if (h.knocked >= KNOCK) {
+    const knock = Math.max(h.knocked, load.knocked);
+    if (knock >= KNOCK) {
       this.knocked = true;
-      this.events.knocked?.(h.knocked);
+      this.events.knocked?.(knock);
     }
     // the trees after the helicopter, so they take the wash from where it is now
     this.sway.step(dt, h, this.t);
@@ -701,8 +750,10 @@ export class Game {
     // whether the helicopter has just done the first step of one, with the bucket out if it is a fire it has come to,
     // which sees the fires as the pour left them. A level begun on a step is not stepped on it, as none is: its clock
     // starts with the next
-    if (this.mission.level) this.mission.step(dt, h);
-    else {
+    if (this.mission.level) {
+      this.mission.step(dt, h, load);
+      this.holdLoad();
+    } else {
       const level = this.starts.step(dt, h, this.bucketOut);
       if (level) this.beginLevel(level);
     }

@@ -1420,6 +1420,70 @@ for (const [name, viewport] of [
   });
 }
 
+/** The crate on its line, hooked and flown off the hilltop at `hour`, the chase camera behind it. */
+async function slungOff(page: Page, hour: number) {
+  await page.evaluate((hour) => {
+    const g = window.game!;
+    g.hour(hour);
+    g.play('down-to-the-beach');
+    g.step(70);
+    g.fly(0, 0, 0.6);
+    g.step(100);
+    g.fly(1, 0.25, 0.3);
+    g.step(75);
+  }, hour);
+  expect(await page.evaluate(() => window.game!.state().load.hooked)).toBe(true);
+}
+
+test.describe('the crate on its line', () => {
+  test('trailing as it is flown off the hilltop', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await slungOff(page, 11);
+    await hideStats(page);
+    await rested(page);
+    await expect(page).toHaveScreenshot('slung-flying.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('the same by night, the crate seen under the lamps', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await slungOff(page, 23.5);
+    await hideStats(page);
+    await rested(page);
+    await expect(page).toHaveScreenshot('slung-night.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('stood on the beach pad as it unhooks, the line slack over it', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await lowered(page);
+    await expect(page.locator('#hud .loader .what')).toHaveText('Unhooking the crate');
+    await hideStats(page);
+    await rested(page);
+    await expect(page).toHaveScreenshot('slung-lowered.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+});
+
+/** The crate let down onto the beach pad and half way to unhooking itself. */
+async function lowered(page: Page) {
+  await page.evaluate(() => {
+    const g = window.game!;
+    g.hour(11);
+    g.play('down-to-the-beach');
+    g.step(70);
+    const pad = g.content().pads[5];
+    g.teleport(pad.x + 2, pad.y + 1, 9, pad.yaw + 0.6);
+    g.step(60);
+    g.fly(0, 0, -0.4);
+    for (let k = 0; k < 300 && g.state().mission.loading === 0; k++) g.step(1);
+    g.step(25);
+  });
+}
+
 test.describe('the first level on a phone, upright', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -1430,6 +1494,16 @@ test.describe('the first level on a phone, upright', () => {
     await hideStats(page);
     await rested(page);
     await expect(page).toHaveScreenshot('level-phone-carrying.png', TOLERANCE);
+    expect(problems).toEqual([]);
+  });
+
+  test('a crate let down onto the beach pad on its line, in view under the words', async ({ page }) => {
+    const problems = watch(page);
+    await start(page, { seed: 11, paused: true, save: { best: {} } });
+    await lowered(page);
+    await hideStats(page);
+    await rested(page);
+    await expect(page).toHaveScreenshot('slung-phone.png', TOLERANCE);
     expect(problems).toEqual([]);
   });
 

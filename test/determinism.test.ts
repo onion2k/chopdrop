@@ -25,7 +25,7 @@ describe('the determinism check', () => {
     const done: string[] = [];
     let at = '';
     let last: unknown = null;
-    // long enough for all thirteen, a little over twenty-two minutes of game with the flights between them, and the first begun again
+    // long enough for all fourteen, a little over twenty-two minutes of game with the flights between them, and the first begun again
     for (const game of flight(1, 60 * 60 * 23)) {
       const id = game.mission.level?.id ?? '';
       if (id && id !== at) begun.push(id);
@@ -39,7 +39,7 @@ describe('the determinism check', () => {
     expect(done.slice(0, LEVELS.length)).toEqual(LEVELS.map((level) => level.id));
   });
 
-  it('begins every one of the thirteen levels over the default run, each seed from its own starting level', () => {
+  it('begins every one of the fourteen levels over the default run, each seed from its own starting level', () => {
     const begun = new Set<string>();
     const seeds = sweep(Array.from({ length: DEFAULT.seeds }, (_, k) => k + 1));
     for (const seed of seeds)

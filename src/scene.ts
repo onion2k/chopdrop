@@ -55,6 +55,7 @@ import { Maker } from './props/maker';
 import type { Stand } from './props/mover';
 import { padMeshes } from './props/pads';
 import { CRATE } from './props/crates';
+import type { Hung } from './props/hoisted';
 import { CRATE_OUT, Parcels, stoodOn, type Going } from './props/parcels';
 import { Rescues, trodden, type Winching } from './props/rescues';
 import { rockMesh, rockfall } from './props/rockfall';
@@ -105,6 +106,8 @@ export interface Drawn {
   /** Each fire's patches as the model keeps them, in the order of the fires' places. */
   fires?: readonly { states: Uint8Array }[];
   bucket?: Readonly<BucketPose>;
+  /** The crate on its line, if one is hooked. */
+  load?: Hung;
   /** The light at this hour, which lights the lamps and puts the stars, the sun and the moon round `eye`. */
   light?: Readonly<Light>;
   eye?: readonly [number, number, number];
@@ -668,7 +671,7 @@ export class Scene {
       side: CRATE.side,
       // under a parcel, on the pads where one ever waits, and there only as long as it does
       places: pads.map((_, k) =>
-        this.levels.some(({ steps }) => steps.some((s) => s.kind === 'pickup' && s.pad === k))
+        this.levels.some(({ steps }) => steps.some((s) => (s.kind === 'pickup' || s.kind === 'hook') && s.pad === k))
           ? this.laid.place(stoodOn(k))
           : undefined,
       ),
@@ -820,7 +823,7 @@ export class Scene {
     drawHelicopter(this.pools, this.counts, pose);
     const body = this.pools[0];
     if (going) {
-      this.parcels?.write(pose, body, going, drawn?.t ?? 0);
+      this.parcels?.write(pose, body, going, drawn?.t ?? 0, drawn?.load);
       if (drawn?.light && drawn.eye) this.parcels?.shine(going, drawn.t ?? 0, drawn.light.dark, drawn.eye);
       this.course?.write(going);
       this.rescues?.write(body, going.level, winching, drawn?.t ?? 0);

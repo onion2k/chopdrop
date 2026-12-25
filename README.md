@@ -29,18 +29,21 @@ stand on open ground: they are there in every level, and solid, and each is
 collected the first time the helicopter flies under or between it, a toast
 telling which and how many, a gold collar or gold rails left to show it.
 
-The game opens flying free from home, with thirteen levels to find and
+The game opens flying free from home, with fourteen levels to find and
 nothing locked. A level begins where its first step is done, one at a time,
 and the best time on each is kept in the browser (those flown before the
 helicopter flew by its tilt are set aside, and not lost), the clock at the top of
-the screen running from that first step. Four are deliveries: a crate waits
+the screen running from that first step. Five are deliveries. In four a crate waits
 on a pad, and landing there and staying while the loader fills straps it
 under the helicopter, puts a gold beacon over the pad it is wanted on, and
 an arrow at the top of the screen points the way and says how far; land
-there and stay, and it is delivered. Two are ring trials, begun by flying
+there and stay, and it is delivered. In the fifth nothing lands: a low hover
+over the crate on the hilltop pad hooks it to a line six metres long, on
+which it swings and pulls the helicopter about, and it is let down onto the
+beach pad, where it unhooks itself once it stands still. Two are ring trials, begun by flying
 through a first ring with a chequered flag on it: rings to fly through in
 order, the one wanted lit gold, solid enough to knock the helicopter back,
-six over the meadow and nine up a river valley. The last is a course begun
+six over the meadow and nine up a river valley. One is a course begun
 between the flagged towers: up the gorge and under the bridge, through three
 rings over the hills, and down onto the shoulder pad. Three are rescues,
 each someone waiting under orange smoke to be flown to the home pad: the

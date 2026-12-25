@@ -52,6 +52,7 @@ describe('the levels', () => {
       'west-lake-fire',
       'south-lake-fire',
       'north-wood-fire',
+      'down-to-the-beach',
     ]);
     expect(LEVELS.map((level) => level.name)).toEqual([
       'First delivery',
@@ -67,11 +68,14 @@ describe('the levels', () => {
       'Fire by the west lake',
       'Fire by the south lake',
       'Fire in the northern wood',
+      'Down to the beach',
     ]);
     for (const level of LEVELS) {
       expect(level.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
       if (level.kind === 'delivery') {
-        expect(level.steps.map((step) => step.kind)).toEqual(['pickup', 'drop']);
+        expect(level.steps.map((step) => step.kind)).toEqual(
+          level.id === 'down-to-the-beach' ? ['hook', 'setdown'] : ['pickup', 'drop'],
+        );
         for (const step of level.steps)
           if ('pad' in step) expect(step.pad > 0 && step.pad < pads.length, `${level.id}: pad ${step.pad}`).toBe(true);
       } else if (level.kind === 'rings') {
@@ -862,7 +866,9 @@ describe('where a level begins', () => {
     for (const level of LEVELS)
       expect(level.steps[0].kind, level.id).toBe(
         level.kind === 'delivery'
-          ? 'pickup'
+          ? level.id === 'down-to-the-beach'
+            ? 'hook'
+            : 'pickup'
           : level.kind === 'rings'
             ? 'ring'
             : level.kind === 'rescue'
@@ -879,6 +885,13 @@ describe('where a level begins', () => {
     const pickups = LEVELS.flatMap((level) => (level.steps[0].kind === 'pickup' ? [level.steps[0].pad] : []));
     expect(pickups).toEqual([4, 3, 7, 2]);
     expect(new Set(pickups).size).toBe(4);
+    // and the crate that is hooked waits on one that no other level has anything to do with
+    const hooks = LEVELS.flatMap((level) => level.steps.flatMap((s) => (s.kind === 'hook' ? [s.pad] : [])));
+    expect(hooks).toEqual([8]);
+    const others = LEVELS.flatMap((level) =>
+      level.steps.flatMap((s) => ('pad' in s && s.kind !== 'hook' ? [s.pad] : [])),
+    );
+    expect(others).not.toContain(8);
   });
 });
 
@@ -1183,7 +1196,7 @@ describe('the rescue levels', () => {
 
   it('are three, one for each spot, after the course, in the order wood, boat, ledge', () => {
     expect(rescues.map((l) => l.id)).toEqual(RESCUE_SPOTS.map((s) => s.id));
-    expect(LEVELS.slice(-6, -3)).toEqual(rescues);
+    expect(LEVELS.slice(-7, -4)).toEqual(rescues);
     expect(LEVELS.indexOf(rescues[0])).toBe(LEVELS.findIndex((l) => l.kind === 'course') + 1);
   });
 
@@ -1579,9 +1592,9 @@ describe('the fire levels', () => {
   it('are three, one for each fire, after the rescues, in the order west lake, south lake, north wood', () => {
     expect(fires.map((l) => l.id)).toEqual(['west-lake-fire', 'south-lake-fire', 'north-wood-fire']);
     expect(fires.map((l) => l.id)).toEqual(FIRES.map((f) => f.id));
-    expect(LEVELS.slice(-3)).toEqual(fires);
+    expect(LEVELS.slice(-4, -1)).toEqual(fires);
     expect(LEVELS.indexOf(fires[0])).toBe(LEVELS.findIndex((l) => l.kind === 'rescue' && l.id === 'ledge-rescue') + 1);
-    expect(LEVELS).toHaveLength(13);
+    expect(LEVELS).toHaveLength(14);
   });
 
   it('are named for their fire, and each an arrival at it and then the fire out', () => {

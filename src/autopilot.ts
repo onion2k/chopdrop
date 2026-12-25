@@ -20,6 +20,9 @@
  * person to board (the walker in the wood) is flown to a place a few metres from them on level ground, as a pad is, and
  * landed there, within the boarding's reach and not on them, and held still until they are aboard.
  *
+ * A crate that is to be slung is hovered low over until it is hooked, and flown to its pad braking gently, or it would arrive swinging; there the helicopter is
+ * brought down and held where the crate stands on the pad with its line slack, until it is let go.
+ *
  * With nothing going, and no structure to collect, it can be told a package by name, and flies to it as it flies to a
  * pad, over the treetops, and comes straight down onto the clearing's middle: the play-through finds the packages by it.
  *
@@ -37,7 +40,18 @@
 import type { Collectible, PackagePlace } from './arena';
 import type { Game } from './game';
 import { HELICOPTER, HOVER_LIFT, HOVER_OVER_WATER, type Controls } from './helicopter';
-import { RING, WINCH_MIDDLE, onBoard, onPad, type Gate, type Level, type Point3, type Ring } from './mission';
+import {
+  HOOK_MIDDLE,
+  RING,
+  WINCH_MIDDLE,
+  crateOn,
+  onBoard,
+  onPad,
+  type Gate,
+  type Level,
+  type Point3,
+  type Ring,
+} from './mission';
 import type { Fire } from './fire';
 
 /** How it flies. Distances are world units, speeds a second. */
@@ -54,6 +68,9 @@ export const PILOT = {
    * under what the helicopter brakes at, since its tilt takes a moment to come round.
    */
   brake: 7,
+  /** With a crate on its line: how hard, and how high over the pad it holds, with the crate standing on it and the line slack. */
+  gentle: 3,
+  lower: 4,
   /** How near the pad's middle it must be, and how slow, to come down onto it. */
   over: 2.5,
   slow: 1.5,
@@ -153,6 +170,8 @@ export class Autopilot {
   /** The run it dips at, from its near end along its line, and the place it flies to: written in place each step. */
   private readonly line: RunLine = { sx: 0, sy: 0, ux: 0, uy: 0, length: 0 };
   private readonly approach: Point3 = { x: 0, y: 0, z: 0 };
+  /** Where the crate it is to hook stands, written in place each step. */
+  private readonly crate: Point3 = { x: 0, y: 0, z: 0 };
   /** Where it lands beside the person it is to board, written in place each step. */
   private readonly beside: Point3 = { x: 0, y: 0, z: 0 };
   /** Each collectible's opening and the same turned about, built once, so that choosing a side makes nothing. */
@@ -257,6 +276,9 @@ export class Autopilot {
     if (step.kind === 'board')
       return onBoard(h, step) ? c : this.flyTo(this.game.landingBeside(step, this.beside), true);
     const pad = island.pads[step.pad];
+    // a crate: hovered low over to hook it, and let down onto its pad by holding low enough over it for the crate to stand
+    if (step.kind === 'hook') return this.flyTo(crateOn(pad, this.crate), false, HOOK_MIDDLE);
+    if (step.kind === 'setdown') return this.flyTo(pad, false, PILOT.lower);
     // on the pad that is wanted: still, while the parcel loads; unless a level has just ended on it, which loads
     // nothing until the helicopter has lifted off, so up it goes, and comes down on it again
     if (onPad(h, pad)) {
@@ -314,7 +336,8 @@ export class Autopilot {
     c.turn = clamp(off * PILOT.steer, -1, 1);
     // the speed it may have here, to shed by the place; ahead of that, brake
     const along = h.vx * Math.cos(h.yaw) + h.vy * Math.sin(h.yaw);
-    const allowed = Math.min(HELICOPTER.maxSpeed, Math.sqrt(2 * PILOT.brake * Math.max(0, far - PILOT.over / 2)));
+    const brake = h.loaded ? PILOT.gentle : PILOT.brake;
+    const allowed = Math.min(HELICOPTER.maxSpeed, Math.sqrt(2 * brake * Math.max(0, far - PILOT.over / 2)));
     const high = h.z > cruise - PILOT.clear / 2;
     if (Math.abs(off) < PILOT.aimed && high) c.forward = clamp((allowed - along) / 4, -1, 1);
     else if (along > 1) c.forward = -1;

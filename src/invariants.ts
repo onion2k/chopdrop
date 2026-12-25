@@ -12,7 +12,8 @@
  * just done in. The helicopter is never inside anything solid, never landed over water, and never lower over it than the
  * hover. The tank fills only with the bucket out and its bottom in open water, and each fire's patches are in a state it knows, counted right, and a fire that is not going is not left off
  * its start for longer than it waits to be lit again. A pour is a time from nothing to the length of one, and runs only
- * with the tank empty; a fire level going is past its arrival.
+ * with the tank empty; a fire level going is past its arrival. The crate on its line is over the ground, on a line no longer than it is, and there only while
+ * its level has it so.
  *
  * Checked by the fuzzer after everything it does, and by the unit tests.
  * Each broken rule is a line saying what and where.
@@ -26,7 +27,8 @@ import { EMBERS, FIRE, PATCH } from './fire';
 import { bucketAt, bucketInWater } from './bucket';
 import { HELICOPTER, HOVER_OVER_WATER, type Controls } from './helicopter';
 import { TREE_STRIDE } from './island';
-import { BOARD, fireOf, inWindow, loadFor, onBoard, onPad, RING, type Step } from './mission';
+import { LOAD } from './load';
+import { BOARD, crateOn, fireOf, inHook, inWindow, isDown, loadFor, onBoard, onPad, RING, type Step } from './mission';
 import { SWAY, type Sway } from './sway';
 import { DROP, NO_WATER, SCOOP } from './water';
 
@@ -128,6 +130,44 @@ export function checkInvariants(game: Game): string[] {
   out.push(...checkTank(game));
   out.push(...checkFires(game));
   out.push(...checkPour(game));
+  out.push(...checkLoad(game));
+  return out;
+}
+
+/**
+ * What must hold of the crate on its line: there is one on it while the level going has one hooked and not yet set down, and the helicopter flies as if there
+ * were for just as long; it is made of numbers, over the ground, out of anything solid but while it comes free of what it caught on, and no further off than its
+ * line and what that gives; it pulls the helicopter no harder than its most; and the helicopter, with it, is never landed or over its speed, and has the bucket in.
+ */
+export function checkLoad(game: Game): string[] {
+  const { load, helicopter: h, mission } = game;
+  if (load.hooked !== mission.slung || h.loaded !== load.hooked)
+    return [
+      `the level going ${mission.slung ? 'has' : 'has no'} crate on the line, the line ${load.hooked ? 'has one' : 'has none'}, and the helicopter flies ${h.loaded ? 'laden' : 'light'}`,
+    ];
+  const pull = Math.hypot(load.tugX, load.tugY);
+  if (!load.hooked)
+    return pull > 0 || h.tugX || h.tugY ? [`nothing is on the line, and it pulls by ${pull.toFixed(3)}`] : [];
+  const numbers = [load.x, load.y, load.z, load.vx, load.vy, load.vz, load.tugX, load.tugY];
+  if (!numbers.every(Number.isFinite)) return [`not a number: the crate on the line has ${numbers.join(', ')}`];
+  const out: string[] = [];
+  const where = `at ${load.x.toFixed(2)},${load.y.toFixed(2)},${load.z.toFixed(2)}`;
+  const under = load.floorAt(load.x, load.y);
+  if (load.z < under - TOLERANCE)
+    out.push(`the crate is under the ground: it is ${where}, with the ground at ${under.toFixed(2)}`);
+  const longest = LOAD.line + LOAD.give + 0.3;
+  if (load.reach > longest)
+    out.push(
+      `the line is stretched: the crate ${where} is ${load.reach.toFixed(2)} from the hook, over ${longest.toFixed(2)}`,
+    );
+  const { depth, what } = game.loadSolids.inside(load);
+  if (!load.snagged && depth > 1e-6)
+    out.push(`the crate is in something solid: ${depth.toFixed(3)} into ${what} ${where}`);
+  if (pull > LOAD.tugMost + TOLERANCE) out.push(`the crate pulls too hard: ${pull.toFixed(3)}, over ${LOAD.tugMost}`);
+  if (h.landed) out.push(`landed with a crate on the line, which it would be standing on`);
+  if (h.speed > HELICOPTER.loaded.speed + TOLERANCE)
+    out.push(`too fast with a crate on the line: ${h.speed.toFixed(3)}`);
+  if (game.bucket.out) out.push(`the bucket is out, and a crate is on the hook it hangs from`);
   return out;
 }
 
@@ -480,6 +520,12 @@ export function checkMission(game: Game): string[] {
   else if (d.loading > 0 && step.kind === 'winch') {
     if (!inWindow(game.helicopter, step, groundAt(game)))
       out.push(`the loading runs out of the winch's window: ${d.loading.toFixed(3)} with the helicopter not in it`);
+  } else if (d.loading > 0 && step.kind === 'hook') {
+    if (!inHook(game.helicopter, crateOn(game.island.pads[step.pad], { x: 0, y: 0, z: 0 })))
+      out.push(`the loading runs out of the window over the crate: ${d.loading.toFixed(3)}`);
+  } else if (d.loading > 0 && step.kind === 'setdown') {
+    if (!isDown(game.load, game.island.pads[step.pad]))
+      out.push(`the loading runs with the crate not standing on pad ${step.pad}: ${d.loading.toFixed(3)}`);
   } else if (d.loading > 0 && step.kind === 'board') {
     if (!onBoard(game.helicopter, step))
       out.push(
@@ -496,13 +542,15 @@ function groundAt(game: Game): (x: number, y: number) => number {
   return (x, y) => game.island.ground.heightAt(x, y);
 }
 
-/** The winch the helicopter is in the window of, or the person it is landed within the reach of, of some level that begins with one; null for none. Not run each frame. */
+/** The winch or the crate the helicopter is in the window of, or the person it is landed within the reach of, of some level that begins with one; null for none. Not run each frame. */
 function inSomeWindow(game: Game): Step | null {
   const at = groundAt(game);
   for (const level of game.levels) {
     const first = level.steps[0];
     if (first.kind === 'winch' && inWindow(game.helicopter, first, at)) return first;
     if (first.kind === 'board' && onBoard(game.helicopter, first)) return first;
+    if (first.kind === 'hook' && inHook(game.helicopter, crateOn(game.island.pads[first.pad], { x: 0, y: 0, z: 0 })))
+      return first;
   }
   return null;
 }
@@ -624,9 +672,11 @@ export function checkCamera(
   if (lost > IN_VIEW)
     out.push(`lost: the helicopter is ${lost.toFixed(1)} degrees off where the camera ${where} looks, over ${IN_VIEW}`);
   const away = Math.hypot(p[0] - game.helicopter.x, p[1] - game.helicopter.y);
-  if (away > FURTHEST)
+  // and by as much again as it falls back to show a crate on its line, which it eases out of once that is let go: so just after, it is still a little back
+  const furthest = FURTHEST + CHASE.loadBack * camera.load;
+  if (away > furthest)
     out.push(
-      `too far: the camera ${where} is ${away.toFixed(1)} from the helicopter across the ground, over ${FURTHEST.toFixed(1)}`,
+      `too far: the camera ${where} is ${away.toFixed(1)} from the helicopter across the ground, over ${furthest.toFixed(1)}`,
     );
   const leans = CHASE.horizon * HELICOPTER.maxRoll;
   if (Math.abs(roll) > leans + TOLERANCE)

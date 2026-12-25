@@ -26,6 +26,7 @@ import { CRATE } from '../src/props/crates';
 import { MARK_FLOATS, marksOf } from '../src/props/laid';
 import { BASE } from '../src/props/maker';
 import { BOAT, WINCH_LINE } from '../src/props/rescues';
+import { HOOK } from '../src/heli-lines';
 import { CARGO_HOOK } from '../src/props/slung';
 import { HOOKED, SHOULDER, personMesh } from '../src/props/people';
 import { BROKEN, LITTER, charredFork, charredTrunk, forked, litterMesh, standing } from '../src/props/burnt';
@@ -39,7 +40,7 @@ import {
   LAND,
   bulbs,
   count,
-  deliveries,
+  crated,
   footOf,
   ground,
   group,
@@ -377,18 +378,18 @@ describe('the crates', () => {
   };
   const pickupOf = (level: Level) => (level.steps[0] as { pad: number }).pad;
 
-  it('are a pool sized once: a place for the level going and one for each level that begins with a pickup', () => {
-    expect(deliveries).toHaveLength(4);
-    expect(groups[crateScene.movers.indexOf('crate')].count).toBe(1 + deliveries.length);
-    expect(groups[crateScene.movers.indexOf('crate straps')].count).toBe(1 + deliveries.length);
-    expect(pool('crate')).toHaveLength((1 + deliveries.length) * 16);
+  it('are a pool sized once: a place for the level going and one for each level that begins with a crate on a pad', () => {
+    expect(crated).toHaveLength(5);
+    expect(groups[crateScene.movers.indexOf('crate')].count).toBe(1 + crated.length);
+    expect(groups[crateScene.movers.indexOf('crate straps')].count).toBe(1 + crated.length);
+    expect(pool('crate')).toHaveLength((1 + crated.length) * 16);
   });
 
-  it('stand on the four pickup pads at boot, with nothing going, and none is carried', () => {
+  it('stand on the five pads they wait on at boot, with nothing going, and none is carried', () => {
     crateScene.write(far, undefined, nothing);
     expect(noSize(pool('crate'), 0)).toBe(true);
-    deliveries.forEach((level, k) => expect(onPad(1 + k, pickupOf(level)), level.id).toBe(true));
-    expect(deliveries.map(pickupOf)).toEqual([4, 3, 7, 2]);
+    crated.forEach((level, k) => expect(onPad(1 + k, pickupOf(level)), level.id).toBe(true));
+    expect(crated.map(pickupOf)).toEqual([4, 3, 7, 2, 8]);
     expect(Array.from(pool('crate straps'))).toEqual(Array.from(pool('crate')));
   });
 
@@ -406,9 +407,9 @@ describe('the crates', () => {
     expect(z).toBeGreaterThan(60 - 3);
     // and the scene says how far down that is, or the settled picture would take it for the ground going by
     expect(crateScene.slungTo).toBeCloseTo(60 - z, 0);
-    // its own pickup slot is empty, and the other three stay where they were
+    // its own pickup slot is empty, and the others stay where they were
     expect(noSize(c, 1)).toBe(true);
-    for (const [k, level] of deliveries.slice(1).entries()) expect(onPad(2 + k, pickupOf(level)), level.id).toBe(true);
+    for (const [k, level] of crated.slice(1).entries()) expect(onPad(2 + k, pickupOf(level)), level.id).toBe(true);
   });
 
   it('lay an orange panel by each that waits, clear of it and flat on the pad, and take it away with it', () => {
@@ -421,7 +422,7 @@ describe('the crates', () => {
     expect(r).toBeGreaterThan(2.5 * g);
     expect(r).toBeGreaterThan(5 * b);
     crateScene.write(far, undefined, nothing);
-    deliveries.forEach((level, k) => {
+    crated.forEach((level, k) => {
       const pad = pads[pickupOf(level)];
       const m = pool('crate panels').subarray(16 * k, 16 * k + 16);
       const [cx, cy] = footOf(pool('crate'), 1 + k);
@@ -440,7 +441,7 @@ describe('the crates', () => {
     const eye = [pads[1].x, pads[1].y, pads[1].z + 10] as const;
     const at = (going: Parameters<Scene['write']>[2], hour: number) =>
       crateScene.write(far, undefined, going, [], [], undefined, { t: 3, light: lightAt(hour, makeLight()), eye });
-    const n = deliveries.length;
+    const n = crated.length;
     const lit = (from: number, to: number) =>
       Array.from({ length: to - from }, (_, k) => from + k).filter((k) => !noSize(lamps(), k)).length;
     at(nothing, 12);
@@ -483,11 +484,49 @@ describe('the crates', () => {
     crateScene.write(far, undefined, nothing);
     // the level is over: its crate is back on its pickup pad and nothing is on the drop pad
     expect(onPad(1, pickupOf(LEVELS[0]))).toBe(true);
-    for (let k = 0; k < 1 + deliveries.length; k++) {
+    for (let k = 0; k < 1 + crated.length; k++) {
       const [x, y] = footOf(pool('crate'), k);
       if (noSize(pool('crate'), k)) continue;
       expect(Math.hypot(x - d.x, y - d.y), `crate ${k} clear of the drop pad`).toBeGreaterThan(d.radius);
     }
+  });
+
+  it('hang one on its line where the game has it, by a cable that runs from the hook to its legs, and put the line away with it', () => {
+    const level = LEVELS.find((l) => l.id === 'down-to-the-beach')!;
+    const going = { level, next: 1, carrying: false, waiting: -1, target: 5 };
+    const flying = pose({ x: 40, y: -200, z: 60, yaw: 1.1, pitch: 0.3, roll: -0.2 });
+    // swung out behind it and to one side, and then stood on the ground with the line slack over it
+    for (const load of [
+      { hooked: true, x: 37, y: -198.5, z: 53.6, height: 30 },
+      { hooked: true, x: 40.4, y: -200.2, z: 56, height: 0 },
+    ]) {
+      crateScene.write(flying, undefined, going, [], [], undefined, { t: 3, load });
+      const c = pool('crate');
+      const [x, y, z] = footOf(c);
+      expect(Math.hypot(x - load.x, y - load.y, z - load.z)).toBeLessThan(1e-4);
+      for (const o of [0, 4, 8]) expect(Math.hypot(c[o], c[o + 1], c[o + 2])).toBeCloseTo(1, 5);
+      if (load.height === 0) expect(c[10], 'level on the ground').toBeCloseTo(1, 5);
+      else expect(Math.sign(c[8]), 'leaned toward the hook').toBe(1);
+      const body = pool('body');
+      const hook = [0, 1, 2].map((k) => body[12 + k] + body[8 + k] * HOOK[2]);
+      const line = pool('crate line');
+      const legs = pool('sling');
+      // the cable's foot is where the legs meet, and its top is at the hook
+      for (let k = 0; k < 3; k++) {
+        expect(line[12 + k], `foot ${k}`).toBeCloseTo(legs[12 + k] + legs[8 + k], 3);
+        expect(line[12 + k] + line[8 + k], `top ${k}`).toBeCloseTo(hook[k], 3);
+      }
+      expect(crateScene.slungTo).toBeGreaterThan(60 - load.z - 0.5);
+      expect(noSize(c, 1 + crated.indexOf(level)), 'gone from its pad').toBe(true);
+    }
+    crateScene.write(flying, undefined, nothing, [], [], undefined, {
+      t: 3,
+      load: { hooked: false, x: 0, y: 0, z: 0, height: 0 },
+    });
+    expect(noSize(pool('crate line'), 0)).toBe(true);
+    expect(noSize(pool('crate'), 0)).toBe(true);
+    expect(crateScene.slungTo).toBe(0);
+    expect(onPad(1 + crated.indexOf(level), 8)).toBe(true);
   });
 
   it('wait on the drop pad of a level that is going, until it ends', () => {

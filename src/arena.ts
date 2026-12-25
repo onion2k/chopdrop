@@ -872,6 +872,19 @@ function delivery(id: string, name: string, pickup: number, drop: number): Level
   };
 }
 
+/** A level that is a crate hooked from one pad onto the helicopter's line, and set down on another from it. */
+function slung(id: string, name: string, from: number, to: number): Level {
+  return {
+    id,
+    name,
+    kind: 'delivery',
+    steps: [
+      { kind: 'hook', pad: from },
+      { kind: 'setdown', pad: to },
+    ],
+  };
+}
+
 /**
  * A level that is a person rescued where they wait, boarded by landing beside them or winched up, as their spot says, and
  * flown to the home pad, which every rescue ends on.
@@ -971,6 +984,7 @@ const PARS: Readonly<Record<string, readonly [gold: number, silver: number, bron
   'wood-rescue': [24, 35, 56],
   'boat-rescue': [30, 44, 70],
   'ledge-rescue': [17, 26, 41],
+  'down-to-the-beach': [22, 32, 52],
 };
 
 /** `level` with the times of its medals, if it has any. */
@@ -1002,8 +1016,11 @@ function withPar(level: Level): Level {
  * landing beside them for as long as the boarding takes, the sailor and the climber by hovering in the window over them
  * for as long as the winch takes, and each ended by landing on the home pad.
  *
- * The three fires come last, in the order west lake, south lake, north wood: each begun by the first drop of water that
+ * The three fires come next, in the order west lake, south lake, north wood: each begun by the first drop of water that
  * puts out one of its patches, and ended when none burns. The water is scooped from the lakes and the sea.
+ *
+ * The one slung delivery is last: a crate hooked by hovering over it on the western hilltop, the pad no other level uses, and lowered onto the beach pad 328 off
+ * and 44 below, with no structure within 60 of the way.
  */
 export const LEVELS: readonly Level[] = (
   [
@@ -1033,6 +1050,7 @@ export const LEVELS: readonly Level[] = (
     course(),
     ...RESCUE_SPOTS.map(rescue),
     ...FIRES.map(fireLevel),
+    slung('down-to-the-beach', 'Down to the beach', 8, 5),
   ] satisfies Level[]
 ).map(withPar);
 

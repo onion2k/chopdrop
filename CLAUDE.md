@@ -13,12 +13,12 @@ The helicopter is built, and the island it flies over: flown from the
 keyboard, by touch or by a gamepad, with a chase camera, over land and sea made at boot
 from a recipe, its trees bowing in the rotor's downwash, seven structures
 (two bridges and five pairs of towers) that stand solid in every level and
-are collected by flying through them, and thirteen levels: four
-deliveries, two ring trials, a course, three rescues and three fires. The
+are collected by flying through them, and fourteen levels: five
+deliveries, one of them by a crate on a line, two ring trials, a course, three rescues and three fires. The
 game opens flying free from home, nothing locked: a level begins where its
 first step is done, on a pad with a crate waiting, through a start ring or
 the towers, by landing beside a person waiting or holding a hover over one
-who waits where nothing can land, to be winched up, or by arriving within
+who waits where nothing can land, to be winched up, by a hover held low over the crate that is hooked, or by arriving within
 60 m of a fire with the bucket out, one at a time, and the best
 time on each is kept in a save, with the structures collected and the ten
 hidden packages found, a radar in the corner pinging faster as one is
@@ -101,7 +101,7 @@ The game itself is held too, played by the autopilot:
 | ----------------------------------------------------- | -------------------------------------------------- | ------------- |
 | Each level flown to its end, game minutes, median 1-4 | `scripts/pace-baseline.json`, each ± 2%, both ways | `pace:check`  |
 | Each fire put out, in drops                           | the same file, to the drop; its time is told       | `pace:check`  |
-| The same seed played twice is the same game           | seeds 1-13, 5400 frames, hashed every 300          | `determinism` |
+| The same seed played twice is the same game           | seeds 1-14, 5400 frames, hashed every 300          | `determinism` |
 | What is kept stays bounded over fifteen game minutes  | ceilings in `scripts/leaks.ts`                     | `leaks:check` |
 
 The autopilot flies the same way every run and, with nothing in the game
@@ -181,6 +181,13 @@ says why. Look at every picture.
   the helicopter's middle crossing its opening the way it faces, and the
   clock from the first step; the levels themselves are content, `LEVELS` in
   `arena.ts`, each known by an `id` that is a name.
+  `src/load.ts` is a crate on a line: a point with weight, `LOAD.line` under the
+  helicopter's hook, swung in steps of its own (`LOAD.step`) so that it is the same at any frame
+  rate, stood on the ground, floated on water, knocked off the structures (`loadSolids`, those
+  blocks grown by its size) and let through one it is caught on. It is flown and not
+  only drawn: its pull (`tugX`, `tugY`, no more than `LOAD.tugMost`) goes to the helicopter each step, across and never down, so a
+  height held is held. Loaded (`carry`), the helicopter is slower (`HELICOPTER.loaded`) and cannot land. `game.holdLoad` is the
+  one place that hooks and lets go, by the step the level is at: `setdown` going is hooked, and anything else is not. The bucket stays in meanwhile.
   `src/solids.ts` is what the helicopter cannot enter, the structures'
   blocks, kept, and the level's ring tubes, handed to it as the ground is:
   it is pushed out and knocked back. It also says how far a point is from
@@ -424,6 +431,14 @@ its `package.json` script, its place in `npm run check` and its unit tests:
   flown through by key and by touch in `smoke/free.spec.ts`, and pictured
   (`level-loading.png`, `level-carrying.png`, `toast.png`, and on a
   phone).
+- **The slung crate**, for a load that is felt: `hook` and `setdown` steps in `mission.ts` (`HOOK`, `inHook`; `SETDOWN`, `isDown`, by the crate's
+  foot standing still on the slab and not by the helicopter), told as `loaded` and `delivered`; begun by `starts.ts`; swung by `load.ts`; the level
+  `down-to-the-beach`, from pad 8, which no other level uses, to pad 5; the crate, its legs and its cable drawn by `props/hoisted.ts` where the game has them, and
+  followed as the picture settles by `slungTo` and `slungBy`; shown by the chase camera, which falls back and aims lower with one on (`loadBack`, `loadAim`);
+  worded and its loader by `hud.ts`; read by `debug.ts` (`state().load`); flown by the autopilot (`PILOT.gentle`, `PILOT.lower`); ruled by `checkLoad`
+  and by `test/load.test.ts` (no longer than its line, never in the ground, the same at 30, 60 and 144 frames a second) and `test/slung.test.ts`; hooked, swung at a
+  structure and set down by the fuzzer's "to a hook", "swing run" and "set it down"; flown by key and touch in `smoke/slung.spec.ts` and by the play-through;
+  pictured (`slung-flying.png`, `slung-night.png`, `slung-lowered.png`, `slung-phone.png`).
 - **The structures**, for anything that stands on the island: built by
   `bridgeAt` or `towersAt` in `arena.ts`, a collectible in `COLLECTIBLES`
   with an `id` kept in saves, a name for the words, its opening and its

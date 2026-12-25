@@ -759,6 +759,38 @@ describe('how it is flown, shown', () => {
   });
 });
 
+describe('with a crate on its line', () => {
+  /** How far under the middle of the view a point is, in degrees, and the furthest that can be and be on a wide screen. */
+  const under = (cam: ChaseCamera, x: number, y: number, z: number) => {
+    const [p, t] = [cam.position, cam.target];
+    const down = (a: Point, b: readonly number[]) => Math.atan2(a[2] - b[2], Math.hypot(b[0] - a[0], b[1] - a[1]));
+    return ((down(p, [x, y, z]) - down(p, t)) * 180) / Math.PI;
+  };
+
+  it('shows the foot of what hangs seven metres under the skids, at the hover, on its way and as it stops, and eases into it', () => {
+    for (const how of [{}, { vx: 20, pitch: 0.2 }, { vx: 10, pitch: -0.35 }, { height: 8 }]) {
+      const f: Followed = { x: 0, y: 0, z: 60, yaw: 0, loaded: true, height: 60, ...how };
+      const cam = new ChaseCamera();
+      cam.snap(f);
+      expect(under(cam, 0, 0, 60 - 6.9), JSON.stringify(how)).toBeLessThan(CHASE.fov / 2 - 2);
+      // and the helicopter itself, with its mast, is still under the top of it
+      expect(under(cam, 0, 0, 60 + HELICOPTER.size.mastTop), JSON.stringify(how)).toBeGreaterThan(-CHASE.fov / 2 + 2);
+    }
+    const f: Followed = { x: 0, y: 0, z: 60, yaw: 0, height: 60 };
+    const cam = new ChaseCamera();
+    cam.snap(f);
+    const was = [...cam.position];
+    f.loaded = true;
+    cam.step(DT, f);
+    expect(Math.hypot(...cam.position.map((v, k) => v - was[k]))).toBeLessThan(0.3);
+    for (let k = 0; k < 600; k++) cam.step(DT, f);
+    expect(was[0] - cam.position[0]).toBeCloseTo(CHASE.loadBack, 1);
+    f.loaded = false;
+    for (let k = 0; k < 600; k++) cam.step(DT, f);
+    expect(cam.position[0]).toBeCloseTo(was[0], 1);
+  });
+});
+
 describe('park', () => {
   it('matches the spherical formula for a given view', () => {
     const cam = new ChaseCamera();

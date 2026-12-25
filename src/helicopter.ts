@@ -174,6 +174,8 @@ export const HELICOPTER = {
   overRoom: 1,
   overShare: 0.9,
   overLag: 0.1,
+  /** With a load on its line: the fastest it goes and climbs, and how far its skids are held over the ground, clear of the load's lid. */
+  loaded: { speed: 20, climb: 9, over: 2.2 },
   /** The cushion under it: how hard it is braked over the last of the way down, so as to touch at the landing speed. */
   cushion: 10,
   landSpeed: 0.9,
@@ -272,6 +274,13 @@ export class Helicopter {
   private most = Infinity;
   /** The seconds left of the stand at the end of a braking, before it backs; 0 with none. */
   standing = 0;
+  /**
+   * Whether a load hangs under it, and how that pulls it across the ground, as an acceleration: handed to it by the game. Loaded it is slower, climbs
+   * slower and is held `HELICOPTER.loaded.over` over what is under it, so that it is never landed on what it carries.
+   */
+  loaded = false;
+  tugX = 0;
+  tugY = 0;
   /** The rotor's angle, kept within a turn, and how fast it is spinning. */
   rotor = 0;
   rotorSpeed: number = HELICOPTER.rotorIdle;
@@ -314,7 +323,7 @@ export class Helicopter {
 
   /** Whether it is on the ground: at its floor, and not the hover over water, which is flying. */
   get landed(): boolean {
-    return this.z === this.floor && !this.wet;
+    return this.z === this.floor && !this.wet && !this.loaded;
   }
 
   /** Whether it is over water, a lake, the sea or a river, held at the hover and never landed. */
@@ -325,6 +334,11 @@ export class Helicopter {
   /** How high its skids are above the ground it stands on. */
   get height(): number {
     return this.z - this.floor;
+  }
+
+  /** The fastest it goes, as it is laden. */
+  private get topSpeed(): number {
+    return this.loaded ? HELICOPTER.loaded.speed : HELICOPTER.maxSpeed;
   }
 
   /** How fast it is going across the ground. */
@@ -355,7 +369,8 @@ export class Helicopter {
     );
     // over water it is held a hover over the surface, which is never under the ground a beach beside it stands up from
     const water = this.waterAt(x, y);
-    return water === NO_WATER ? ground : Math.max(ground, water + HOVER_OVER_WATER);
+    const floor = water === NO_WATER ? ground : Math.max(ground, water + HOVER_OVER_WATER);
+    return this.loaded ? floor + HELICOPTER.loaded.over : floor;
   }
 
   /** The level of the water under (x, y), or `NO_WATER`. Allocates nothing. */
@@ -435,7 +450,8 @@ export class Helicopter {
       this.vz = this.climbing = 0;
       return 0;
     }
-    let want = lift < 0 ? lift * H.climbSpeed : Math.max(lift * H.climbSpeed, over);
+    const climbSpeed = this.loaded ? H.loaded.climb : H.climbSpeed;
+    let want = lift < 0 ? lift * climbSpeed : Math.max(lift * climbSpeed, over);
     let braking = 0;
     const soft = -Math.sqrt(H.landSpeed * H.landSpeed + 2 * H.cushion * (this.z - this.floor));
     if (want < soft) {
@@ -583,7 +599,7 @@ export class Helicopter {
     if (forward >= 0) this.standing = 0;
     else if (ahead > 2) this.standing = H.stand;
     else if (ahead < 0.5) this.standing = Math.max(0, this.standing - dt);
-    const asked = forward > 0 ? forward * H.maxSpeed : this.standing > 0 ? 0 : forward * H.backSpeed;
+    const asked = forward > 0 ? forward * this.topSpeed : this.standing > 0 ? 0 : forward * H.backSpeed;
     const want = Math.min(asked, this.most);
     // held back it brakes harder than let go, by as much as it is held back; and as hard for a hill it must slow for to climb
     const back = Math.max(0, -forward);
@@ -628,6 +644,10 @@ export class Helicopter {
 
     this.vx += (pushed * cos - drawn * sin) * dt;
     this.vy += (pushed * sin + drawn * cos) * dt;
+    if (this.loaded) {
+      this.vx += this.tugX * dt;
+      this.vy += this.tugY * dt;
+    }
     // all but still and level with nothing asked is still, so that it hangs exactly where it is
     if (forward === 0 && strafe === 0 && this.speed < 0.02 && Math.hypot(this.pitch, this.roll) < 0.002)
       this.vx = this.vy = 0;
@@ -675,7 +695,7 @@ export class Helicopter {
 
   /** Its speed across the ground held to the most it may be, whatever has added to it. */
   private holdToTopSpeed(): void {
-    const { maxSpeed } = HELICOPTER;
+    const maxSpeed = this.topSpeed;
     const { speed } = this;
     if (speed <= maxSpeed) return;
     this.vx *= maxSpeed / speed;
@@ -718,6 +738,14 @@ export class Helicopter {
     const px = clamp(x, b.minX, b.maxX);
     const py = clamp(y, b.minY, b.maxY);
     this.place(px, py, this.floorAt(px, py) + height, yaw);
+  }
+
+  /** Whether it has a load hung under it, from now on: given one, it is up clear of it at once, and with it gone it is as it was. */
+  carry(loaded: boolean): void {
+    this.loaded = loaded;
+    this.tugX = this.tugY = 0;
+    this.findFloor();
+    this.z = Math.max(this.z, this.floor);
   }
 
   /** The floor where it is, and whether that is water. */

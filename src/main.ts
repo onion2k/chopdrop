@@ -792,6 +792,7 @@ async function main() {
   /** Where the helicopter is now, written into the groups the renderer draws, and only the groups that moved. */
   function upload() {
     drawn.bucket = game.bucket;
+    drawn.load = game.load;
     drawn.t = game.t;
     const posed = stance.step(game.helicopter, game.t, rig.calm);
     scene.write(posed, game.sway, game.mission, game.collection.ids, game.finds.ids, game.winch, drawn);
